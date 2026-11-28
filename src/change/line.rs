@@ -490,20 +490,20 @@ fn blank_line(line: &str) -> bool {
         .all(|character| character == ' ' || character == '\t')
 }
 
-/// Records a line addition or removal as a named block when it is one complete block.
+/// Records a line addition or removal as a named block when that line starts one.
 ///
-/// This runs before adjacent line edits are merged, so each added or removed
-/// line is still its own record. A blank line stays its own record, and so
-/// does a comment. This pass reads one addition or removal and, when its
-/// first line opens a function, method, or structure, reads forward to the
-/// end of that block. The lines from the header through that end, including a
-/// blank line or a comment inside the block, are replaced with
-/// [`NamedBlockAdded`] or [`NamedBlockRemoved`]. A line before the header is
-/// left for the line merge. The next block is its own record. Apply inserts
-/// or deletes the same lines. A header without its body stays a line addition
-/// or removal. `new_sources` is the new text of each file and `old_sources`
-/// is the old text, so a callable inside a type's block can be recorded as a
-/// method.
+/// This runs before adjacent line edits are merged. The block is the text of
+/// the new file, for an addition, or the old file, for a removal, from the
+/// header through the end of that one block. The change list is used for two
+/// decisions: whether this line change is that header, and which existing
+/// line changes fall inside the block and are replaced by it. A blank line or
+/// a comment in the file is part of the block. A line before the header is
+/// left for the line merge. The next block is its own record. A header
+/// without its body stays a line change. A block that still contains a
+/// matched line has no line change for that line, so the records stay line
+/// changes. Apply inserts or deletes the block's lines. `new_sources` is the
+/// new text of each file and `old_sources` is the old text, so a callable
+/// inside a type's block can be recorded as a method.
 pub(crate) fn promote_named_blocks(
     new_sources: &[super::SourceText],
     old_sources: &[super::SourceText],
@@ -511,15 +511,8 @@ pub(crate) fn promote_named_blocks(
 ) {
     let mut index = 0;
     while index < changes.len() {
-        let last = block_extent(changes, index);
-        let drop = (index + 1..=last).collect::<Vec<_>>();
-        if let Some(promoted) = named_block_from_addition(new_sources, changes, index, last) {
-            changes.merge(index, &drop, Box::new(promoted));
-            index += 1;
-            continue;
-        }
-        if let Some(promoted) = named_block_from_removal(old_sources, changes, index, last) {
-            changes.merge(index, &drop, Box::new(promoted));
+        if let Some(promoted) = named_block_replacing(new_sources, old_sources, changes, index) {
+            changes.merge(index, &promoted.drop, promoted.change);
             index += 1;
             continue;
         }
@@ -527,99 +520,159 @@ pub(crate) fn promote_named_blocks(
     }
 }
 
-/// The last record from `index` that belongs to the block opening there.
-///
-/// A block that does not continue names its own index.
-fn block_extent(changes: &super::ChangeList, index: usize) -> usize {
-    let Some(walk) = BlockWalk::start(changes, index) else {
-        return index;
+/// A named block that takes the place of the line changes inside it.
+struct BlockReplacement {
+    change: Box<dyn Change>,
+    /// Line changes, other than the header, whose lines are inside the block.
+    drop: Vec<usize>,
+}
+
+/// The named block that replaces the line change at `index`, when that line starts one.
+fn named_block_replacing(
+    new_sources: &[super::SourceText],
+    old_sources: &[super::SourceText],
+    changes: &super::ChangeList,
+    index: usize,
+) -> Option<BlockReplacement> {
+    let change = &changes[index];
+    let removal = match change.kind() {
+        "line-added" => false,
+        "line-removed" => true,
+        _ => return None,
     };
-    walk.extent(changes)
+    let line = change.line_edit()?;
+    if line.is_comment() || line.is_whitespace() {
+        return None;
+    }
+    let (old, new) = line.position();
+    let at = if removal { old } else { new };
+    let sources = if removal { old_sources } else { new_sources };
+    let lines = file_lines(sources, change.scope())?;
+    let block = file_block(change.scope(), lines, at)?;
+    let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
+    let scope = block_scope(change.scope(), block.named.enclosing.as_deref());
+    let record: Box<dyn Change> = if removal {
+        Box::new(NamedBlockRemoved::new(
+            scope,
+            old,
+            new,
+            block.text,
+            block.named.category,
+            block.named.name,
+        ))
+    } else {
+        Box::new(NamedBlockAdded::new(
+            scope,
+            old,
+            new,
+            block.text,
+            block.named.category,
+            block.named.name,
+        ))
+    };
+    Some(BlockReplacement {
+        change: record,
+        drop,
+    })
 }
 
-/// The position and header of one addition or removal while later records are considered.
-struct BlockWalk {
-    removal: bool,
-    scope: String,
-    old_at: usize,
-    new_at: usize,
+/// One complete named block in a file, starting at `start`.
+struct FileBlock {
+    text: String,
+    /// The header line, 1-based.
     start: usize,
-    last: usize,
+    /// The last line of the block, 1-based and inclusive.
+    end: usize,
+    named: crate::family::NamedBlock,
 }
 
-impl BlockWalk {
-    fn start(changes: &super::ChangeList, index: usize) -> Option<Self> {
-        let current = &changes[index];
-        let removal = match current.kind() {
-            "line-added" => false,
-            "line-removed" => true,
-            _ => return None,
-        };
-        let line = current.line_edit()?;
-        if line.is_whitespace() || line.is_comment() {
-            return None;
-        }
-        let text = line.text()?.to_string();
-        let (old, new) = line.position();
-        let (old_at, new_at) = next_position(removal, old, new, &text)?;
-        Some(Self {
-            removal,
-            scope: current.scope().to_string(),
-            old_at,
-            new_at,
-            start: index,
-            last: index,
-        })
+/// The block in `lines` whose header is `start`, when that line opens one complete block.
+///
+/// `start` is 1-based. A blank line does not end the block. The next line that
+/// is not blank does. A line the dialect still places inside the block is
+/// included, and so are the blank lines before it. A comment in that position
+/// is part of the block. A line outside the block stops the read before any
+/// blank line that only separates the two.
+fn file_block(path: &str, lines: &[String], start: usize) -> Option<FileBlock> {
+    let first = start.checked_sub(1)?;
+    if first >= lines.len() {
+        return None;
     }
-
-    /// The last record of this block.
-    ///
-    /// A blank line does not end the block and does not answer whether it
-    /// continues. The next line that is not blank does. A line the dialect
-    /// still places inside the block is included, and so are the blank lines
-    /// before it. A comment in that position is part of the block. A line
-    /// outside the block stops the walk before any blank line that only
-    /// separates the two. An unclosed block is left as a line addition or
-    /// removal when the gathered text is not one complete block.
-    fn extent(mut self, changes: &super::ChangeList) -> usize {
-        let mut cursor = self.last + 1;
-        while cursor < changes.len() {
-            let Some(text) = self.following_text(changes, cursor) else {
-                break;
-            };
-            if changes[cursor]
-                .line_edit()
-                .is_some_and(|line| line.is_whitespace() && !line.is_comment())
-            {
-                cursor += 1;
-                continue;
-            }
-            let Some(so_far) = joined_block_text(changes, self.start, self.last) else {
-                break;
-            };
-            if !crate::family::block_resumes(&self.scope, &so_far, &text) {
-                break;
-            }
-            self.last = cursor;
+    let mut last = start;
+    let mut cursor = start + 1;
+    while cursor <= lines.len() {
+        if blank_line(&lines[cursor - 1]) {
             cursor += 1;
+            continue;
         }
-        self.last
+        let so_far = lines[first..last].join("\n");
+        if !crate::family::block_resumes(path, &so_far, &lines[cursor - 1]) {
+            break;
+        }
+        last = cursor;
+        cursor += 1;
     }
+    let text = lines[first..last].join("\n");
+    let before = lines[..first].join("\n");
+    let named = crate::family::named_block_in(path, &text, &before)?;
+    Some(FileBlock {
+        text,
+        start,
+        end: last,
+        named,
+    })
+}
 
-    /// The text of the next same-kind record, when it starts where this block left off.
-    fn following_text(&mut self, changes: &super::ChangeList, cursor: usize) -> Option<String> {
-        let next = &changes[cursor];
-        if next.kind() != kind_name(self.removal) || next.scope() != self.scope {
-            return None;
+/// The lines of `path`, when that file was read for this comparison.
+fn file_lines<'a>(sources: &'a [super::SourceText], path: &str) -> Option<&'a [String]> {
+    sources
+        .iter()
+        .find(|source| source.path == path)
+        .map(|source| source.lines.as_slice())
+}
+
+/// The other line changes whose lines lie inside `block`, when every block line is one of them.
+///
+/// A line change is included only when its whole span is inside the block and
+/// its text is the file's text. The change at `index` is the header and is
+/// replaced rather than listed here. A block line with no such change is a
+/// matched line, and the block is left as line changes.
+fn incorporated_changes(
+    changes: &super::ChangeList,
+    index: usize,
+    lines: &[String],
+    block: &FileBlock,
+    removal: bool,
+    scope: &str,
+) -> Option<Vec<usize>> {
+    let mut covered = vec![false; block.end - block.start + 1];
+    let mut drop = Vec::new();
+    for (cursor, change) in changes.into_iter().enumerate() {
+        let Some((span_start, text)) = line_span(change, removal, scope) else {
+            continue;
+        };
+        let count = line_count(text);
+        let Some(span_end) = span_start.checked_add(count - 1) else {
+            continue;
+        };
+        if span_start < block.start || span_end > block.end {
+            continue;
         }
-        let line = next.line_edit()?;
-        let (next_old, next_new) = line.position();
-        if next_old != self.old_at || next_new != self.new_at {
-            return None;
+        for (offset, line) in text.split('\n').enumerate() {
+            let line_no = span_start + offset;
+            if lines.get(line_no - 1).map(String::as_str) != Some(line) {
+                return None;
+            }
+            covered[line_no - block.start] = true;
         }
-        let text = line.text()?.to_string();
-        (self.old_at, self.new_at) = next_position(self.removal, self.old_at, self.new_at, &text)?;
-        Some(text)
+        if cursor != index {
+            drop.push(cursor);
+        }
+    }
+    if covered.iter().all(|line| *line) {
+        Some(drop)
+    } else {
+        None
     }
 }
 
@@ -631,92 +684,17 @@ fn kind_name(removal: bool) -> &'static str {
     }
 }
 
-/// The line position just after a record with this text.
+/// The first line and text of one addition or removal in `scope`.
 ///
-/// A removal continues down the old file and keeps its new line. An addition
-/// continues down the new file and keeps its old line.
-fn next_position(removal: bool, old: usize, new: usize, text: &str) -> Option<(usize, usize)> {
-    let count = line_count(text);
-    if removal {
-        Some((old.checked_add(count)?, new))
-    } else {
-        Some((old, new.checked_add(count)?))
-    }
-}
-
-/// The named block in records `index` through `last`, when they are one addition.
-///
-/// `last` includes a continued indented body and the blank lines inside it.
-/// The first record supplies the line numbers. The joined text is the block.
-fn named_block_from_addition(
-    sources: &[super::SourceText],
-    changes: &super::ChangeList,
-    index: usize,
-    last: usize,
-) -> Option<NamedBlockAdded> {
-    let change = &changes[index];
-    if change.kind() != "line-added" {
+/// An addition is measured in the new file. A removal is measured in the old file.
+fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &str) -> Option<(usize, &'a str)> {
+    if change.kind() != kind_name(removal) || change.scope() != scope {
         return None;
     }
     let line = change.line_edit()?;
-    if line.is_comment() || line.is_whitespace() {
-        return None;
-    }
-    let text = joined_block_text(changes, index, last)?;
     let (old, new) = line.position();
-    let before = lines_before(sources, change.scope(), new);
-    let block = crate::family::named_block_in(change.scope(), &text, &before)?;
-    Some(NamedBlockAdded::new(
-        block_scope(change.scope(), block.enclosing.as_deref()),
-        old,
-        new,
-        text,
-        block.category,
-        block.name,
-    ))
-}
-
-/// The named block in records `index` through `last`, when they are one removal.
-///
-/// `last` includes a continued indented body and the blank lines inside it.
-/// The first record supplies the line numbers. The joined text is the block,
-/// read against the old file above it.
-fn named_block_from_removal(
-    sources: &[super::SourceText],
-    changes: &super::ChangeList,
-    index: usize,
-    last: usize,
-) -> Option<NamedBlockRemoved> {
-    let change = &changes[index];
-    if change.kind() != "line-removed" {
-        return None;
-    }
-    let line = change.line_edit()?;
-    if line.is_comment() || line.is_whitespace() {
-        return None;
-    }
-    let text = joined_block_text(changes, index, last)?;
-    let (old, new) = line.position();
-    let before = lines_before(sources, change.scope(), old);
-    let block = crate::family::named_block_in(change.scope(), &text, &before)?;
-    Some(NamedBlockRemoved::new(
-        block_scope(change.scope(), block.enclosing.as_deref()),
-        old,
-        new,
-        text,
-        block.category,
-        block.name,
-    ))
-}
-
-/// The text of records `index` through `last`, joined as lines of one block.
-fn joined_block_text(changes: &super::ChangeList, index: usize, last: usize) -> Option<String> {
-    let mut text = changes[index].line_edit()?.text()?.to_string();
-    for cursor in index + 1..=last {
-        text.push('\n');
-        text.push_str(changes[cursor].line_edit()?.text()?);
-    }
-    Some(text)
+    let at = if removal { old } else { new };
+    Some((at, line.text()?))
 }
 
 /// The scope written for a named block.
@@ -745,20 +723,6 @@ fn scope_file(scope: &str) -> &str {
         return scope;
     }
     &scope[..open]
-}
-
-/// The file above line `line`, joined the way the record is joined.
-///
-/// `line` is 1-based. Line 1 has nothing above it. A file that is not in
-/// `sources` has nothing above it either, so the block is read at the top.
-/// An addition uses the new file and its new line. A removal uses the old
-/// file and its old line.
-fn lines_before(sources: &[super::SourceText], path: &str, line: usize) -> String {
-    let Some(source) = sources.iter().find(|source| source.path == path) else {
-        return String::new();
-    };
-    let end = line.saturating_sub(1).min(source.lines.len());
-    source.lines[..end].join("\n")
 }
 
 pub(crate) struct LineAdded {
@@ -1413,7 +1377,10 @@ mod tests {
     #[test]
     fn a_function_addition_becomes_a_named_block() {
         let merged = promoted(
-            &[],
+            &[source(
+                "src/main.rs",
+                &["", "fn added() {", "    let value = 1;", "}"],
+            )],
             &[],
             listed([added(
                 2,
@@ -1464,7 +1431,10 @@ mod tests {
     fn a_function_removal_becomes_a_named_block() {
         let merged = promoted(
             &[],
-            &[],
+            &[source(
+                "src/main.rs",
+                &["", "fn dropped() {", "    let value = 1;", "}"],
+            )],
             listed([removed(
                 2,
                 "fn dropped() {\n    let value = 1;\n}",
@@ -1533,7 +1503,10 @@ mod tests {
     fn an_unclosed_or_paired_function_stays_a_line_removal() {
         let unclosed = promoted(
             &[],
-            &[],
+            &[source(
+                "src/main.rs",
+                &["", "fn dropped() {", "    let value = 1;"],
+            )],
             listed([removed(
                 2,
                 "fn dropped() {\n    let value = 1;",
@@ -1545,7 +1518,7 @@ mod tests {
 
         let pair = promoted(
             &[],
-            &[],
+            &[source("src/main.rs", &["", "fn one() {}", "fn two() {}"])],
             listed([removed(2, "fn one() {}\nfn two() {}", false, false)]),
         );
         assert_eq!(pair[0].kind(), "line-removed");
@@ -1555,7 +1528,10 @@ mod tests {
     fn a_python_removal_split_by_a_blank_line_is_one_block() {
         let continued = promoted(
             &[],
-            &[],
+            &[source(
+                "calc.py",
+                &["def dropped():", "    return 1", "", "    return 2"],
+            )],
             listed([
                 LineRemoved::new(
                     "calc.py".to_string(),
@@ -1591,14 +1567,17 @@ mod tests {
     #[test]
     fn an_unclosed_or_paired_function_stays_a_line_addition() {
         let unclosed = promoted(
-            &[],
+            &[source(
+                "src/main.rs",
+                &["", "fn added() {", "    let value = 1;"],
+            )],
             &[],
             listed([added(2, "fn added() {\n    let value = 1;", false, false)]),
         );
         assert_eq!(unclosed[0].kind(), "line-added");
 
         let pair = promoted(
-            &[],
+            &[source("src/main.rs", &["", "fn one() {}", "fn two() {}"])],
             &[],
             listed([added(2, "fn one() {}\nfn two() {}", false, false)]),
         );
@@ -1608,7 +1587,10 @@ mod tests {
     #[test]
     fn a_python_addition_split_by_a_blank_line_is_one_block() {
         let continued = promoted(
-            &[],
+            &[source(
+                "calc.py",
+                &["def added():", "    return 1", "", "    return 2"],
+            )],
             &[],
             listed([
                 LineAdded::new(
@@ -1645,7 +1627,10 @@ mod tests {
     #[test]
     fn a_python_comment_inside_the_block_is_part_of_the_addition() {
         let commented = promoted(
-            &[],
+            &[source(
+                "calc.py",
+                &["def added():", "    return 1", "    # note"],
+            )],
             &[],
             listed([
                 LineAdded::new(
@@ -1680,7 +1665,16 @@ mod tests {
     #[test]
     fn a_rust_addition_split_by_a_blank_line_is_one_block() {
         let continued = promoted(
-            &[],
+            &[source(
+                "src/main.rs",
+                &[
+                    "fn added() {",
+                    "    let value = 1;",
+                    "",
+                    "    let more = 2;",
+                    "}",
+                ],
+            )],
             &[],
             listed([
                 added(1, "fn added() {", false, false),
@@ -1708,7 +1702,16 @@ mod tests {
     fn a_rust_removal_split_by_a_blank_line_is_one_block() {
         let continued = promoted(
             &[],
-            &[],
+            &[source(
+                "src/main.rs",
+                &[
+                    "fn dropped() {",
+                    "    let value = 1;",
+                    "",
+                    "    let more = 2;",
+                    "}",
+                ],
+            )],
             listed([
                 LineRemoved::new(
                     "src/main.rs".to_string(),
@@ -1760,9 +1763,88 @@ mod tests {
     }
 
     #[test]
+    fn a_matched_line_inside_a_block_stays_a_line_change() {
+        let removed_block = promoted(
+            &[],
+            &[source(
+                "src/main.rs",
+                &[
+                    "// kept",
+                    "fn dropped() {",
+                    "    let value = 1;",
+                    "",
+                    "}",
+                    "UNIQUE",
+                    "// after",
+                ],
+            )],
+            listed([
+                LineRemoved::new(
+                    "src/main.rs".to_string(),
+                    2,
+                    2,
+                    "fn dropped() {".to_string(),
+                    false,
+                    false,
+                ),
+                LineRemoved::new(
+                    "src/main.rs".to_string(),
+                    3,
+                    2,
+                    "    let value = 1;".to_string(),
+                    false,
+                    false,
+                ),
+                LineRemoved::new(
+                    "src/main.rs".to_string(),
+                    5,
+                    3,
+                    "}".to_string(),
+                    false,
+                    false,
+                ),
+                LineRemoved::new(
+                    "src/main.rs".to_string(),
+                    6,
+                    3,
+                    "UNIQUE".to_string(),
+                    false,
+                    false,
+                ),
+            ]),
+        );
+        assert!((&removed_block)
+            .into_iter()
+            .all(|change| change.kind() == "line-removed"));
+
+        let added_block = promoted(
+            &[source(
+                "src/main.rs",
+                &[
+                    "// kept",
+                    "fn added() {",
+                    "    let value = 1;",
+                    "",
+                    "}",
+                    "// after",
+                ],
+            )],
+            &[],
+            listed([
+                added(2, "fn added() {", false, false),
+                added(3, "    let value = 1;", false, false),
+                added(5, "}", false, false),
+            ]),
+        );
+        assert!((&added_block)
+            .into_iter()
+            .all(|change| change.kind() == "line-added"));
+    }
+
+    #[test]
     fn successive_rust_functions_are_separate_blocks() {
         let pair = promoted(
-            &[],
+            &[source("src/main.rs", &["fn one() {}", "fn two() {}"])],
             &[],
             listed([
                 added(1, "fn one() {}", false, false),
@@ -1783,7 +1865,7 @@ mod tests {
     #[test]
     fn an_attribute_line_stays_outside_the_following_function() {
         let added_fn = promoted(
-            &[],
+            &[source("src/main.rs", &["#[test]", "fn added() {}"])],
             &[],
             listed([
                 added(1, "#[test]", false, false),
@@ -1802,7 +1884,16 @@ mod tests {
     #[test]
     fn a_blank_line_between_python_functions_leaves_each_one() {
         let merged = promoted(
-            &[],
+            &[source(
+                "calc.py",
+                &[
+                    "def one():",
+                    "    return 1",
+                    "",
+                    "def two():",
+                    "    return 2",
+                ],
+            )],
             &[],
             listed([
                 LineAdded::new(
@@ -1833,7 +1924,10 @@ mod tests {
     #[test]
     fn a_comment_or_plain_addition_stays_a_line_addition() {
         let merged = promoted(
-            &[],
+            &[source(
+                "src/main.rs",
+                &["// fn fake() {}", "let value = 1;"],
+            )],
             &[],
             listed([
                 added(1, "// fn fake() {}", true, false),

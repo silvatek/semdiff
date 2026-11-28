@@ -2,9 +2,9 @@
 //! combine records.
 //!
 //! One pass collects the files and directories, splits the paths, and records
-//! file, content, and directory changes. Later passes name a complete block
-//! from the individual lines, merge the line changes that remain, and join
-//! identifier renames and import moves that cover one directory.
+//! file, content, and directory changes. Later passes read a named block from
+//! the file when a line change starts one, merge the line changes that remain,
+//! and join identifier renames and import moves that cover one directory.
 //!
 //! A file that exists on only one side, a paired file, an empty directory, and
 //! the lines of a text file each live in their own module. A paired file whose
