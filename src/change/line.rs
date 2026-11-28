@@ -163,6 +163,333 @@ pub(crate) fn merge_adjacent(changes: &mut super::ChangeList) {
     }
 }
 
+/// Moves a blank match so it does not sit between two runs of changed lines.
+///
+/// This runs after each line change is identified and before a named block is
+/// read from those lines. A blank between two runs can instead match the same
+/// blank before the first run or after the second. The pass uses the match
+/// that leaves fewer contiguous runs. When both placements leave the same
+/// number, the match is the blank before the first run. Only whitespace lines
+/// move, and the number of matched lines stays the same. `new_sources` is the
+/// new text of each file and `old_sources` is the old text.
+pub(crate) fn whitespace_match_adjustment(
+    new_sources: &[super::SourceText],
+    old_sources: &[super::SourceText],
+    changes: &mut super::ChangeList,
+) {
+    let limit = changes.len().saturating_add(1);
+    for _ in 0..limit {
+        let moved = new_sources
+            .iter()
+            .any(|source| adjust_blank(changes, &source.path, &source.lines, false))
+            || old_sources
+                .iter()
+                .any(|source| adjust_blank(changes, &source.path, &source.lines, true));
+        if !moved {
+            break;
+        }
+    }
+}
+
+/// Whether one blank match moved to the blank before the first run or after the second.
+///
+/// `removal` selects old-file lines and removals. An addition uses new-file lines.
+fn adjust_blank(
+    changes: &mut super::ChangeList,
+    path: &str,
+    lines: &[String],
+    removal: bool,
+) -> bool {
+    let kind = if removal {
+        "line-removed"
+    } else {
+        "line-added"
+    };
+    let changed = single_kind_lines(changes, path, kind, removal);
+    for gap in 1..=lines.len() {
+        if changed.contains_key(&gap) || occupies_line(changes, path, gap, removal) {
+            continue;
+        }
+        let Some(before_gap) = gap.checked_sub(1) else {
+            continue;
+        };
+        if !changed.contains_key(&before_gap) || !changed.contains_key(&(gap + 1)) {
+            continue;
+        }
+        let gap_text = &lines[gap - 1];
+        if !blank_line(gap_text) {
+            continue;
+        }
+        let start = run_edge(&changed, before_gap, false);
+        let end = run_edge(&changed, gap + 1, true);
+        let Some(anchor) =
+            split_anchor(changes, &changed, start, before_gap, gap + 1, end, removal)
+        else {
+            continue;
+        };
+        let current = contiguous_runs(changed.keys().copied());
+        let mut chosen: Option<(usize, usize)> = None;
+        for candidate in [start, end] {
+            let Some(&index) = changed.get(&candidate) else {
+                continue;
+            };
+            let Some(line) = changes[index].line_edit() else {
+                continue;
+            };
+            if !line.is_whitespace() || line.text() != Some(gap_text) {
+                continue;
+            }
+            let runs = contiguous_runs(
+                changed
+                    .keys()
+                    .copied()
+                    .filter(|line_no| *line_no != candidate)
+                    .chain(std::iter::once(gap)),
+            );
+            let better = runs < current
+                && chosen.is_none_or(|(best_runs, best_line)| {
+                    runs < best_runs || (runs == best_runs && candidate < best_line)
+                });
+            if better {
+                chosen = Some((runs, candidate));
+            }
+        }
+        let Some((_, target)) = chosen else {
+            continue;
+        };
+        let shifted = if target > gap {
+            (gap + 1)..target
+        } else {
+            (gap + 1)..(end + 1)
+        };
+        for line_no in shifted {
+            let Some(&index) = changed.get(&line_no) else {
+                continue;
+            };
+            place_line(changes, index, anchor, line_no, removal);
+        }
+        place_line(changes, changed[&target], anchor, gap, removal);
+        changes.sort_scoped_line_edits(path);
+        return true;
+    }
+    false
+}
+
+/// The first or last line of the run that contains `from`.
+///
+/// `forward` walks toward later lines. The other direction walks toward earlier lines.
+fn run_edge(
+    changed: &std::collections::BTreeMap<usize, usize>,
+    from: usize,
+    forward: bool,
+) -> usize {
+    let mut edge = from;
+    if forward {
+        while changed.contains_key(&(edge + 1)) {
+            edge += 1;
+        }
+    } else {
+        while edge > 1 && changed.contains_key(&(edge - 1)) {
+            edge -= 1;
+        }
+    }
+    edge
+}
+
+/// The anchor shared by the run before a blank, when the run after it sits one line later.
+///
+/// `None` means the two runs are not one blank apart in the other file.
+fn split_anchor(
+    changes: &super::ChangeList,
+    changed: &std::collections::BTreeMap<usize, usize>,
+    start: usize,
+    before_gap: usize,
+    after_gap: usize,
+    end: usize,
+    removal: bool,
+) -> Option<usize> {
+    let near = shared_anchor(changes, changed, start, before_gap, removal)?;
+    let far = shared_anchor(changes, changed, after_gap, end, removal)?;
+    if far == near + 1 {
+        Some(near)
+    } else {
+        None
+    }
+}
+
+/// The anchor of every line from `from` through `to`, when they share one.
+fn shared_anchor(
+    changes: &super::ChangeList,
+    changed: &std::collections::BTreeMap<usize, usize>,
+    from: usize,
+    to: usize,
+    removal: bool,
+) -> Option<usize> {
+    let mut anchor = None;
+    for line_no in from..=to {
+        let index = *changed.get(&line_no)?;
+        let line = changes[index].line_edit()?;
+        let (old, new) = line.position();
+        let value = if removal { new } else { old };
+        if anchor.is_some_and(|expected| expected != value) {
+            return None;
+        }
+        anchor = Some(value);
+    }
+    anchor
+}
+
+/// How many contiguous runs these changed line numbers form.
+fn contiguous_runs(lines: impl IntoIterator<Item = usize>) -> usize {
+    let mut lines: Vec<usize> = lines.into_iter().collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let mut count = 0;
+    let mut previous = None;
+    for line in lines {
+        if previous.is_none_or(|prev: usize| prev + 1 != line) {
+            count += 1;
+        }
+        previous = Some(line);
+    }
+    count
+}
+
+/// Writes one added or removed line back at `anchor` and `line_no`.
+fn place_line(
+    changes: &mut super::ChangeList,
+    index: usize,
+    anchor: usize,
+    line_no: usize,
+    removal: bool,
+) {
+    if removal {
+        place_removed(changes, index, line_no, anchor);
+    } else {
+        place_added(changes, index, anchor, line_no);
+    }
+}
+
+/// Writes an added line back at `old` and `new`, keeping its text and flags.
+fn place_added(changes: &mut super::ChangeList, index: usize, old: usize, new: usize) {
+    let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
+    changes.replace(
+        index,
+        Box::new(LineAdded::new(
+            path,
+            old,
+            new,
+            text,
+            is_comment,
+            is_whitespace,
+        )),
+    );
+}
+
+/// Writes a removed line back at `old` and `new`, keeping its text and flags.
+fn place_removed(changes: &mut super::ChangeList, index: usize, old: usize, new: usize) {
+    let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
+    changes.replace(
+        index,
+        Box::new(LineRemoved::new(
+            path,
+            old,
+            new,
+            text,
+            is_comment,
+            is_whitespace,
+        )),
+    );
+}
+
+/// The scope, text, and flags of one line edit.
+fn line_parts(change: &dyn Change) -> (String, String, bool, bool) {
+    let line = change.line_edit();
+    let text = line.and_then(|edit| edit.text()).unwrap_or("").to_string();
+    let is_comment = line.is_some_and(|edit| edit.is_comment());
+    let is_whitespace = line.is_some_and(|edit| edit.is_whitespace());
+    (change.scope().to_string(), text, is_comment, is_whitespace)
+}
+
+/// Single-line records of `kind` in `path`, keyed by the line they occupy.
+///
+/// An addition is keyed by its new line. A removal is keyed by its old line.
+fn single_kind_lines(
+    changes: &super::ChangeList,
+    path: &str,
+    kind: &str,
+    removal: bool,
+) -> std::collections::BTreeMap<usize, usize> {
+    let mut lines = std::collections::BTreeMap::new();
+    for (index, change) in changes.into_iter().enumerate() {
+        if change.kind() != kind || change.scope() != path {
+            continue;
+        }
+        let Some(line) = change.line_edit() else {
+            continue;
+        };
+        let Some(text) = line.text() else {
+            continue;
+        };
+        if line_count(text) != 1 {
+            continue;
+        }
+        let (old, new) = line.position();
+        lines.insert(if removal { old } else { new }, index);
+    }
+    lines
+}
+
+/// Whether a change other than the opposite line edit already uses `line_no`.
+///
+/// An addition does not occupy an old line: its old number is where the text
+/// is inserted. A removal does not occupy a new line: its new number is the
+/// line that follows it.
+fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, removal: bool) -> bool {
+    let ignored = if removal {
+        "line-added"
+    } else {
+        "line-removed"
+    };
+    changes.into_iter().any(|change| {
+        if change.kind() == ignored || edited_file(change.scope()) != path {
+            return false;
+        }
+        covers_line(change, line_no, removal)
+    })
+}
+
+/// Whether this change's line span includes `line_no` on the side `removal` names.
+fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
+    let Some(line) = change.line_edit() else {
+        return false;
+    };
+    let (old, new) = line.position();
+    let at = if removal { old } else { new };
+    let count = line.text().map(line_count).unwrap_or(1);
+    let Some(end) = at.checked_add(count - 1) else {
+        return false;
+    };
+    (at..=end).contains(&line_no)
+}
+
+/// The file a scope names.
+///
+/// A line change names the file. A span change names `path:line` or
+/// `path:start-end`. A method names `path[Block]`.
+fn edited_file(scope: &str) -> &str {
+    let scope = scope.split('[').next().unwrap_or(scope);
+    scope.split(':').next().unwrap_or(scope)
+}
+
+/// Whether `line` holds only ASCII spaces and tabs.
+///
+/// An empty line is blank. A comment is not, even when spaces precede it.
+fn blank_line(line: &str) -> bool {
+    line.chars()
+        .all(|character| character == ' ' || character == '\t')
+}
+
 /// Records a line addition or removal as a named block when it is one complete block.
 ///
 /// This runs before adjacent line edits are merged, so each added or removed
@@ -1000,7 +1327,9 @@ impl LineEdit for LineModified {
 #[cfg(test)]
 mod tests {
     use super::super::{ChangeList, SourceText};
-    use super::{merge_adjacent, promote_named_blocks, LineAdded, LineRemoved};
+    use super::{
+        merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineRemoved,
+    };
 
     /// A change list holding these changes, in order.
     fn listed<T: super::Change + 'static>(items: impl IntoIterator<Item = T>) -> ChangeList {
@@ -1515,5 +1844,348 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].kind(), "line-added");
         assert_eq!(merged[1].kind(), "line-added");
+    }
+
+    /// One file's lines, in order.
+    fn source(path: &str, lines: &[&str]) -> SourceText {
+        SourceText {
+            path: path.to_string(),
+            lines: lines.iter().map(|line| (*line).to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_blank_match_moves_to_the_blank_that_ends_the_following_addition() {
+        let new_sources = [source(
+            "src/main.rs",
+            &[
+                "// kept",
+                "fn added() {",
+                "    // note",
+                "",
+                "    let value = 1;",
+                "}",
+                "",
+                "// after",
+            ],
+        )];
+        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let mut changes = listed([
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                2,
+                "fn added() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                3,
+                "    // note".to_string(),
+                true,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                5,
+                "    let value = 1;".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                6,
+                "}".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new("src/main.rs".to_string(), 3, 7, "".to_string(), false, true),
+        ]);
+
+        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+
+        let positions: Vec<_> = (0..changes.len())
+            .map(|index| {
+                let line = changes[index].line_edit().expect("line");
+                (line.position(), line.text().unwrap_or("").to_string())
+            })
+            .collect();
+        assert_eq!(
+            positions,
+            vec![
+                ((2, 2), "fn added() {".to_string()),
+                ((2, 3), "    // note".to_string()),
+                ((2, 4), "".to_string()),
+                ((2, 5), "    let value = 1;".to_string()),
+                ((2, 6), "}".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_blank_match_moves_to_the_blank_that_ends_the_following_removal() {
+        let old_sources = [source(
+            "src/main.rs",
+            &[
+                "// kept",
+                "fn dropped() {",
+                "    // note",
+                "",
+                "    let value = 1;",
+                "}",
+                "",
+                "// after",
+            ],
+        )];
+        let new_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let mut changes = listed([
+            LineRemoved::new(
+                "src/main.rs".to_string(),
+                2,
+                2,
+                "fn dropped() {".to_string(),
+                false,
+                false,
+            ),
+            LineRemoved::new(
+                "src/main.rs".to_string(),
+                3,
+                2,
+                "    // note".to_string(),
+                true,
+                false,
+            ),
+            LineRemoved::new(
+                "src/main.rs".to_string(),
+                5,
+                3,
+                "    let value = 1;".to_string(),
+                false,
+                false,
+            ),
+            LineRemoved::new(
+                "src/main.rs".to_string(),
+                6,
+                3,
+                "}".to_string(),
+                false,
+                false,
+            ),
+            LineRemoved::new("src/main.rs".to_string(), 7, 3, "".to_string(), false, true),
+        ]);
+
+        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+
+        let positions: Vec<_> = (0..changes.len())
+            .map(|index| changes[index].line_edit().expect("line").position())
+            .collect();
+        assert_eq!(positions, vec![(2, 2), (3, 2), (4, 2), (5, 2), (6, 2)]);
+        assert_eq!(changes[2].line_edit().expect("blank").text(), Some(""));
+    }
+
+    #[test]
+    fn a_blank_match_moves_before_the_first_run_when_that_joins_the_runs() {
+        let new_sources = [source(
+            "src/main.rs",
+            &[
+                "// kept",
+                "",
+                "fn one() {",
+                "}",
+                "",
+                "fn two() {",
+                "}",
+                "// after",
+            ],
+        )];
+        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let mut changes = listed([
+            LineAdded::new("src/main.rs".to_string(), 2, 2, "".to_string(), false, true),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                3,
+                "fn one() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                4,
+                "}".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                6,
+                "fn two() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                7,
+                "}".to_string(),
+                false,
+                false,
+            ),
+        ]);
+
+        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+
+        let positions: Vec<_> = (0..changes.len())
+            .map(|index| {
+                let line = changes[index].line_edit().expect("line");
+                (line.position(), line.text().unwrap_or("").to_string())
+            })
+            .collect();
+        assert_eq!(
+            positions,
+            vec![
+                ((2, 3), "fn one() {".to_string()),
+                ((2, 4), "}".to_string()),
+                ((2, 5), "".to_string()),
+                ((2, 6), "fn two() {".to_string()),
+                ((2, 7), "}".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn both_ends_join_one_run_and_the_match_stays_before_the_first() {
+        let new_sources = [source(
+            "src/main.rs",
+            &[
+                "// kept",
+                "",
+                "fn one() {",
+                "}",
+                "",
+                "fn two() {",
+                "}",
+                "",
+                "// after",
+            ],
+        )];
+        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let mut changes = listed([
+            LineAdded::new("src/main.rs".to_string(), 2, 2, "".to_string(), false, true),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                3,
+                "fn one() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                4,
+                "}".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                6,
+                "fn two() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                7,
+                "}".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new("src/main.rs".to_string(), 3, 8, "".to_string(), false, true),
+        ]);
+
+        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+
+        let positions: Vec<_> = (0..changes.len())
+            .map(|index| changes[index].line_edit().expect("line").position())
+            .collect();
+        assert_eq!(
+            positions,
+            vec![(2, 3), (2, 4), (2, 5), (2, 6), (2, 7), (2, 8)]
+        );
+    }
+
+    #[test]
+    fn a_repeated_closing_brace_keeps_the_match_the_matcher_chose() {
+        let new_sources = [source(
+            "src/main.rs",
+            &[
+                "// kept",
+                "fn added() {",
+                "    // note",
+                "}",
+                "    let value = 1;",
+                "fn tail() {",
+                "}",
+                "// after",
+            ],
+        )];
+        let old_sources = [source("src/main.rs", &["// kept", "}", "// after"])];
+        let mut changes = listed([
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                2,
+                "fn added() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                2,
+                3,
+                "    // note".to_string(),
+                true,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                5,
+                "    let value = 1;".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                6,
+                "fn tail() {".to_string(),
+                false,
+                false,
+            ),
+            LineAdded::new(
+                "src/main.rs".to_string(),
+                3,
+                7,
+                "}".to_string(),
+                false,
+                false,
+            ),
+        ]);
+
+        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+
+        assert_eq!(changes[4].line_edit().expect("brace").position(), (3, 7));
+        assert_eq!(changes[4].line_edit().expect("brace").text(), Some("}"));
     }
 }

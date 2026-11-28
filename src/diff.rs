@@ -25,8 +25,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::change::{
-    merge_adjacent, merge_identifier_files, merge_import_files, promote_named_blocks, ChangeList,
-    SourceText,
+    merge_adjacent, merge_identifier_files, merge_import_files, promote_named_blocks,
+    whitespace_match_adjustment, ChangeList, SourceText,
 };
 use crate::filesystem::FileSystem;
 
@@ -48,11 +48,14 @@ pub(crate) struct Differences {
 /// files before their contents are compared.
 /// Files that exist on both sides are paired and compared in place.
 /// Empty directories that appear or disappear are recorded too, including one
-/// left empty because its files moved. An added or removed run that is one
-/// complete named block is recorded from those lines, before adjacent line
-/// edits are merged. The block runs from its header through its end. A blank
-/// line or a comment inside it is part of the block. A header without its
-/// body stays a line change.
+/// left empty because its files moved. A blank between two runs is then
+/// paired with the same blank before the first run or after the second,
+/// whichever leaves fewer contiguous runs. Only whitespace lines are
+/// considered. An added or removed run that is
+/// one complete named block is recorded from those lines, before adjacent
+/// line edits are merged. The block runs from its header through its end. A
+/// blank line or a comment inside it is part of the block. A header without
+/// its body stays a line change.
 /// Adjacent removed, added, or modified lines that remain then become one
 /// record when every line in the run is a comment, or none of them is.
 /// Identifier renames of one name then join across files when the directory
@@ -84,6 +87,7 @@ pub(crate) fn find_differences(
     let left_root = fs.source_base(Path::new(&sources.left));
     let old_paths = changes.old_text_paths(&left_files);
     let texts = source_texts(fs, left_root, &old_paths, &changes, ComparedSide::Left)?;
+    whitespace_match_adjustment(&right_texts, &texts, &mut changes);
     promote_named_blocks(&right_texts, &texts, &mut changes);
     merge_adjacent(&mut changes);
     merge_identifier_files(&texts, &mut changes);

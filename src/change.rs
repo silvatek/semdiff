@@ -23,8 +23,8 @@ pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{DirectoryAdded, DirectoryDeleted};
 pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed};
 pub(crate) use line::{
-    merge_adjacent, promote_named_blocks, LineAdded, LineModified, LineRemoved, NamedBlockAdded,
-    NamedBlockRemoved,
+    merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
+    LineRemoved, NamedBlockAdded, NamedBlockRemoved,
 };
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
