@@ -45,6 +45,38 @@ impl ChangeList {
             .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
     }
 
+    /// Orders the line edits of one file by old line, then new line.
+    ///
+    /// `path` is the file. A span change of that file is included. Other
+    /// changes keep their places. The line edits are written back from the
+    /// first slot they occupied, in that order.
+    pub(crate) fn sort_scoped_line_edits(&mut self, path: &str) {
+        let mut slots = Vec::new();
+        for (index, change) in self.changes.iter().enumerate() {
+            if change.line_edit().is_some() && edited_file(change.scope()) == path {
+                slots.push(index);
+            }
+        }
+        if slots.len() < 2 {
+            return;
+        }
+        let mut edits = Vec::with_capacity(slots.len());
+        for index in slots.iter().copied().rev() {
+            edits.push(self.changes.remove(index));
+        }
+        edits.reverse();
+        edits.sort_by_key(|change| {
+            change
+                .line_edit()
+                .map(|line| line.position())
+                .unwrap_or((0, 0))
+        });
+        let at = slots[0];
+        for (offset, edit) in edits.into_iter().enumerate() {
+            self.changes.insert(at + offset, edit);
+        }
+    }
+
     /// Orders the changes by old line, then new line.
     ///
     /// A change with no line edit sorts as line 0. A directory-scoped rename
@@ -173,6 +205,15 @@ impl ChangeList {
         paths.sort();
         paths
     }
+}
+
+/// The file a scope names.
+///
+/// A line change names the file. A span change names `path:line` or
+/// `path:start-end`. A method names `path[Block]`.
+fn edited_file(scope: &str) -> &str {
+    let scope = scope.split('[').next().unwrap_or(scope);
+    scope.split(':').next().unwrap_or(scope)
 }
 
 impl std::ops::Index<usize> for ChangeList {
