@@ -186,6 +186,9 @@ Supported change types
   - ConstantChanged
     The value of a constant was changed
 
+  - ExpressionChanged
+    An expression on one line changed
+
   - ImportMoved
     An import of code from somewhere else changed
 

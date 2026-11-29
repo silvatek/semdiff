@@ -34,8 +34,10 @@ pub(crate) fn identifier_rename(path: &str, old_line: &str, new_line: &str) -> O
 /// Replaces the one occurrence of `oldname` on this line.
 ///
 /// The name has to occur once as a whole identifier. A missing name, a second
-/// occurrence, or a file with no dialect is an error, so apply does not write
-/// a different edit.
+/// occurrence, or a file with no dialect is an error. Apply records each
+/// occurrence's range instead, so several edits of one line can be applied
+/// together.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replace_name(
     path: &str,
     line: &str,
@@ -64,10 +66,31 @@ pub(crate) fn replace_name(
     Ok(replaced)
 }
 
+/// The byte ranges of `name` as a whole identifier on this line.
+///
+/// Apply writes each range on the original line, so another edit of a
+/// different span can be applied with them. An empty list means the name
+/// does not occur. A file with no dialect is an error.
+pub(crate) fn name_ranges(
+    path: &str,
+    line: &str,
+    name: &str,
+) -> Result<Vec<(usize, usize)>, String> {
+    let dialect = dialect_for_path(path)
+        .ok_or_else(|| format!("{path} has no dialect for an identifier rename"))?;
+    Ok(pieces(dialect, line)
+        .into_iter()
+        .filter(|piece| piece.identifier && piece.text == name)
+        .map(|piece| (piece.start, piece.start + piece.text.len()))
+        .collect())
+}
+
 /// Replaces every occurrence of `oldname` on this line.
 ///
 /// Zero occurrences leaves the line unchanged. A file with no dialect is an
-/// error, so apply does not write a different edit.
+/// error, so apply does not write a different edit. A merged rename records
+/// each occurrence's range instead, so another edit of the line still applies.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replace_every(
     path: &str,
     line: &str,

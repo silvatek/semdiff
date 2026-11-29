@@ -240,9 +240,12 @@ fn a_comment_does_not_merge_with_an_adjacent_code_edit() {
         "  - type: line-modified\n    scope: \"src/merge.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 4\n      text: \"// new comment here\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/merge.rs\"\n    details:\n      old: 3\n      lines: +0\n      new: 5\n      text: \"let total = 2;\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/merge.rs:3\"\n    details:\n      new: 5\n      oldname: \"value\"\n      newname: \"total\"\n"
     ));
-    assert!(!document.contains("let total = 2;\"\n      isComment:"));
+    assert!(document.contains(
+        "  - type: constant-changed\n    scope: \"src/merge.rs:3\"\n    details:\n      new: 5\n      oldvalue: \"1\"\n      newvalue: \"2\"\n      occurrence: 1\n"
+    ));
+    assert!(!document.contains("oldname: \"value\"\n      newname: \"total\"\n      isComment:"));
     assert!(document.contains(
         "  - type: line-removed\n    scope: \"src/merge.rs\"\n    details:\n      old: 4\n      lines: -1\n      new: 6\n      text: \"// gone\"\n      isComment: true\n"
     ));
