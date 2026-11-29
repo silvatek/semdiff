@@ -89,7 +89,7 @@ pub(crate) fn find_differences(
     let old_paths = changes.old_text_paths(&left_files);
     let texts = source_texts(fs, left_root, &old_paths, &changes, ComparedSide::Left)?;
     whitespace_match_adjustment(&right_texts, &texts, &mut changes);
-    promote_named_blocks(&right_texts, &texts, &mut changes);
+    promote_named_blocks(&right_texts, &texts, &mut changes)?;
     merge_adjacent(&mut changes);
     merge_identifier_files(&texts, &mut changes);
     merge_import_files(&texts, &mut changes);

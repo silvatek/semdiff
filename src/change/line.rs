@@ -494,21 +494,23 @@ fn blank_line(line: &str) -> bool {
 /// matched line has no line change for that line, so the records stay line
 /// changes. Apply inserts or deletes the block's lines. `new_sources` is the
 /// new text of each file and `old_sources` is the old text, so a callable
-/// inside a type's block can be recorded as a method.
+/// inside a type's block can be recorded as a method. Tightening that block
+/// starts from a file scope, and another kind is an error.
 pub(crate) fn promote_named_blocks(
     new_sources: &[super::SourceText],
     old_sources: &[super::SourceText],
     changes: &mut super::ChangeList,
-) {
+) -> Result<(), String> {
     let mut index = 0;
     while index < changes.len() {
-        if let Some(promoted) = named_block_replacing(new_sources, old_sources, changes, index) {
+        if let Some(promoted) = named_block_replacing(new_sources, old_sources, changes, index)? {
             changes.merge(index, &promoted.drop, promoted.change);
             index += 1;
             continue;
         }
         index += 1;
     }
+    Ok(())
 }
 
 /// A named block that takes the place of the line changes inside it.
@@ -524,25 +526,37 @@ fn named_block_replacing(
     old_sources: &[super::SourceText],
     changes: &super::ChangeList,
     index: usize,
-) -> Option<BlockReplacement> {
+) -> Result<Option<BlockReplacement>, String> {
     let change = &changes[index];
     let removal = match change.kind() {
         "line-added" => false,
         "line-removed" => true,
-        _ => return None,
+        _ => return Ok(None),
     };
-    let line = change.line_edit()?;
+    let Some(line) = change.line_edit() else {
+        return Ok(None);
+    };
     if line.is_comment() || line.is_whitespace() {
-        return None;
+        return Ok(None);
     }
     let (old, new) = line.position();
     let at = if removal { old } else { new };
     let sources = if removal { old_sources } else { new_sources };
-    let lines = file_lines(sources, change.scope().path())?;
-    let block = file_block(change.scope().path(), lines, at)?;
-    let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
+    let Some(lines) = file_lines(sources, change.scope().path()) else {
+        return Ok(None);
+    };
+    let Some(block) = file_block(change.scope().path(), lines, at) else {
+        return Ok(None);
+    };
+    let Some(drop) = incorporated_changes(changes, index, lines, &block, removal, change.scope())
+    else {
+        return Ok(None);
+    };
     let scope = match block.named.enclosing.as_deref() {
-        Some(name) => change.scope().as_file()?.at_block(name),
+        Some(name) => change
+            .scope()
+            .at_block(name)
+            .map_err(|scope| scope.tighten_error())?,
         None => change.scope().clone(),
     };
     let record: Box<dyn Change> = if removal {
@@ -564,10 +578,10 @@ fn named_block_replacing(
             block.named.name,
         ))
     };
-    Some(BlockReplacement {
+    Ok(Some(BlockReplacement {
         change: record,
         drop,
-    })
+    }))
 }
 
 /// One complete named block in a file, starting at `start`.
@@ -1282,7 +1296,7 @@ mod tests {
         old_sources: &[SourceText],
         mut changes: ChangeList,
     ) -> ChangeList {
-        promote_named_blocks(new_sources, old_sources, &mut changes);
+        promote_named_blocks(new_sources, old_sources, &mut changes).expect("named block");
         changes
     }
 
