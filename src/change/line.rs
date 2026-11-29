@@ -541,7 +541,12 @@ fn named_block_replacing(
     let lines = file_lines(sources, change.scope().path())?;
     let block = file_block(change.scope().path(), lines, at)?;
     let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
-    let scope = block_scope(change.scope().path(), block.named.enclosing.as_deref());
+    // The file scope stays when the block is at the top of the file. A block
+    // inside another named block records that block, as `path[Name]`.
+    let scope = match block.named.enclosing.as_deref() {
+        Some(name) => Scope::block(change.scope().path(), name),
+        None => change.scope().clone(),
+    };
     let record: Box<dyn Change> = if removal {
         Box::new(NamedBlockRemoved::new(
             scope,
@@ -686,17 +691,6 @@ fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option
     let (old, new) = line.position();
     let at = if removal { old } else { new };
     Some((at, line.text()?))
-}
-
-/// The scope written for a named block.
-///
-/// A method names the enclosing block in brackets, as `src/main.rs[Count]`.
-/// Any other block names only the file.
-fn block_scope(path: &str, enclosing: Option<&str>) -> Scope {
-    match enclosing {
-        Some(name) => Scope::block(path, name),
-        None => Scope::file(path),
-    }
 }
 
 pub(crate) struct LineAdded {
