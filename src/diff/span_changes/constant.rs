@@ -84,6 +84,26 @@ pub(crate) fn replace_integer(
     new_value: &str,
     occurrence: usize,
 ) -> Result<String, String> {
+    let (start, end) = integer_range(path, line, old_value, occurrence)?;
+    let mut replaced = String::new();
+    replaced.push_str(&line[..start]);
+    replaced.push_str(new_value);
+    replaced.push_str(&line[end..]);
+    Ok(replaced)
+}
+
+/// The byte range of one integer on `line`.
+///
+/// `occurrence` is the 1-based index among maximal digit sequences. The text
+/// of that integer, including a unary minus when the dialect counts it, has
+/// to be `old_value`. The range is the whole constant, including digits that
+/// the old and new spellings share.
+pub(crate) fn integer_range(
+    path: &str,
+    line: &str,
+    old_value: &str,
+    occurrence: usize,
+) -> Result<(usize, usize), String> {
     let Some(dialect) = dialect_for_path(path) else {
         return Err(format!("{path} has no dialect"));
     };
@@ -98,11 +118,7 @@ pub(crate) fn replace_integer(
     if occurrence == 0 || &line[start..end] != old_value {
         return Err(format!("integer {old_value} does not occur"));
     }
-    let mut replaced = String::new();
-    replaced.push_str(&line[..start]);
-    replaced.push_str(new_value);
-    replaced.push_str(&line[end..]);
-    Ok(replaced)
+    Ok((start, end))
 }
 
 /// Whether `text` is an integer constant, optionally signed.
@@ -176,6 +192,25 @@ pub(crate) fn replace_boolean(
     new_value: &str,
     occurrence: usize,
 ) -> Result<String, String> {
+    let (start, end) = boolean_range(path, line, old_value, occurrence)?;
+    let mut replaced = String::new();
+    replaced.push_str(&line[..start]);
+    replaced.push_str(new_value);
+    replaced.push_str(&line[end..]);
+    Ok(replaced)
+}
+
+/// The byte range of one boolean spelling on `line`.
+///
+/// `occurrence` is the 1-based index among the dialect's boolean spellings.
+/// The text of that spelling has to be `old_value`. The range is the whole
+/// spelling, including letters that the old and new spellings share.
+pub(crate) fn boolean_range(
+    path: &str,
+    line: &str,
+    old_value: &str,
+    occurrence: usize,
+) -> Result<(usize, usize), String> {
     let Some(dialect) = dialect_for_path(path) else {
         return Err(format!("{path} has no dialect"));
     };
@@ -188,11 +223,7 @@ pub(crate) fn replace_boolean(
     if occurrence == 0 || &line[start..end] != old_value {
         return Err(format!("boolean {old_value} does not occur"));
     }
-    let mut replaced = String::new();
-    replaced.push_str(&line[..start]);
-    replaced.push_str(new_value);
-    replaced.push_str(&line[end..]);
-    Ok(replaced)
+    Ok((start, end))
 }
 
 /// Whether `text` is a boolean spelling for the file at `path`.
@@ -241,11 +272,7 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
 }
 
 /// The byte index just after the identifier that starts before `index`.
-fn end_of_name(
-    characters: &IdentifierCharacters,
-    line: &str,
-    mut index: usize,
-) -> usize {
+fn end_of_name(characters: &IdentifierCharacters, line: &str, mut index: usize) -> usize {
     while index < line.len() {
         let Some(character) = line[index..].chars().next() else {
             break;

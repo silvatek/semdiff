@@ -10,6 +10,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{Change, ChangeList};
+use crate::dialect::dialect_for_path;
+use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{self, Header, Preamble, Summary};
 
@@ -266,16 +268,17 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
 /// A named block uses the same columns, and its recorded text stays in one
-/// cell. A directory-scoped rename names no single file, so it has no row.
-/// When `old` is set, a replaced span is drawn inside the old line, and only
-/// the changed piece is marked.
+/// cell. A directory-scoped identifier rename is shown in each file under
+/// that directory when the old source is set, and as the two names under the
+/// directory when it is not. When `old` is set, a replaced span is drawn
+/// inside the old line, and only the changed piece is marked.
 fn write_files(
     page: &mut String,
     changes: &ChangeList,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<(), String> {
     for (file, rows) in rows_by_file(changes, old)? {
-        write_file(page, file, &rows);
+        write_file(page, &file, &rows);
     }
     Ok(())
 }
@@ -345,19 +348,139 @@ fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
 fn rows_by_file<'a>(
     changes: &'a ChangeList,
     mut old: Option<&mut OldTree<'_>>,
-) -> Result<Vec<(&'a str, Vec<LineRow<'a>>)>, String> {
-    let mut files: Vec<(&str, Vec<LineRow<'_>>)> = Vec::new();
+) -> Result<Vec<(String, Vec<LineRow<'a>>)>, String> {
+    let mut files: Vec<(String, Vec<LineRow<'a>>)> = Vec::new();
     for change in changes {
-        let Some((file, row)) = shown_row(change, old.as_deref_mut())? else {
-            continue;
-        };
-        if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
-            rows.push(row);
-        } else {
-            files.push((file, vec![row]));
+        for (file, row) in rows_of(change, old.as_deref_mut())? {
+            if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
+                rows.push(row);
+            } else {
+                files.push((file, vec![row]));
+            }
         }
     }
     Ok(files)
+}
+
+/// The rows this change contributes.
+///
+/// A directory-scoped identifier rename covers every file under that
+/// directory. Every other change contributes at most one row.
+fn rows_of<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    if change.kind() == "identifier-renamed" {
+        if let Some(directory) = change.directory_scope() {
+            return directory_rename_rows(change, directory, old);
+        }
+    }
+    Ok(shown_row(change, old)?
+        .into_iter()
+        .map(|(file, row)| (file.to_string(), row))
+        .collect())
+}
+
+/// Rows for an identifier rename whose scope is a directory.
+///
+/// With an old source, each line under the directory that uses the old name
+/// is one row in that file, and only the name is marked. Without an old
+/// source, the two names are one row under the directory. A file with no
+/// dialect, and a file that is not text, is left out. No occurrence of the
+/// name is an error.
+fn directory_rename_rows<'a>(
+    change: &'a dyn Change,
+    directory: &str,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    let Some((old_name, new_name)) = change.replaced_text() else {
+        return Ok(Vec::new());
+    };
+    let Some(old) = old else {
+        return Ok(vec![name_row(directory, old_name, new_name)]);
+    };
+    let mut rows = Vec::new();
+    for file in files_under(old, directory)? {
+        rows.extend(rename_rows(&file, old, old_name, new_name)?);
+    }
+    if rows.is_empty() {
+        return Err(format!(
+            "cannot place {} under {directory}: {old_name} does not occur",
+            change.kind()
+        ));
+    }
+    Ok(rows)
+}
+
+/// The two names of a directory-scoped rename, when the old source is absent.
+fn name_row<'a>(directory: &str, old_name: &'a str, new_name: &'a str) -> (String, LineRow<'a>) {
+    (
+        directory.to_string(),
+        LineRow {
+            old: Some(Side::Whole(old_name)),
+            new: Some(Side::Whole(new_name)),
+            class: "span-changed",
+        },
+    )
+}
+
+/// Source files under `directory` that have a dialect, in path order.
+fn files_under(old: &OldTree<'_>, directory: &str) -> Result<Vec<String>, String> {
+    let mut files = old.fs.collect_files(old.root)?;
+    files.retain(|file| file_under(directory, file) && dialect_for_path(file).is_some());
+    files.sort();
+    Ok(files)
+}
+
+/// Whether `file` is under `directory`.
+///
+/// `.` covers the whole tree. The directory path itself is not a file.
+fn file_under(directory: &str, file: &str) -> bool {
+    if directory == "." {
+        return true;
+    }
+    file.strip_prefix(directory)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// One row for each line of `file` that uses `old_name`.
+fn rename_rows<'a>(
+    file: &str,
+    old: &mut OldTree<'_>,
+    old_name: &'a str,
+    new_name: &'a str,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    let Some(lines) = old.text_lines(file)? else {
+        return Ok(Vec::new());
+    };
+    let mut rows = Vec::new();
+    for line in lines {
+        rows.extend(rename_row(file, &line, old_name, new_name)?);
+    }
+    Ok(rows)
+}
+
+/// The row for one line that uses `old_name`, when it does.
+fn rename_row<'a>(
+    file: &str,
+    line: &str,
+    old_name: &'a str,
+    new_name: &'a str,
+) -> Result<Option<(String, LineRow<'a>)>, String> {
+    let ranges = name_ranges(file, line, old_name)
+        .map_err(|message| format!("cannot rename {old_name} in {file}: {message}"))?;
+    if ranges.is_empty() {
+        return Ok(None);
+    }
+    let (old_parts, new_parts) = marked_line(line, &ranges, new_name);
+    Ok(Some((
+        file.to_string(),
+        LineRow {
+            old: Some(Side::Parts(old_parts)),
+            new: Some(Side::Parts(new_parts)),
+            class: "span-changed",
+        },
+    )))
 }
 
 /// A row the page shows for this change.
@@ -460,24 +583,15 @@ fn marked_line(line: &str, ranges: &[(usize, usize)], new_text: &str) -> (Vec<Pa
             continue;
         }
         if start > cursor {
-            let plain = line[cursor..start].to_string();
-            old_parts.push(Part {
-                text: plain.clone(),
-                marked: false,
-            });
-            new_parts.push(Part {
-                text: plain,
-                marked: false,
-            });
+            push_plain(&mut old_parts, &mut new_parts, &line[cursor..start]);
         }
-        old_parts.push(Part {
-            text: line[start..end].to_string(),
-            marked: true,
-        });
-        new_parts.push(Part {
-            text: new_text.to_string(),
-            marked: true,
-        });
+        let old_piece = &line[start..end];
+        let skip = leading_context(old_piece, new_text);
+        if skip > 0 {
+            push_plain(&mut old_parts, &mut new_parts, &old_piece[..skip]);
+        }
+        push_marked(&mut old_parts, &old_piece[skip..]);
+        push_marked(&mut new_parts, &new_text[skip..]);
         cursor = end;
     }
     if cursor < line.len() {
@@ -492,6 +606,63 @@ fn marked_line(line: &str, ranges: &[(usize, usize)], new_text: &str) -> (Vec<Pa
         });
     }
     (old_parts, new_parts)
+}
+
+/// The same unmarked text on both sides of a row.
+fn push_plain(old_parts: &mut Vec<Part>, new_parts: &mut Vec<Part>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let plain = text.to_string();
+    old_parts.push(Part {
+        text: plain.clone(),
+        marked: false,
+    });
+    new_parts.push(Part {
+        text: plain,
+        marked: false,
+    });
+}
+
+/// A marked piece, left out when the piece is empty.
+fn push_marked(parts: &mut Vec<Part>, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    parts.push(Part {
+        text: text.to_string(),
+        marked: true,
+    });
+}
+
+/// Bytes of unchanged punctuation and whitespace at the start of both pieces.
+///
+/// An expression can begin with the ` = ` that sits in front of the text that
+/// changed. That prefix stays plain, so the highlight begins at the change.
+/// A quote or a bracket is part of the piece. An identifier or a constant
+/// shares no such prefix.
+fn leading_context(old_piece: &str, new_piece: &str) -> usize {
+    let mut bytes = 0;
+    for (left, right) in old_piece.chars().zip(new_piece.chars()) {
+        if left != right || !is_plain_separator(left) {
+            break;
+        }
+        bytes += left.len_utf8();
+    }
+    bytes
+}
+
+/// Whether a character can sit in front of a changed expression without being part of it.
+///
+/// Whitespace and punctuation qualify. A quote or a bracket stays in the
+/// highlight, so a string or a call is not split.
+fn is_plain_separator(character: char) -> bool {
+    character.is_whitespace()
+        || (character.is_ascii_punctuation()
+            && !matches!(
+                character,
+                '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}'
+            ))
 }
 
 /// Adds one line's pieces, after a newline when it is not the first line.
@@ -577,21 +748,34 @@ struct OldTree<'a> {
 impl OldTree<'_> {
     /// Line `number` of `file`, counted from 1.
     fn line(&mut self, file: &str, number: usize) -> Result<String, String> {
-        if !self.files.contains_key(file) {
-            let path = path_inside(self.root, file)?;
-            let text = self
-                .fs
-                .read_text(&path)
-                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-            self.files.insert(file.to_string(), source_lines(&text));
+        let lines = self
+            .text_lines(file)?
+            .ok_or_else(|| format!("cannot read {}: stream did not contain valid UTF-8", file))?;
+        let count = lines.len();
+        lines
+            .get(number - 1)
+            .cloned()
+            .ok_or_else(|| format!("line {number} is outside {file} which has {count} lines"))
+    }
+
+    /// The lines of `file`, when the file is text.
+    ///
+    /// A file that is not UTF-8 is `None`, so a directory-scoped rename can
+    /// leave it out. The lines are kept so a later row reads the file once.
+    fn text_lines(&mut self, file: &str) -> Result<Option<Vec<String>>, String> {
+        if let Some(lines) = self.files.get(file) {
+            return Ok(Some(lines.clone()));
         }
-        let lines = &self.files[file];
-        lines.get(number - 1).cloned().ok_or_else(|| {
-            format!(
-                "line {number} is outside {file} which has {} lines",
-                lines.len()
-            )
-        })
+        let path = path_inside(self.root, file)?;
+        match self.fs.read_text(&path) {
+            Ok(text) => {
+                let lines = source_lines(&text);
+                self.files.insert(file.to_string(), lines.clone());
+                Ok(Some(lines))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(None),
+            Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        }
     }
 }
 

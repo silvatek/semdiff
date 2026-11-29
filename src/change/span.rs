@@ -18,7 +18,9 @@ use super::{
 
 use crate::dialect::dialect_for_path;
 use crate::diff::import_line::{import_occurrence, replace_import, replace_import_every};
-use crate::diff::span_changes::constant::{is_integer, replace_boolean, replace_integer};
+use crate::diff::span_changes::constant::{
+    boolean_range, integer_range, is_integer, replace_boolean, replace_integer,
+};
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::nth_range;
 use crate::filesystem::FileSystem;
@@ -622,38 +624,18 @@ impl Change for ConstantChanged {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let replaced = if is_integer(&self.old_value) {
-            replace_integer(
-                self.span.path(),
-                line,
-                &self.old_value,
-                &self.new_value,
-                self.occurrence,
-            )
+        let range = if is_integer(&self.old_value) {
+            integer_range(self.span.path(), line, &self.old_value, self.occurrence)
         } else {
-            replace_boolean(
-                self.span.path(),
-                line,
-                &self.old_value,
-                &self.new_value,
-                self.occurrence,
-            )
+            boolean_range(self.span.path(), line, &self.old_value, self.occurrence)
         };
-        let replaced = replaced.map_err(|message| {
+        let (start, end) = range.map_err(|message| {
             format!(
                 "cannot change {} on line {line_no} in {}: {message}",
                 self.old_value,
                 self.span.path()
             )
         })?;
-        let Some((start, end, _)) = one_edit(line, &replaced) else {
-            return Err(format!(
-                "cannot change {} on line {line_no} in {}: {} does not occur",
-                self.old_value,
-                self.span.path(),
-                self.old_value
-            ));
-        };
         Ok(Some(vec![(start, end)]))
     }
 
