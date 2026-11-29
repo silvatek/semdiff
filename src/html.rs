@@ -18,7 +18,8 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// Names sit beside their values. The page does not load anything else.
 /// An added line is a light green and a removed line is a light red. A
 /// named block uses a stronger shade of the same color, so a block is
-/// distinct from a single line. A replaced span is a stronger blue.
+/// distinct from a single line. A replaced span is a light blue, so the
+/// surrounding line stays readable.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -69,7 +70,7 @@ const PAGE_START: &str = "\
       background: #e89090;
     }
     .span-changed {
-      background: #7aa6e0;
+      background: #d0e4f8;
     }
   </style>
 </head>
@@ -214,19 +215,14 @@ fn write_highlights(page: &mut String) {
         page,
         "identifier renamed",
         Some("span-changed"),
-        "second blue",
+        "light blue",
     );
-    write_highlight(
-        page,
-        "constant changed",
-        Some("span-changed"),
-        "second blue",
-    );
+    write_highlight(page, "constant changed", Some("span-changed"), "light blue");
     write_highlight(
         page,
         "expression changed",
         Some("span-changed"),
-        "second blue",
+        "light blue",
     );
     write_highlight(page, "blank cell", None, "plain");
     page.push_str("    </dl>\n  </section>\n");
