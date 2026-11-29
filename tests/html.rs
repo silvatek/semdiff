@@ -1,0 +1,330 @@
+//! Tests of the HTML view of a semdif file.
+
+use crate::main::run;
+use std::fs;
+
+fn semdif_with_summary() -> &'static str {
+    "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+summary:
+  changes: 2
+  files: 1
+  lines-added: 3
+  lines-removed: 1
+changes:
+  - type: file-added
+    scope: \".\"
+    details:
+      path: \"secret-note.txt\"
+      contents: \"not shown yet\"
+"
+}
+
+const PAGE_WITH_SUMMARY: &str = "\
+<!DOCTYPE html>
+<html lang=\"en\">
+<head>
+  <meta charset=\"utf-8\">
+  <title>semdif</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      line-height: 1.4;
+      margin: 2rem;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content auto;
+      gap: 0.25rem 1rem;
+    }
+    dt {
+      font-weight: bold;
+    }
+    dd {
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>semdif</h1>
+  <section>
+    <h2>Header</h2>
+    <dl>
+      <dt>semdiff</dt>
+      <dd>0.1.0</dd>
+      <dt>timestamp</dt>
+      <dd>2020-01-01T00:00:00Z</dd>
+      <dt>hash</dt>
+      <dd>sha256</dd>
+      <dt>text-encoding</dt>
+      <dd>utf-8</dd>
+      <dt>binary-encoding</dt>
+      <dd>base64</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Summary</h2>
+    <dl>
+      <dt>changes</dt>
+      <dd>2</dd>
+      <dt>files</dt>
+      <dd>1</dd>
+      <dt>lines-added</dt>
+      <dd>3</dd>
+      <dt>lines-removed</dt>
+      <dd>1</dd>
+    </dl>
+  </section>
+</body>
+</html>
+";
+
+const PAGE_HEADER_ONLY: &str = "\
+<!DOCTYPE html>
+<html lang=\"en\">
+<head>
+  <meta charset=\"utf-8\">
+  <title>semdif</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      line-height: 1.4;
+      margin: 2rem;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content auto;
+      gap: 0.25rem 1rem;
+    }
+    dt {
+      font-weight: bold;
+    }
+    dd {
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>semdif</h1>
+  <section>
+    <h2>Header</h2>
+    <dl>
+      <dt>semdiff</dt>
+      <dd>0.1.0</dd>
+      <dt>timestamp</dt>
+      <dd>2020-01-01T00:00:00Z</dd>
+      <dt>hash</dt>
+      <dd>sha256</dd>
+      <dt>text-encoding</dt>
+      <dd>utf-8</dd>
+      <dt>binary-encoding</dt>
+      <dd>base64</dd>
+    </dl>
+  </section>
+</body>
+</html>
+";
+
+#[test]
+fn writes_the_header_and_summary_to_an_html_file() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-file-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(&semdif, semdif_with_summary()).unwrap();
+
+    let semdif_arg = semdif.to_str().unwrap();
+    let html_arg = html.to_str().unwrap();
+    let output = run(&["--html", semdif_arg, html_arg]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
+
+    assert!(output.status.success(), "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(stderr.is_empty(), "{stderr}");
+    let page = fs::read_to_string(&html).expect("html file");
+    assert_eq!(page, PAGE_WITH_SUMMARY);
+    assert!(!page.contains("secret-note"));
+    assert!(!page.contains("not shown yet"));
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_semdif_without_a_summary_shows_the_header_only() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-header-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+",
+    )
+    .unwrap();
+
+    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(fs::read_to_string(&html).unwrap(), PAGE_HEADER_ONLY);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_dash_reads_the_semdif_and_writes_the_page() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-stdio-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let semdif = root.join("out.yml");
+    fs::write(&semdif, semdif_with_summary()).unwrap();
+
+    let to_stdout = run(&[semdif.to_str().unwrap(), "--html", "-"]);
+    let stdout = String::from_utf8(to_stdout.stdout).expect("stdout was not utf-8");
+    let stderr = String::from_utf8(to_stdout.stderr).expect("stderr was not utf-8");
+    assert!(to_stdout.status.success(), "{stderr}");
+    assert_eq!(stdout, PAGE_WITH_SUMMARY);
+
+    let html = root.join("from-stdin.html");
+    let from_stdin = crate::main::run_with_stdin(
+        &["--html", "-", html.to_str().unwrap()],
+        semdif_with_summary().as_bytes(),
+    );
+    let stderr = String::from_utf8(from_stdin.stderr).expect("stderr was not utf-8");
+    assert!(from_stdin.status.success(), "{stderr}");
+    assert_eq!(fs::read_to_string(&html).unwrap(), PAGE_WITH_SUMMARY);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn help_describes_the_html_option() {
+    let output = run(&["--html", "--help"]);
+    let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
+
+    assert!(output.status.success());
+    assert!(stdout.contains("semdiff --html <semdif> <output>\n"));
+    assert!(stdout.contains("\n  --html\n"));
+    assert!(stdout.contains("semdif is missing a header"));
+}
+
+#[test]
+fn rejects_a_missing_semdif_and_a_semdif_without_a_header() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-reject-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let missing = root.join("missing.yml");
+    let html = root.join("out.html");
+    let output = run(&["--html", missing.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stderr, format!("not a file: {}\n", missing.display()));
+    assert!(!html.exists());
+
+    let empty = root.join("empty.yml");
+    fs::write(&empty, "").unwrap();
+    let output = run(&["--html", empty.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stderr, "semdif is missing a header\n");
+    assert!(!html.exists());
+
+    let directory = root.join("source");
+    fs::create_dir_all(&directory).unwrap();
+    let output = run(&[
+        "--html",
+        directory.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stderr, format!("not a file: {}\n", directory.display()));
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shows_the_values_written_by_a_comparison() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-compare-{}", std::process::id()));
+    let left = root.join("left");
+    let right = root.join("right");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    fs::write(left.join("note.txt"), "old\n").unwrap();
+    fs::write(right.join("note.txt"), "new\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+
+    let compared = run(&[
+        left.to_str().unwrap(),
+        right.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(compared.stderr).expect("stderr was not utf-8");
+    assert!(compared.status.success(), "{stderr}");
+
+    let shown = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(shown.stderr).expect("stderr was not utf-8");
+    assert!(shown.status.success(), "{stderr}");
+
+    let document = fs::read_to_string(&semdif).unwrap();
+    let page = fs::read_to_string(&html).unwrap();
+    for key in [
+        "semdiff",
+        "timestamp",
+        "hash",
+        "text-encoding",
+        "binary-encoding",
+        "changes",
+        "files",
+        "lines-added",
+        "lines-removed",
+    ] {
+        let value = section_value(&document, key);
+        let field = format!("<dt>{key}</dt>\n      <dd>{value}</dd>");
+        assert!(page.contains(&field), "{field}\n{page}");
+    }
+
+    let _ = fs::remove_dir_all(root);
+}
+
+fn section_value(document: &str, key: &str) -> String {
+    let prefix = format!("{key}:");
+    for line in document.lines() {
+        if line.trim() == "changes:" {
+            break;
+        }
+        let Some(rest) = line.trim().strip_prefix(&prefix) else {
+            continue;
+        };
+        return rest.trim().trim_matches('"').to_string();
+    }
+    panic!("missing {key} in {document}");
+}
+
+#[test]
+fn rejects_html_combined_with_apply_or_the_wrong_number_of_paths() {
+    let usage = run(&["--html"]);
+    assert_eq!(usage.status.code(), Some(2));
+
+    let one_path = run(&["--html", "out.yml"]);
+    assert_eq!(one_path.status.code(), Some(2));
+
+    let twice = run(&["--html", "--html", "out.yml", "out.html"]);
+    assert_eq!(twice.status.code(), Some(2));
+
+    let with_apply = run(&["--html", "--apply", "out.yml", "source"]);
+    assert_eq!(with_apply.status.code(), Some(2));
+
+    let with_ignore = run(&["--ignore=skip.txt", "--html", "out.yml", "out.html"]);
+    assert_eq!(with_ignore.status.code(), Some(2));
+}

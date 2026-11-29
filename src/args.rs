@@ -25,6 +25,13 @@ pub(crate) enum Command {
         /// Paths to leave out of the filesystem walk, read from this file.
         ignore: Option<String>,
     },
+    /// Write an HTML view of one semdif file.
+    Html {
+        /// The semdif to show. [`STANDARD_STREAM`] reads standard input.
+        semdif: String,
+        /// Where the HTML file is written. [`STANDARD_STREAM`] is standard output.
+        output: String,
+    },
 }
 
 pub(crate) struct Args {
@@ -99,10 +106,17 @@ where
     if args.iter().any(|arg| arg == "--help") {
         return Ok(Command::Help);
     }
-    if args
+    let html = args.iter().any(|arg| arg == "--html");
+    let apply = args
         .iter()
-        .any(|arg| arg == "--apply" || arg == "--ignore-hash")
-    {
+        .any(|arg| arg == "--apply" || arg == "--ignore-hash");
+    if html && apply {
+        return Err(CliError::Usage);
+    }
+    if html {
+        return parse_html(args);
+    }
+    if apply {
         return parse_apply(args);
     }
     let ignore = ignore_file(&args)?;
@@ -151,6 +165,38 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
         found = Some(path.to_string());
     }
     Ok(found)
+}
+
+/// `--html`, the semdif to show, and the HTML file to write.
+///
+/// The flag may sit anywhere among those arguments. A second copy is rejected.
+/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
+/// path need not exist. An output path of [`STANDARD_STREAM`] is standard output.
+fn parse_html(args: Strings) -> Result<Command, CliError> {
+    let mut saw_html = false;
+    let mut paths = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--html" => {
+                if saw_html {
+                    return Err(CliError::Usage);
+                }
+                saw_html = true;
+            }
+            STANDARD_STREAM => paths.push(STANDARD_STREAM.to_string()),
+            other if other.starts_with('-') => return Err(CliError::Usage),
+            other => paths.push(other.to_string()),
+        }
+    }
+    if !saw_html || paths.len() != 2 {
+        return Err(CliError::Usage);
+    }
+    let semdif = paths.remove(0);
+    let output = paths.remove(0);
+    if semdif != STANDARD_STREAM && !StdFileSystem::new().is_file(Path::new(&semdif)) {
+        return Err(CliError::NotFile(semdif));
+    }
+    Ok(Command::Html { semdif, output })
 }
 
 /// `--apply`, with an optional `--ignore-hash`, and the semdif and directory.

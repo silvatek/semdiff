@@ -2,7 +2,7 @@
 //! change records.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -91,11 +91,32 @@ fn semdif_document(version: &str, timestamp: &str, changes: &ChangeList) -> Stri
 /// `changes` is how many records the changes section holds. `files` is how
 /// many distinct files those records name. `lines_added` and `lines_removed`
 /// are the line counts those records already store.
-struct Summary {
-    changes: usize,
-    files: usize,
-    lines_added: usize,
-    lines_removed: usize,
+pub(crate) struct Summary {
+    pub(crate) changes: usize,
+    pub(crate) files: usize,
+    pub(crate) lines_added: usize,
+    pub(crate) lines_removed: usize,
+}
+
+/// The values in a semdif header.
+///
+/// They name the tool version, when the file was written, and how hashes and
+/// file bytes are encoded.
+pub(crate) struct Header {
+    pub(crate) semdiff: String,
+    pub(crate) timestamp: String,
+    pub(crate) hash: String,
+    pub(crate) text_encoding: String,
+    pub(crate) binary_encoding: String,
+}
+
+/// The header and summary that open a semdif file.
+///
+/// The header is always present. The summary is present when the comparison
+/// recorded changes. The changes section is not part of this value.
+pub(crate) struct Preamble {
+    pub(crate) header: Header,
+    pub(crate) summary: Option<Summary>,
 }
 
 /// Totals for the summary, taken from the change records.
@@ -231,6 +252,169 @@ fn yaml_string(value: &str) -> String {
 /// Readers can see when the file was produced without depending on a local timezone.
 fn utc_timestamp() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// The semdif text from a file, or from standard input when `path` is `-`.
+///
+/// A path of `-` is the standard stream, so that path need not exist.
+pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, String> {
+    if path == crate::args::STANDARD_STREAM {
+        let mut document = String::new();
+        io::stdin()
+            .read_to_string(&mut document)
+            .map_err(|error| format!("cannot read {path}: {error}"))?;
+        return Ok(document);
+    }
+    fs.read_text(Path::new(path))
+        .map_err(|error| format!("cannot read {path}: {error}"))
+}
+
+/// The header and summary of a semdif.
+///
+/// The changes section is left unread. An unchanged comparison has no summary,
+/// and that absence is `None`. A field the header or summary does not use is
+/// ignored.
+pub(crate) fn parse_preamble(document: &str) -> Result<Preamble, String> {
+    let mut lines = document.lines().peekable();
+    skip_blank(&mut lines);
+    expect_header(&mut lines)?;
+    let header = header_from(&read_fields(&mut lines, "header")?)?;
+    let summary = read_summary(&mut lines)?;
+    Ok(Preamble { header, summary })
+}
+
+/// The remaining lines of a semdif, with one line of lookahead.
+type SemdifLines<'a> = std::iter::Peekable<std::str::Lines<'a>>;
+
+/// Drops blank lines so the next line is a section or a field.
+fn skip_blank(lines: &mut SemdifLines<'_>) {
+    while lines.peek().is_some_and(|line| line.trim().is_empty()) {
+        lines.next();
+    }
+}
+
+/// Requires the next line to open the header.
+fn expect_header(lines: &mut SemdifLines<'_>) -> Result<(), String> {
+    let Some(line) = lines.next() else {
+        return Err("semdif is missing a header".to_string());
+    };
+    if line.trim() == "header:" {
+        return Ok(());
+    }
+    Err(unexpected_line(line))
+}
+
+/// The summary section, when the semdif has one.
+///
+/// A `changes:` section or the end of the file means there is no summary.
+fn read_summary(lines: &mut SemdifLines<'_>) -> Result<Option<Summary>, String> {
+    let Some(line) = lines.peek().copied() else {
+        return Ok(None);
+    };
+    match line.trim() {
+        "summary:" => {
+            lines.next();
+            let summary = summary_from(&read_fields(lines, "summary")?)?;
+            expect_changes_or_end(lines)?;
+            Ok(Some(summary))
+        }
+        "changes:" => Ok(None),
+        _ => Err(unexpected_line(line)),
+    }
+}
+
+/// After the summary, the file may start the changes or end.
+fn expect_changes_or_end(lines: &mut SemdifLines<'_>) -> Result<(), String> {
+    match lines.peek().copied() {
+        None => Ok(()),
+        Some(line) if line.trim() == "changes:" => Ok(()),
+        Some(line) => Err(unexpected_line(line)),
+    }
+}
+
+/// A line that is not the section this reader expected.
+fn unexpected_line(line: &str) -> String {
+    let trimmed = line.trim();
+    if indented(line) {
+        format!("unexpected field in semdif: {trimmed}")
+    } else {
+        format!("unexpected section in semdif: {trimmed}")
+    }
+}
+
+/// Whether a line is a field rather than a section name.
+fn indented(line: &str) -> bool {
+    line.starts_with(' ') || line.starts_with('\t')
+}
+
+/// The fields of one section, up to the next section name.
+fn read_fields(
+    lines: &mut SemdifLines<'_>,
+    section: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut fields = BTreeMap::new();
+    loop {
+        let Some(line) = lines.peek() else {
+            break;
+        };
+        if line.trim().is_empty() {
+            lines.next();
+            continue;
+        }
+        if !indented(line) {
+            break;
+        }
+        let line = lines.next().expect("the peeked line is still there");
+        store_field(&mut fields, line.trim(), section)?;
+    }
+    Ok(fields)
+}
+
+/// Stores one field, rejecting a second copy of the same name.
+fn store_field(
+    fields: &mut BTreeMap<String, String>,
+    text: &str,
+    section: &str,
+) -> Result<(), String> {
+    let (key, value) = field(text)?;
+    if fields.contains_key(&key) {
+        return Err(format!("{section} has duplicate {key}"));
+    }
+    fields.insert(key, value);
+    Ok(())
+}
+
+/// The header recorded at the top of the semdif.
+fn header_from(fields: &BTreeMap<String, String>) -> Result<Header, String> {
+    Ok(Header {
+        semdiff: required(fields, "semdiff", "header")?,
+        timestamp: required(fields, "timestamp", "header")?,
+        hash: required(fields, "hash", "header")?,
+        text_encoding: required(fields, "text-encoding", "header")?,
+        binary_encoding: required(fields, "binary-encoding", "header")?,
+    })
+}
+
+/// The summary counts.
+///
+/// Each count is a non-negative integer, as the writer records it.
+fn summary_from(fields: &BTreeMap<String, String>) -> Result<Summary, String> {
+    Ok(Summary {
+        changes: required_count(fields, "changes")?,
+        files: required_count(fields, "files")?,
+        lines_added: required_count(fields, "lines-added")?,
+        lines_removed: required_count(fields, "lines-removed")?,
+    })
+}
+
+/// One summary count.
+fn required_count(fields: &BTreeMap<String, String>, key: &str) -> Result<usize, String> {
+    let text = required(fields, key, "summary")?;
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!("summary has invalid {key} {text}"));
+    }
+    text.parse::<usize>()
+        .map_err(|_| format!("summary has invalid {key} {text}"))
 }
 
 /// The changes recorded in a semdif file.
@@ -859,7 +1043,7 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 
 #[cfg(test)]
 mod tests {
-    use super::{header_document, parse_changes, scope_for_named_block};
+    use super::{header_document, parse_changes, parse_preamble, scope_for_named_block};
     use crate::change::{Scope, ScopeKind};
 
     #[test]
@@ -1276,5 +1460,163 @@ changes:
 ";
         let changes = parse_changes(whole_tree).expect("file added");
         assert_eq!(changes[0].scope(), &Scope::global());
+    }
+
+    fn preamble_error(document: &str) -> String {
+        match parse_preamble(document) {
+            Err(message) => message,
+            Ok(_) => panic!("the semdif was accepted"),
+        }
+    }
+
+    fn opening(summary: &str, after: &str) -> String {
+        format!(
+            "\
+header:
+  timestamp: \"2020-01-01T00:00:00Z\"
+  binary-encoding: \"base64\"
+  semdiff: \"0.1.0\"
+  extra: \"ignored\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+{summary}{after}"
+        )
+    }
+
+    #[test]
+    fn the_preamble_reads_the_header_and_the_summary() {
+        let document = opening(
+            "\
+summary:
+  lines-removed: 1
+  files: 1
+  changes: 2
+  lines-added: 3
+",
+            "\
+changes:
+  - type: file-added
+    scope: \".\"
+    details:
+      path: \"note.txt\"
+",
+        );
+        let preamble = parse_preamble(&document).expect("preamble");
+        assert_eq!(preamble.header.semdiff, "0.1.0");
+        assert_eq!(preamble.header.timestamp, "2020-01-01T00:00:00Z");
+        assert_eq!(preamble.header.hash, "sha256");
+        assert_eq!(preamble.header.text_encoding, "utf-8");
+        assert_eq!(preamble.header.binary_encoding, "base64");
+        let summary = preamble.summary.expect("summary");
+        assert_eq!(summary.changes, 2);
+        assert_eq!(summary.files, 1);
+        assert_eq!(summary.lines_added, 3);
+        assert_eq!(summary.lines_removed, 1);
+    }
+
+    #[test]
+    fn a_header_without_a_summary_is_a_preamble() {
+        let preamble = parse_preamble(&opening("", "")).expect("header only");
+        assert!(preamble.summary.is_none());
+
+        let with_changes =
+            parse_preamble(&opening("", "changes:\n  - type: file-added\n")).expect("changes");
+        assert!(with_changes.summary.is_none());
+    }
+
+    #[test]
+    fn a_semdif_without_a_header_is_rejected() {
+        let message = preamble_error("");
+        assert_eq!(message, "semdif is missing a header");
+
+        let message = preamble_error("  semdiff: \"0.1.0\"\n");
+        assert_eq!(message, "unexpected field in semdif: semdiff: \"0.1.0\"");
+
+        let message = preamble_error("summary:\n  changes: 1\n");
+        assert_eq!(message, "unexpected section in semdif: summary:");
+    }
+
+    #[test]
+    fn a_header_field_must_be_present_and_unique() {
+        let missing = "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+";
+        let message = preamble_error(missing);
+        assert_eq!(message, "header is missing binary-encoding");
+
+        let duplicate = "\
+header:
+  semdiff: \"0.1.0\"
+  semdiff: \"0.2.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+";
+        let message = preamble_error(duplicate);
+        assert_eq!(message, "header has duplicate semdiff");
+    }
+
+    #[test]
+    fn a_summary_count_must_be_a_non_negative_integer() {
+        let document = opening(
+            "\
+summary:
+  changes: +1
+  files: 1
+  lines-added: 0
+  lines-removed: 0
+",
+            "",
+        );
+        let message = preamble_error(&document);
+        assert_eq!(message, "summary has invalid changes +1");
+
+        let missing = opening(
+            "\
+summary:
+  files: 1
+  lines-added: 0
+  lines-removed: 0
+",
+            "",
+        );
+        let message = preamble_error(&missing);
+        assert_eq!(message, "summary is missing changes");
+
+        let huge = opening(
+            "\
+summary:
+  changes: 999999999999999999999
+  files: 1
+  lines-added: 0
+  lines-removed: 0
+",
+            "",
+        );
+        let message = preamble_error(&huge);
+        assert_eq!(message, "summary has invalid changes 999999999999999999999");
+    }
+
+    #[test]
+    fn a_section_after_the_summary_must_be_the_changes() {
+        let document = opening(
+            "\
+summary:
+  changes: 1
+  files: 1
+  lines-added: 0
+  lines-removed: 0
+notes:
+  changes: 1
+",
+            "",
+        );
+        let message = preamble_error(&document);
+        assert_eq!(message, "unexpected section in semdif: notes:");
     }
 }

@@ -1,14 +1,13 @@
 //! Replaying a parsed semdif onto one tree.
 
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{Change, ChangeList, LinePlan};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
 use crate::filesystem::{path_inside, FileSystem};
-use crate::semdif::parse_changes;
+use crate::semdif::{parse_changes, read_document};
 
 /// Edits `source` so it gains the changes recorded in `semdif`.
 ///
@@ -22,7 +21,7 @@ pub(crate) fn apply(
     source: &str,
     ignore_hash: bool,
 ) -> ExitCode {
-    let document = match read_semdif(fs, semdif) {
+    let document = match read_document(fs, semdif) {
         Ok(document) => document,
         Err(message) => {
             eprintln!("{message}");
@@ -36,19 +35,6 @@ pub(crate) fn apply(
             ExitCode::from(1)
         }
     }
-}
-
-/// The semdif text from a file, or from standard input when `semdif` is `-`.
-fn read_semdif(fs: &dyn FileSystem, semdif: &str) -> Result<String, String> {
-    if semdif == crate::args::STANDARD_STREAM {
-        let mut document = String::new();
-        std::io::stdin()
-            .read_to_string(&mut document)
-            .map_err(|error| format!("cannot read {semdif}: {error}"))?;
-        return Ok(document);
-    }
-    fs.read_text(Path::new(semdif))
-        .map_err(|error| format!("cannot read {semdif}: {error}"))
 }
 
 pub(crate) fn apply_document(

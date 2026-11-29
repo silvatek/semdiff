@@ -8,6 +8,7 @@ mod diff;
 mod family;
 mod filesystem;
 mod help;
+mod html;
 mod semdif;
 
 pub use filesystem::{FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
@@ -64,6 +65,9 @@ pub fn run() -> ExitCode {
                 }
             };
             apply::apply(&fs, &semdif, &source, ignore_hash)
+        }
+        args::Command::Html { semdif, output } => {
+            html::write_view(&StdFileSystem::new(), &semdif, &output)
         }
     }
 }
