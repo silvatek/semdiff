@@ -58,7 +58,7 @@ pub(crate) fn file_changes(
             renamed_from.insert(from_paths[0].as_str());
             renamed_to.insert(to_paths[0].as_str());
             changes.add(FileRenamed {
-                scope: Scope::Global,
+                scope: Scope::global(),
                 from: from_paths[0].clone(),
                 to: to_paths[0].clone(),
                 hash: digest_hex(&hash),
@@ -98,7 +98,7 @@ pub(crate) fn file_changes(
         moved_from.insert(from.as_str());
         moved_to.insert(to.as_str());
         changes.add(FileMoved {
-            scope: Scope::Global,
+            scope: Scope::global(),
             from: (*from).clone(),
             to: (*to).clone(),
             hash: digest_hex(&left_by_path[from.as_str()]),
@@ -107,7 +107,7 @@ pub(crate) fn file_changes(
     for path in left_only {
         if !renamed_from.contains(path.as_str()) && !moved_from.contains(path.as_str()) {
             changes.add(FileDeleted {
-                scope: Scope::Global,
+                scope: Scope::global(),
                 path: path.clone(),
                 hash: digest_hex(&left_by_path[path.as_str()]),
             });
@@ -116,7 +116,7 @@ pub(crate) fn file_changes(
     for path in right_only {
         if !renamed_to.contains(path.as_str()) && !moved_to.contains(path.as_str()) {
             changes.add(FileAdded {
-                scope: Scope::Global,
+                scope: Scope::global(),
                 path: path.clone(),
                 hash: digest_hex(&right_by_path[path.as_str()]),
                 contents: read_file(fs, right_root, path)?,

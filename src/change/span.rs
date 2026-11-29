@@ -1102,12 +1102,12 @@ fn common_directory(paths: &[&str]) -> String {
     }
     match common {
         Some(parts) if !parts.is_empty() => parts.join("/"),
-        _ => Scope::Global.as_str().to_string(),
+        _ => Scope::global().as_str().to_string(),
     }
 }
 
 fn covers(directory: &str, file: &str) -> bool {
-    if directory == Scope::Global.as_str() {
+    if directory == Scope::global().as_str() {
         return true;
     }
     file.strip_prefix(directory)
@@ -1294,7 +1294,7 @@ mod tests {
     #[test]
     fn a_directory_scope_has_no_line_numbers() {
         assert_eq!(parse_rename_scope("src").unwrap(), Scope::directory("src"));
-        assert_eq!(parse_rename_scope(".").unwrap(), Scope::Global);
+        assert_eq!(parse_rename_scope(".").unwrap(), Scope::global());
         assert!(parse_rename_scope("src/main.rs:0").is_err());
         assert!(matches!(
             parse_rename_scope("src/main.rs:4").unwrap(),

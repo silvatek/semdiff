@@ -507,7 +507,7 @@ fn parse_identifier_renamed(
             };
             changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
         }
-        parsed @ (Scope::Global | Scope::Directory(_)) => {
+        parsed @ (Scope::Global { .. } | Scope::Directory { .. }) => {
             changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
         }
         parsed => {
@@ -535,7 +535,7 @@ fn parse_import_moved(
             };
             changes.add(ImportMoved::recorded(parsed, new, oldname, newname));
         }
-        parsed @ (Scope::Global | Scope::Directory(_)) => {
+        parsed @ (Scope::Global { .. } | Scope::Directory { .. }) => {
             changes.add(ImportMoved::directory(parsed, oldname, newname));
         }
         parsed => {
@@ -1233,6 +1233,6 @@ changes:
       contents: \"hi\"
 ";
         let changes = parse_changes(whole_tree).expect("file added");
-        assert_eq!(changes[0].scope(), &Scope::Global);
+        assert_eq!(changes[0].scope(), &Scope::global());
     }
 }

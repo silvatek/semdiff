@@ -42,13 +42,13 @@ pub(crate) fn directory_changes(
     let mut changes = ChangeList::new();
     for path in removed {
         changes.add(DirectoryDeleted {
-            scope: Scope::Global,
+            scope: Scope::global(),
             path,
         });
     }
     for path in added {
         changes.add(DirectoryAdded {
-            scope: Scope::Global,
+            scope: Scope::global(),
             path,
         });
     }
