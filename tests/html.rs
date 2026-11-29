@@ -610,7 +610,8 @@ fn help_describes_the_html_option() {
     let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
 
     assert!(output.status.success());
-    assert!(stdout.contains("semdiff --html <semdif> <output>\n"));
+    assert!(stdout.contains("semdiff --html [<old>] <semdif> <output>\n"));
+    assert!(stdout.contains("old source directory"));
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
@@ -728,4 +729,166 @@ fn rejects_html_combined_with_apply_or_the_wrong_number_of_paths() {
 
     let with_ignore = run(&["--ignore=skip.txt", "--html", "out.yml", "out.html"]);
     assert_eq!(with_ignore.status.code(), Some(2));
+
+    let four_paths = run(&["--html", "old", "out.yml", "out.html", "extra"]);
+    assert_eq!(four_paths.status.code(), Some(2));
 }
+
+#[test]
+fn reads_the_old_line_around_a_replaced_span() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-old-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(old.join("src/main.rs"), "    let alpha = 1;\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(&semdif, SPAN_SEMDIF).unwrap();
+
+    let with_old = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td><pre>    let <span class=\"span-changed\">alpha</span> = 1;</pre></td>\n          <td><pre>    let <span class=\"span-changed\">beta</span> = 1;</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td><pre>    let alpha = <span class=\"span-changed\">1</span>;</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\">42</span>;</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td><pre>    <span class=\"span-changed\">let</span> alpha = 1;</pre></td>\n          <td><pre>    <span class=\"span-changed\">let mut</span> alpha = 1;</pre></td>"
+    ), "{page}");
+    assert!(
+        !page.contains("<td class=\"span-changed\"><pre>alpha</pre></td>"),
+        "{page}"
+    );
+
+    let piece_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(piece_only.stderr).expect("stderr was not utf-8");
+    assert!(piece_only.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(
+        page.contains("<td class=\"span-changed\"><pre>alpha</pre></td>"),
+        "{page}"
+    );
+    assert!(
+        !page.contains("<span class=\"span-changed\">alpha</span>"),
+        "{page}"
+    );
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn reads_every_line_of_a_renamed_span() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-span-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(old.join("src/main.rs"), "alpha\nkeep\nalpha\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1-3\"
+    details:
+      oldname: \"alpha\"
+      newname: \"beta\"
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td><pre><span class=\"span-changed\">alpha</span>\nkeep\n<span class=\"span-changed\">alpha</span></pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td><pre><span class=\"span-changed\">beta</span>\nkeep\n<span class=\"span-changed\">beta</span></pre></td>"
+    ), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn rejects_an_old_source_that_does_not_hold_the_line() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-miss-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(old.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(&semdif, SPAN_SEMDIF).unwrap();
+
+    let missing = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(missing.stderr).expect("stderr was not utf-8");
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr.contains("does not occur once"), "{stderr}");
+    assert!(!html.exists());
+
+    let not_a_directory = run(&[
+        "--html",
+        semdif.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(not_a_directory.stderr).expect("stderr was not utf-8");
+    assert_eq!(not_a_directory.status.code(), Some(1));
+    assert!(stderr.contains("not a directory"), "{stderr}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+const SPAN_SEMDIF: &str = "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"alpha\"
+      newname: \"beta\"
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"1\"
+      newvalue: \"42\"
+      occurrence: 1
+  - type: expression-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldtext: \"let\"
+      newtext: \"let mut\"
+      occurrence: 1
+";

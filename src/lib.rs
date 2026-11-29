@@ -66,9 +66,11 @@ pub fn run() -> ExitCode {
             };
             apply::apply(&fs, &semdif, &source, ignore_hash)
         }
-        args::Command::Html { semdif, output } => {
-            html::write_view(&StdFileSystem::new(), &semdif, &output)
-        }
+        args::Command::Html {
+            old,
+            semdif,
+            output,
+        } => html::write_view(&StdFileSystem::new(), old.as_deref(), &semdif, &output),
     }
 }
 

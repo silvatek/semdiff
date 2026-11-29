@@ -27,6 +27,8 @@ pub(crate) enum Command {
     },
     /// Write an HTML view of one semdif file.
     Html {
+        /// The old source tree, when the page should read lines from it.
+        old: Option<String>,
         /// The semdif to show. [`STANDARD_STREAM`] reads standard input.
         semdif: String,
         /// Where the HTML file is written. [`STANDARD_STREAM`] is standard output.
@@ -167,11 +169,14 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
     Ok(found)
 }
 
-/// `--html`, the semdif to show, and the HTML file to write.
+/// `--html`, an optional old source, the semdif to show, and the HTML file.
 ///
 /// The flag may sit anywhere among those arguments. A second copy is rejected.
-/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
-/// path need not exist. An output path of [`STANDARD_STREAM`] is standard output.
+/// Two paths are the semdif and the HTML file. Three paths put the old source
+/// directory first: lines of an identifier rename, a constant change, and an
+/// expression change are read from that tree. A semdif path of
+/// [`STANDARD_STREAM`] is read from standard input, so that path need not
+/// exist. An output path of [`STANDARD_STREAM`] is standard output.
 fn parse_html(args: Strings) -> Result<Command, CliError> {
     let mut saw_html = false;
     let mut paths = Vec::new();
@@ -188,15 +193,30 @@ fn parse_html(args: Strings) -> Result<Command, CliError> {
             other => paths.push(other.to_string()),
         }
     }
-    if !saw_html || paths.len() != 2 {
+    if !saw_html || (paths.len() != 2 && paths.len() != 3) {
         return Err(CliError::Usage);
     }
+    let old = if paths.len() == 3 {
+        Some(paths.remove(0))
+    } else {
+        None
+    };
     let semdif = paths.remove(0);
     let output = paths.remove(0);
-    if semdif != STANDARD_STREAM && !StdFileSystem::new().is_file(Path::new(&semdif)) {
+    let fs = StdFileSystem::new();
+    if let Some(old) = &old {
+        if !fs.is_dir(Path::new(old)) {
+            return Err(CliError::NotDirectory(old.clone()));
+        }
+    }
+    if semdif != STANDARD_STREAM && !fs.is_file(Path::new(&semdif)) {
         return Err(CliError::NotFile(semdif));
     }
-    Ok(Command::Html { semdif, output })
+    Ok(Command::Html {
+        old,
+        semdif,
+        output,
+    })
 }
 
 /// `--apply`, with an optional `--ignore-hash`, and the semdif and directory.

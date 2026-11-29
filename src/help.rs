@@ -13,12 +13,13 @@ A semdif is a list of differences, with semantic context where available.
 
 Usage: semdiff [--ignore=<file>] <left> <right> <output>
        semdiff --apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
-       semdiff --html <semdif> <output>
+       semdiff --html [<old>] <semdif> <output>
        semdiff --help
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
 With --html, an output path of - writes the HTML file to standard output.
+An optional <old> before the semdif is the old source directory.
 --help writes a full description to standard output.
 ";
 
@@ -57,6 +58,13 @@ Arguments
   --apply
       Replays a semdif onto a directory. The flag may appear anywhere among
       the apply arguments. A second --apply is a usage error.
+
+  <old>
+      The old source directory for --html. Paths in the semdif are read
+      relative to it. It must be a directory. A file is reported as \"not a
+      directory\". When it is given, an identifier rename, a constant change,
+      and an expression change include the rest of the old line. Only the
+      changed piece is marked. Without it, the cell shows that piece alone.
 
   <semdif>
       The semdif to apply, or the semdif --html shows. A path of - reads it
