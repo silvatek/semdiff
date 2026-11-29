@@ -137,6 +137,10 @@ impl Change for IdentifierRenamed {
         })
     }
 
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        Some((&self.oldname, &self.newname))
+    }
+
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
             Extent::Lines { span, .. } => span.path() == path,
@@ -583,6 +587,10 @@ impl Change for ConstantChanged {
         Some(self)
     }
 
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        Some((&self.old_value, &self.new_value))
+    }
+
     fn write_details(&self, document: &mut String) {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldvalue", &self.old_value);
@@ -714,6 +722,10 @@ impl Change for ExpressionChanged {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
+    }
+
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        Some((&self.old_text, &self.new_text))
     }
 
     fn write_details(&self, document: &mut String) {
