@@ -451,14 +451,29 @@ fn write_title(page: &mut String, title: &str) {
 
 /// A short account of one change record.
 ///
-/// The type and the scope come first. A span then names the old piece and
-/// the new piece. A line edit then gives the text the record stores.
+/// The type and the scope come first. A comment or a whitespace edit says so.
+/// A named block then gives its type and its name. A span names the old piece
+/// and the new piece. A line edit gives the text the record stores.
 fn change_summary(change: &dyn Change) -> String {
     let mut summary = String::new();
     summary.push_str(change.kind());
     summary.push('\n');
     summary.push_str("scope: ");
     summary.push_str(change.scope().as_str());
+    if let Some(edit) = change.line_edit() {
+        if edit.is_comment() {
+            summary.push_str("\nis comment");
+        }
+        if edit.is_whitespace() {
+            summary.push_str("\nis whitespace");
+        }
+    }
+    if let Some(block) = change.named_block() {
+        summary.push_str("\ntype: ");
+        summary.push_str(block.category);
+        summary.push_str("\nname: ");
+        summary.push_str(block.name);
+    }
     if let Some((old, new)) = change.replaced_text() {
         summary.push('\n');
         summary.push_str(old);

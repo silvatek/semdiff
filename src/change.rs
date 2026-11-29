@@ -140,6 +140,11 @@ pub(crate) trait Change {
         None
     }
 
+    /// The category and identifier of a named block, when this change records one.
+    fn named_block(&self) -> Option<NamedBlock<'_>> {
+        None
+    }
+
     /// Byte ranges of the old piece on this old line.
     ///
     /// `None` means this change is not a span. An empty list means `line` is
@@ -209,6 +214,15 @@ pub(crate) struct IdentifierRename<'a> {
     pub(crate) newname: &'a str,
     pub(crate) start: usize,
     pub(crate) end: usize,
+}
+
+/// The category and identifier recorded on a named block.
+///
+/// `category` is the shared kind, such as `function` or `method`. `name` is
+/// the identifier that follows the dialect's keyword.
+pub(crate) struct NamedBlock<'a> {
+    pub(crate) category: &'a str,
+    pub(crate) name: &'a str,
 }
 
 /// The names and old lines of one import move.
