@@ -411,10 +411,10 @@ const PAGE_WITH_LINES: &str = "\
       <tbody>
         <tr>
           <td><pre>gone</pre></td>
-          <td></td>
+          <td>&nbsp;</td>
         </tr>
         <tr>
-          <td></td>
+          <td>&nbsp;</td>
           <td><pre>a &lt; b</pre></td>
         </tr>
       </tbody>
@@ -433,10 +433,10 @@ const PAGE_WITH_LINES: &str = "\
         <tr>
           <td><pre>fn old() {
 }</pre></td>
-          <td></td>
+          <td>&nbsp;</td>
         </tr>
         <tr>
-          <td></td>
+          <td>&nbsp;</td>
           <td><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
