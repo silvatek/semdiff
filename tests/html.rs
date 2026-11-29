@@ -577,6 +577,12 @@ const PAGE_WITH_LINES: &str = "\
           <td class=\"span-changed\"><pre>beta</pre></td>
         </tr>
         <tr>
+          <td class=\"line-number\"><pre>2</pre></td>
+          <td class=\"span-changed\"><pre>1</pre></td>
+          <td class=\"line-number\"><pre>2</pre></td>
+          <td class=\"span-changed\"><pre>42</pre></td>
+        </tr>
+        <tr>
           <td class=\"line-number\"><pre>4
 5</pre></td>
           <td class=\"named-block-removed\"><pre>fn old() {
@@ -591,12 +597,6 @@ const PAGE_WITH_LINES: &str = "\
 7</pre></td>
           <td class=\"named-block-added\"><pre>fn step(&amp;self) {
 }</pre></td>
-        </tr>
-        <tr>
-          <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\"><pre>1</pre></td>
-          <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\"><pre>42</pre></td>
         </tr>
       </tbody>
     </table>
@@ -614,16 +614,16 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"line-removed\"><pre>gone</pre></td>
-          <td class=\"line-number\">&nbsp;</td>
-          <td>&nbsp;</td>
-        </tr>
-        <tr>
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>1</pre></td>
           <td class=\"line-modified\"><pre>kept secret</pre></td>
+        </tr>
+        <tr>
+          <td class=\"line-number\"><pre>2</pre></td>
+          <td class=\"line-removed\"><pre>gone</pre></td>
+          <td class=\"line-number\">&nbsp;</td>
+          <td>&nbsp;</td>
         </tr>
         <tr>
           <td class=\"line-number\">&nbsp;</td>
@@ -942,6 +942,65 @@ changes:
         "{page}"
     );
     assert!(!page.contains("src/main.rs"), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn lists_an_early_addition_before_a_later_renamed_line() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-order-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "fn fibonacci() {}\nkept\nfibonacci()\n",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: identifier-renamed
+    scope: \"src\"
+    details:
+      oldname: \"fibonacci\"
+      newname: \"fib\"
+  - type: line-added
+    scope: \"src/main.rs\"
+    details:
+      old: 2
+      lines: +1
+      new: 2
+      text: \"// Print Fibonacci numbers.\"
+      isComment: true
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    let first = page.find("fn <span").expect("first line");
+    let added = page
+        .find("// Print Fibonacci numbers.")
+        .expect("added line");
+    let call = page.rfind("fibonacci</span>()").expect("later call");
+    assert!(first < added, "{page}");
+    assert!(added < call, "{page}");
 
     let _ = fs::remove_dir_all(root);
 }
