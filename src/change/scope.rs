@@ -4,9 +4,7 @@
 ///
 /// `scope_str` is the text a semdif writes as `scope`. Every kind stores that
 /// text here, so a semdif and a sort can borrow it without asking which kind
-/// this is. [`ScopeKind`] holds what differs. [`Scope::parent`] widens a scope.
-/// [`Scope::at_block`] and [`Scope::at_lines`] tighten a file, and any other
-/// kind is returned as that same scope.
+/// this is. [`ScopeKind`] holds what differs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
     scope_str: String,
