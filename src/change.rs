@@ -42,10 +42,10 @@ use crate::Strings;
 ///
 /// The written form is what a semdif stores as `scope`. [`Scope::Global`] is
 /// the whole tree, written `.`. A directory is its path. A file is its path. A
-/// method also names the enclosing block, as `path[Name]`. A span is one old
+/// change inside a named block is written `path[Name]`. A span is one old
 /// line, written `path:line`, or a run of old lines, written `path:start-end`.
-/// The written text of a method or a span is stored so a semdif and a sort
-/// can borrow it.
+/// The written text of a named block or a span is stored so a semdif and a
+/// sort can borrow it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     /// The whole tree, written `.`.
@@ -54,7 +54,7 @@ pub(crate) enum Scope {
     Directory(String),
     /// One file.
     File(String),
-    /// A method inside an enclosing block, written `path[Name]`.
+    /// A change inside a named block, written `path[Name]`.
     Block {
         file: String,
         name: String,
@@ -86,9 +86,9 @@ impl Scope {
         Scope::File(path.to_string())
     }
 
-    /// A method scope, written `path[Name]`.
+    /// A change inside a named block, written `path[Name]`.
     ///
-    /// `name` is the enclosing block.
+    /// `name` is that block.
     pub(crate) fn block(file: &str, name: &str) -> Self {
         Scope::Block {
             written: format!("{file}[{name}]"),
@@ -226,10 +226,10 @@ pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
     Ok(Scope::directory(scope))
 }
 
-/// A file scope, or a method scope written `path[Name]`.
+/// A file scope, or a named block written `path[Name]`.
 ///
-/// A method names the enclosing block in brackets. Any other text is the file
-/// path, kept as it was written.
+/// The name in brackets is the block. Any other text is the file path, kept
+/// as it was written.
 pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
@@ -244,7 +244,7 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
 ///
 /// [`Scope::Global`] is the usual scope, written `.`. A path with no line numbers is
 /// a directory, so the change can be limited to the directory that contains
-/// its path. A line span is `path:line` or `path:start-end`. A method is
+/// its path. A line span is `path:line` or `path:start-end`. A named block is
 /// `path[Name]`.
 pub(crate) fn parse_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
