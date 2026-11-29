@@ -915,14 +915,14 @@ changes:
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>src/main.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>fn <span class=\"span-changed\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>    <span class=\"span-changed\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(page.contains("<h2>src/report.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>super::<span class=\"span-changed\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(!page.contains("<h2>src</h2>"), "{page}");
     assert!(!page.contains("note.txt"), "{page}");
@@ -1193,7 +1193,51 @@ changes:
         "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"span-changed\">alpha</span>\nkeep\n<span class=\"span-changed\">alpha</span></pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\">&nbsp;</td>\n          <td><pre><span class=\"span-changed\">beta</span>\nkeep\n<span class=\"span-changed\">beta</span></pre></td>"
+        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"span-changed\">beta</span>\nkeep\n<span class=\"span-changed\">beta</span></pre></td>"
+    ), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shows_a_new_line_number_that_differs_from_the_old() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-moved-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(old.join("src/main.rs"), "alpha\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 4
+      oldname: \"alpha\"
+      newname: \"beta\"
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre><span class=\"span-changed\">alpha</span></pre></td>\n          <td class=\"line-number\"><pre>4</pre></td>\n          <td><pre><span class=\"span-changed\">beta</span></pre></td>"
     ), "{page}");
 
     let _ = fs::remove_dir_all(root);

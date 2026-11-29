@@ -516,6 +516,9 @@ fn rename_rows<'a>(
 }
 
 /// The row for one line that uses `old_name`, when it does.
+///
+/// The new side is that same line with the name replaced, so both columns
+/// use `line_no`.
 fn rename_row<'a>(
     file: &str,
     line_no: usize,
@@ -535,7 +538,7 @@ fn rename_row<'a>(
             old: Some(Side::Parts(old_parts)),
             new: Some(Side::Parts(new_parts)),
             old_line: Some(line_no),
-            new_line: None,
+            new_line: Some(line_no),
             class: "span-changed",
         },
     )))
@@ -844,9 +847,10 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
 /// The first old line and the first new line a row can number.
 ///
 /// An added line has a new number only. A removed line has an old number
-/// only. A modification has both. A span of one line has both. A span of
-/// several lines has the old number, because the record does not name one
-/// new line. Zero means the record has no such number.
+/// only. A modification has both. A span has both. When the record names no
+/// separate new line, that number is the old line, and both sides show it.
+/// A new line that differs keeps its own number. Zero means the record has
+/// no such number.
 fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     let Some(edit) = change.line_edit() else {
         return (None, None);
@@ -857,13 +861,8 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     match change.kind() {
         "line-added" | "named-block-added" => (None, new),
         "line-removed" | "named-block-removed" => (old, None),
-        "line-modified" => (old, new),
-        "identifier-renamed" | "constant-changed" | "expression-changed" => {
-            if change.scope().is_single() {
-                (old, new)
-            } else {
-                (old, None)
-            }
+        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed" => {
+            (old, new)
         }
         _ => (None, None),
     }
