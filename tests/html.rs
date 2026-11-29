@@ -75,6 +75,9 @@ const PAGE_WITH_SUMMARY: &str = "\
     .named-block-removed {
       background: #e89090;
     }
+    .span-changed {
+      background: #7aa6e0;
+    }
   </style>
 </head>
 <body>
@@ -118,6 +121,12 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>identifier renamed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>constant changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>expression changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -175,6 +184,9 @@ const PAGE_HEADER_ONLY: &str = "\
     .named-block-removed {
       background: #e89090;
     }
+    .span-changed {
+      background: #7aa6e0;
+    }
   </style>
 </head>
 <body>
@@ -205,6 +217,12 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>identifier renamed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>constant changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>expression changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -281,7 +299,7 @@ header:
   text-encoding: \"utf-8\"
   binary-encoding: \"base64\"
 summary:
-  changes: 7
+  changes: 9
   files: 2
   lines-added: 3
   lines-removed: 3
@@ -338,6 +356,18 @@ changes:
       oldvalue: \"1\"
       newvalue: \"42\"
       occurrence: 1
+  - type: expression-changed
+    scope: \"note.txt:3\"
+    details:
+      new: 3
+      oldtext: \"x & y\"
+      newtext: \"x + y\"
+      occurrence: 1
+  - type: identifier-renamed
+    scope: \".\"
+    details:
+      oldname: \"wide\"
+      newname: \"broad\"
 ",
     )
     .unwrap();
@@ -433,6 +463,9 @@ const PAGE_WITH_LINES: &str = "\
     .named-block-removed {
       background: #e89090;
     }
+    .span-changed {
+      background: #7aa6e0;
+    }
   </style>
 </head>
 <body>
@@ -456,7 +489,7 @@ const PAGE_WITH_LINES: &str = "\
     <h2>Summary</h2>
     <dl>
       <dt>changes</dt>
-      <dd>7</dd>
+      <dd>9</dd>
       <dt>files</dt>
       <dd>2</dd>
       <dt>lines-added</dt>
@@ -476,9 +509,46 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>identifier renamed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>constant changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
+      <dt>expression changed</dt>
+      <dd class=\"span-changed\">second blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
+  </section>
+  <section>
+    <h2>src/main.rs</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>old</th>
+          <th>new</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class=\"span-changed\"><pre>alpha</pre></td>
+          <td class=\"span-changed\"><pre>beta</pre></td>
+        </tr>
+        <tr>
+          <td class=\"named-block-removed\"><pre>fn old() {
+}</pre></td>
+          <td>&nbsp;</td>
+        </tr>
+        <tr>
+          <td>&nbsp;</td>
+          <td class=\"named-block-added\"><pre>fn step(&amp;self) {
+}</pre></td>
+        </tr>
+        <tr>
+          <td class=\"span-changed\"><pre>1</pre></td>
+          <td class=\"span-changed\"><pre>42</pre></td>
+        </tr>
+      </tbody>
+    </table>
   </section>
   <section>
     <h2>note.txt</h2>
@@ -498,28 +568,9 @@ const PAGE_WITH_LINES: &str = "\
           <td>&nbsp;</td>
           <td class=\"line-added\"><pre>a &lt; b</pre></td>
         </tr>
-      </tbody>
-    </table>
-  </section>
-  <section>
-    <h2>src/main.rs</h2>
-    <table>
-      <thead>
         <tr>
-          <th>old</th>
-          <th>new</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td class=\"named-block-removed\"><pre>fn old() {
-}</pre></td>
-          <td>&nbsp;</td>
-        </tr>
-        <tr>
-          <td>&nbsp;</td>
-          <td class=\"named-block-added\"><pre>fn step(&amp;self) {
-}</pre></td>
+          <td class=\"span-changed\"><pre>x &amp; y</pre></td>
+          <td class=\"span-changed\"><pre>x + y</pre></td>
         </tr>
       </tbody>
     </table>
@@ -563,7 +614,9 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
+    assert!(stdout.contains("expression change"));
     assert!(!stdout.contains("light green"));
+    assert!(!stdout.contains("second blue"));
 }
 
 #[test]

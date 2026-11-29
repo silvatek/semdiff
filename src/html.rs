@@ -2,7 +2,7 @@
 //!
 //! The page is a single file so it can be opened on its own. It shows the
 //! header, the summary when the semdif has one, the highlight colors, and
-//! the added and removed lines of each file.
+//! the added, removed, and replaced text of each file.
 
 use std::io::Write;
 use std::path::Path;
@@ -17,7 +17,7 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// Names sit beside their values. The page does not load anything else.
 /// An added line is a light green and a removed line is a light red. A
 /// named block uses a stronger shade of the same color, so a block is
-/// distinct from a single line.
+/// distinct from a single line. A replaced span is a stronger blue.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -67,6 +67,9 @@ const PAGE_START: &str = "\
     .named-block-removed {
       background: #e89090;
     }
+    .span-changed {
+      background: #7aa6e0;
+    }
   </style>
 </head>
 <body>
@@ -82,8 +85,9 @@ const PAGE_END: &str = "\
 /// Writes an HTML view of the semdif at `semdif`.
 ///
 /// The page contains the header and, when the file has one, the summary.
-/// Each file with an added or removed line follows, old text on the left and
-/// new text on the right. A semdif path of `-` is read from standard input.
+/// Each file with an added, removed, or replaced line follows, old text on
+/// the left and new text on the right. A semdif path of `-` is read from
+/// standard input.
 /// An output path of `-` writes the page to standard output. A problem is
 /// reported on stderr.
 pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> ExitCode {
@@ -180,6 +184,24 @@ fn write_highlights(page: &mut String) {
         Some("named-block-removed"),
         "stronger red",
     );
+    write_highlight(
+        page,
+        "identifier renamed",
+        Some("span-changed"),
+        "second blue",
+    );
+    write_highlight(
+        page,
+        "constant changed",
+        Some("span-changed"),
+        "second blue",
+    );
+    write_highlight(
+        page,
+        "expression changed",
+        Some("span-changed"),
+        "second blue",
+    );
     write_highlight(page, "blank cell", None, "plain");
     page.push_str("    </dl>\n  </section>\n");
 }
@@ -217,11 +239,12 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
     }
 }
 
-/// The added and removed lines of each file, in the order the semdif records them.
+/// The added, removed, and replaced text of each file, in the order the semdif records them.
 ///
-/// A file with no such line is left out. The old column holds a removal. The
-/// new column holds an addition. A named block uses the same columns, and its
-/// recorded text stays in one cell.
+/// A file with none of these is left out. The old column holds a removal or
+/// the old piece of a span. The new column holds an addition or the new piece.
+/// A named block uses the same columns, and its recorded text stays in one
+/// cell. A directory-scoped rename names no single file, so it has no row.
 fn write_files(page: &mut String, changes: &ChangeList) {
     for (file, rows) in rows_by_file(changes) {
         write_file(page, file, &rows);
@@ -246,21 +269,18 @@ fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
     }
 }
 
-/// One added or removed run.
+/// One added, removed, or replaced run.
 fn write_row(page: &mut String, row: &LineRow<'_>) {
-    let filled = Some(FilledCell {
-        class: row.class,
-        text: row.text,
-    });
-    let (old, new) = match row.column {
-        Column::Old => (filled, None),
-        Column::New => (None, filled),
-    };
     page.push_str("        <tr>\n          ");
-    write_cell(page, old);
+    write_cell(page, filled(row.old, row.class));
     page.push_str("\n          ");
-    write_cell(page, new);
+    write_cell(page, filled(row.new, row.class));
     page.push_str("\n        </tr>\n");
+}
+
+/// A filled cell, when this side of the row carries text.
+fn filled<'a>(text: Option<&'a str>, class: &'a str) -> Option<FilledCell<'a>> {
+    text.map(|text| FilledCell { class, text })
 }
 
 /// One column of a row.
@@ -292,7 +312,7 @@ struct FilledCell<'a> {
 fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)> {
     let mut files: Vec<(&str, Vec<LineRow<'_>>)> = Vec::new();
     for change in changes {
-        let Some((file, row)) = added_or_removed(change) else {
+        let Some((file, row)) = shown_row(change) else {
             continue;
         };
         if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
@@ -304,42 +324,57 @@ fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)>
     files
 }
 
+/// A row the page shows for this change.
+///
+/// A span that records both pieces fills both columns. An added or removed
+/// line fills the side it carries. Anything else is left out.
+fn shown_row(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
+    if let Some(row) = replaced_row(change) {
+        return Some(row);
+    }
+    added_or_removed(change)
+}
+
+/// One span that replaces an old piece with a new piece.
+///
+/// The file is the path the record names. A directory-scoped rename names no
+/// file, so it has no row.
+fn replaced_row(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
+    let (old, new) = change.replaced_text()?;
+    let file = change.changed_file()?;
+    Some((
+        file,
+        LineRow {
+            old: Some(old),
+            new: Some(new),
+            class: "span-changed",
+        },
+    ))
+}
+
 /// An added or removed line, including a named block.
 ///
 /// The file is the path the record names. A method's scope still names that
 /// file, so the method stays in the file's section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
-    let (column, class) = match change.kind() {
-        "line-added" => (Column::New, "line-added"),
-        "named-block-added" => (Column::New, "named-block-added"),
-        "line-removed" => (Column::Old, "line-removed"),
-        "named-block-removed" => (Column::Old, "named-block-removed"),
+    let text = change.line_edit()?.text()?;
+    let (old, new, class) = match change.kind() {
+        "line-added" => (None, Some(text), "line-added"),
+        "named-block-added" => (None, Some(text), "named-block-added"),
+        "line-removed" => (Some(text), None, "line-removed"),
+        "named-block-removed" => (Some(text), None, "named-block-removed"),
         _ => return None,
     };
-    let text = change.line_edit()?.text()?;
     let file = change.changed_file()?;
-    Some((
-        file,
-        LineRow {
-            column,
-            class,
-            text,
-        },
-    ))
+    Some((file, LineRow { old, new, class }))
 }
 
-/// Which column holds the recorded text.
-enum Column {
-    Old,
-    New,
-}
-
-/// The text of one added or removed run, the column it belongs in, and the
-/// color of that cell.
+/// The text of one run, the side or sides that carry it, and the color of
+/// those cells.
 struct LineRow<'a> {
-    column: Column,
+    old: Option<&'a str>,
+    new: Option<&'a str>,
     class: &'static str,
-    text: &'a str,
 }
 
 /// One name and its value.

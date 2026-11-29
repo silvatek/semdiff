@@ -132,6 +132,14 @@ pub(crate) trait Change {
         None
     }
 
+    /// The old piece and the new piece, when this change replaces one span.
+    ///
+    /// An identifier rename, a constant change, and an expression change
+    /// record both. A line edit records one side, so it returns none.
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        None
+    }
+
     /// This change moves an import, when it does.
     fn import_move(&self) -> Option<ImportMove<'_>> {
         None
