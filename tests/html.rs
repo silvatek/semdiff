@@ -76,7 +76,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       background: #e89090;
     }
     .span-changed {
-      background: #7aa6e0;
+      background: #d0e4f8;
     }
   </style>
 </head>
@@ -122,11 +122,11 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
       <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -185,7 +185,7 @@ const PAGE_HEADER_ONLY: &str = "\
       background: #e89090;
     }
     .span-changed {
-      background: #7aa6e0;
+      background: #d0e4f8;
     }
   </style>
 </head>
@@ -218,11 +218,11 @@ const PAGE_HEADER_ONLY: &str = "\
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
       <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -464,7 +464,7 @@ const PAGE_WITH_LINES: &str = "\
       background: #e89090;
     }
     .span-changed {
-      background: #7aa6e0;
+      background: #d0e4f8;
     }
   </style>
 </head>
@@ -510,11 +510,11 @@ const PAGE_WITH_LINES: &str = "\
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
       <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
-      <dd class=\"span-changed\">second blue</dd>
+      <dd class=\"span-changed\">light blue</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -617,7 +617,7 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("left column"));
     assert!(stdout.contains("expression change"));
     assert!(!stdout.contains("light green"));
-    assert!(!stdout.contains("second blue"));
+    assert!(!stdout.contains("light blue"));
 }
 
 #[test]
