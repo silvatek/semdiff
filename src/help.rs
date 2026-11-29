@@ -107,15 +107,15 @@ Arguments
 Exit status
 
   0  The command finished, or --help was printed.
-  1  A path is missing, the sources differ in kind, or a read, write, apply,
-     or HTML check failed.
+  1  A path is missing, the sources differ in kind, or a read, write, or apply
+     check failed.
   2  The arguments are wrong. The short usage is written to standard error.
 
 Summary
 
   A comparison that found changes writes a summary between the header and
   the changes. An unchanged comparison stays a header only. Apply ignores
-  the summary. --html shows it.
+  the summary.
 
   changes
       How many records the changes section holds.

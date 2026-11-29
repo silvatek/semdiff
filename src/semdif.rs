@@ -90,8 +90,7 @@ fn semdif_document(version: &str, timestamp: &str, changes: &ChangeList) -> Stri
 ///
 /// `changes` is how many records the changes section holds. `files` is how
 /// many distinct files those records name. `lines_added` and `lines_removed`
-/// are the line counts those records already store. The HTML view reads the
-/// same counts back from the file.
+/// are the line counts those records already store.
 pub(crate) struct Summary {
     pub(crate) changes: usize,
     pub(crate) files: usize,
@@ -257,8 +256,7 @@ fn utc_timestamp() -> String {
 
 /// The semdif text from a file, or from standard input when `path` is `-`.
 ///
-/// Apply and the HTML view both start from the same file. A path of `-` is
-/// the standard stream, so that path need not exist.
+/// A path of `-` is the standard stream, so that path need not exist.
 pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, String> {
     if path == crate::args::STANDARD_STREAM {
         let mut document = String::new();
@@ -275,7 +273,7 @@ pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, S
 ///
 /// The changes section is left unread. An unchanged comparison has no summary,
 /// and that absence is `None`. A field the header or summary does not use is
-/// ignored, so an added field does not stop the view.
+/// ignored.
 pub(crate) fn parse_preamble(document: &str) -> Result<Preamble, String> {
     let mut lines = document.lines().peekable();
     skip_blank(&mut lines);

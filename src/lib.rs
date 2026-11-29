@@ -24,9 +24,9 @@ use std::process::ExitCode;
 /// borrows the list as `&[String]`.
 pub type Strings = Vec<String>;
 
-/// Compares two sources, applies a semdif, or writes an HTML view of one.
+/// Compares two sources, or applies a semdif file to one directory.
 ///
-/// Argument errors stop the command before that work starts.
+/// Argument errors stop the command before a comparison or edit starts.
 pub fn run() -> ExitCode {
     match args::parse_args() {
         args::Command::Help => {

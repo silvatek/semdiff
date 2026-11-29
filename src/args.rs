@@ -49,13 +49,12 @@ pub(crate) struct Sources {
     pub(crate) right: String,
 }
 
-/// The requested command: a comparison, an apply, or an HTML view.
+/// The requested command, either a comparison or an apply.
 ///
 /// A comparison source may be a file or a directory. Apply takes one directory,
-/// because a rename moves a file inside that tree. `--html` reads one semdif and
-/// writes one HTML file. An unusable invocation stops the command: code 2 for
-/// the wrong arguments, and code 1 when a path is missing or the two comparison
-/// sources are different kinds.
+/// because a rename moves a file inside that tree. An unusable invocation stops
+/// the command: code 2 for the wrong arguments, and code 1 when a path is missing
+/// or the two comparison sources are different kinds.
 pub(crate) fn parse_args() -> Command {
     match parsed_args(env::args().skip(1)) {
         Ok(command) => command,
@@ -92,15 +91,13 @@ enum CliError {
 
 /// The command described by the arguments.
 ///
-/// `--help` prints the full help. `--html` writes an HTML view of one semdif.
-/// `--apply` edits one directory from a semdif file. `--ignore-hash` still
-/// applies an added, deleted, or renamed file when its hash does not match.
-/// Otherwise the three paths are a comparison. A missing source is rejected,
-/// and a file is not compared with a directory, so the command is not
-/// attempted. An output or semdif path of [`STANDARD_STREAM`] is the standard
-/// stream, not a file. `--ignore=<file>` lists paths the filesystem walk
-/// leaves out. `--html` does not take `--apply`, `--ignore-hash`, or
-/// `--ignore`.
+/// `--help` prints the full help. `--apply` edits one directory from a semdif
+/// file. `--ignore-hash` still applies an added, deleted, or renamed file when
+/// its hash does not match. Otherwise the three paths are a comparison. A
+/// missing source is rejected, and a file is not compared with a directory, so
+/// the command is not attempted. An output or semdif path of [`STANDARD_STREAM`]
+/// is the standard stream, not a file. `--ignore=<file>` lists paths the
+/// filesystem walk leaves out.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
