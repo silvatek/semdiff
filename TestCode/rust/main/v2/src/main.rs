@@ -130,3 +130,11 @@ fn two() {}
 #[test]
 fn checked() {}
 // A function with a blank line inside is removed in v2.
+
+// An import moves in v2.
+use new::place::Item;
+
+// An expression changes in v2.
+fn kept() {
+    let path = Scope::file("src/main.rs");
+}

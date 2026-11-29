@@ -116,3 +116,11 @@ fn gapped(n: u32) -> u64 {
 
     value - 1
 }
+
+// An import moves in v2.
+use old::path::Item;
+
+// An expression changes in v2.
+fn kept() {
+    let path = "src/main.rs".to_string();
+}
