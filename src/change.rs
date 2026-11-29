@@ -71,9 +71,10 @@ pub(crate) enum Scope {
 
 /// The scope of a change that applies to the whole tree.
 ///
-/// File and directory adds, deletes, renames, and moves return this. A rename
-/// or an import move that covers every file does too. The semdif writes it
-/// as `.`.
+/// File and directory adds, deletes, renames, and moves use this unless a
+/// narrower scope is stored, such as the directory that contains the path. A
+/// rename or an import move that covers every file uses it too. The semdif
+/// writes it as `.`.
 pub(crate) static GLOBAL: Scope = Scope::Global;
 
 impl Scope {
@@ -247,13 +248,25 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
     Ok(Scope::file(scope))
 }
 
-/// Rejects a tree-level change whose scope is not [`GLOBAL`].
-pub(crate) fn require_global(scope: &str, kind: &str) -> Result<(), String> {
-    if scope == GLOBAL.as_str() {
-        Ok(())
-    } else {
-        Err(format!("{kind} scope must be ., not {scope}"))
+/// Reads a scope written on a file or directory change.
+///
+/// [`GLOBAL`] is the usual scope, written `.`. A path with no line numbers is
+/// a directory, so the change can be limited to the directory that contains
+/// its path. A line span is `path:line` or `path:start-end`. A method is
+/// `path[Name]`.
+pub(crate) fn parse_scope(scope: &str) -> Result<Scope, String> {
+    if scope.is_empty() {
+        return Err("scope is empty".to_string());
     }
+    if let Some((_, lines)) = scope.rsplit_once(':') {
+        if is_line_shaped(lines) {
+            return parse_span_scope(scope);
+        }
+    }
+    if let Some(parsed) = parse_block_scope(scope) {
+        return Ok(parsed);
+    }
+    Ok(Scope::directory(scope))
 }
 
 fn parse_block_scope(scope: &str) -> Option<Scope> {
@@ -320,7 +333,7 @@ pub(crate) trait Change {
     ///
     /// A change to one file returns that file. A change that covers several
     /// files returns the directory that limits where it is applied. A change
-    /// of the tree itself returns [`GLOBAL`].
+    /// of the tree itself returns [`GLOBAL`] unless a narrower scope was stored.
     fn scope(&self) -> &Scope;
 
     /// The pair used to order changes before they are written.

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::change::{ChangeList, DirectoryAdded, DirectoryDeleted};
+use crate::change::{ChangeList, DirectoryAdded, DirectoryDeleted, Scope};
 
 /// Directories added or removed between the two sources.
 ///
@@ -41,10 +41,16 @@ pub(crate) fn directory_changes(
 
     let mut changes = ChangeList::new();
     for path in removed {
-        changes.add(DirectoryDeleted { path });
+        changes.add(DirectoryDeleted {
+            scope: Scope::Global,
+            path,
+        });
     }
     for path in added {
-        changes.add(DirectoryAdded { path });
+        changes.add(DirectoryAdded {
+            scope: Scope::Global,
+            path,
+        });
     }
     changes
 }

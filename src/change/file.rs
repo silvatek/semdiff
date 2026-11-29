@@ -2,9 +2,7 @@
 
 use std::path::Path;
 
-use super::{
-    applied_with_its_file, AddedFile, Change, Content, Digest, Replacement, Scope, GLOBAL,
-};
+use super::{applied_with_its_file, AddedFile, Change, Content, Digest, Replacement, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -15,6 +13,7 @@ use crate::semdif::{write_detail, write_file_contents};
 /// `hash` is the SHA-256 of those bytes. Apply renames the file only when the
 /// bytes still at `from` have that hash. `--ignore-hash` renames it anyway.
 pub(crate) struct FileRenamed {
+    pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
@@ -26,7 +25,7 @@ impl Change for FileRenamed {
     }
 
     fn scope(&self) -> &Scope {
-        &GLOBAL
+        &self.scope
     }
 
     fn sort_key(&self) -> (&str, &str) {
@@ -63,6 +62,7 @@ impl Change for FileRenamed {
 /// have that hash. The content comparison then edits the file at `to`.
 /// `--ignore-hash` renames it anyway.
 pub(crate) struct FileMoved {
+    pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
@@ -74,7 +74,7 @@ impl Change for FileMoved {
     }
 
     fn scope(&self) -> &Scope {
-        &GLOBAL
+        &self.scope
     }
 
     fn sort_key(&self) -> (&str, &str) {
@@ -113,6 +113,7 @@ impl Change for FileMoved {
 /// `hash` is the SHA-256 of the removed bytes. Apply deletes the file only
 /// when its bytes still have that hash. `--ignore-hash` deletes it anyway.
 pub(crate) struct FileDeleted {
+    pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
 }
@@ -123,7 +124,7 @@ impl Change for FileDeleted {
     }
 
     fn scope(&self) -> &Scope {
-        &GLOBAL
+        &self.scope
     }
 
     fn sort_key(&self) -> (&str, &str) {
@@ -157,6 +158,7 @@ impl Change for FileDeleted {
 /// `hash` is the SHA-256 of `contents`. Apply writes the file only when those
 /// bytes have that hash. `--ignore-hash` writes them anyway.
 pub(crate) struct FileAdded {
+    pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
     pub(crate) contents: Vec<u8>,
@@ -168,7 +170,7 @@ impl Change for FileAdded {
     }
 
     fn scope(&self) -> &Scope {
-        &GLOBAL
+        &self.scope
     }
 
     fn sort_key(&self) -> (&str, &str) {

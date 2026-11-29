@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    parse_file_scope, parse_rename_scope, parse_span_scope, require_global, Change, ChangeList,
+    parse_file_scope, parse_rename_scope, parse_scope, parse_span_scope, Change, ChangeList,
     ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged, FileDeleted,
     FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved,
     NamedBlockAdded, NamedBlockRemoved, Scope,
@@ -337,8 +337,8 @@ fn parse_file_renamed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "file-renamed")?;
     changes.add(FileRenamed {
+        scope: parse_scope(&scope)?,
         from: required(&fields, "from", "file-renamed")?,
         to: required(&fields, "to", "file-renamed")?,
         hash: required_hash(&fields, "hash", "file-renamed")?,
@@ -351,8 +351,8 @@ fn parse_file_moved(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "file-moved")?;
     changes.add(FileMoved {
+        scope: parse_scope(&scope)?,
         from: required(&fields, "from", "file-moved")?,
         to: required(&fields, "to", "file-moved")?,
         hash: required_hash(&fields, "hash", "file-moved")?,
@@ -365,8 +365,8 @@ fn parse_file_deleted(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "file-deleted")?;
     changes.add(FileDeleted {
+        scope: parse_scope(&scope)?,
         path: required(&fields, "path", "file-deleted")?,
         hash: required_hash(&fields, "hash", "file-deleted")?,
     });
@@ -378,8 +378,8 @@ fn parse_file_added(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "file-added")?;
     changes.add(FileAdded {
+        scope: parse_scope(&scope)?,
         path: required(&fields, "path", "file-added")?,
         hash: required_hash(&fields, "hash", "file-added")?,
         contents: stored_bytes(&fields, "file-added")?,
@@ -592,8 +592,8 @@ fn parse_directory_added(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "directory-added")?;
     changes.add(DirectoryAdded {
+        scope: parse_scope(&scope)?,
         path: required(&fields, "path", "directory-added")?,
     });
     Ok(())
@@ -604,8 +604,8 @@ fn parse_directory_deleted(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    require_global(&scope, "directory-deleted")?;
     changes.add(DirectoryDeleted {
+        scope: parse_scope(&scope)?,
         path: required(&fields, "path", "directory-deleted")?,
     });
     Ok(())
@@ -849,6 +849,7 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 #[cfg(test)]
 mod tests {
     use super::{header_document, parse_changes};
+    use crate::change::{Scope, GLOBAL};
 
     #[test]
     fn the_header_names_the_hash_and_both_encodings() {
@@ -1206,5 +1207,32 @@ changes:
             message.contains("named-block-removed has invalid lines +1"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_file_addition_can_be_scoped_to_its_directory() {
+        let document = "\
+changes:
+  - scope: \"src\"
+    type: file-added
+    details:
+      path: \"src/new.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+      contents: \"hi\"
+";
+        let changes = parse_changes(document).expect("file added");
+        assert_eq!(changes[0].scope(), &Scope::directory("src"));
+
+        let whole_tree = "\
+changes:
+  - scope: \".\"
+    type: file-added
+    details:
+      path: \"new.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+      contents: \"hi\"
+";
+        let changes = parse_changes(whole_tree).expect("file added");
+        assert_eq!(changes[0].scope(), &GLOBAL);
     }
 }
