@@ -8,6 +8,10 @@ The product owner is an experienced software architect and programmer, but is ne
 
 Design and implementation are collaborative, so the work draws on the different strengths of the agent and the product owner.
 
+## Coding guidelines
+
+See `docs/coding-guidelines.md`
+
 ## Semdiff round trip
 
 Before you open a pull request, and again after any later commit, check that semdiff can replay your change onto its parent.
