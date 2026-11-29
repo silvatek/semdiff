@@ -31,7 +31,8 @@ const DEFAULT_LANGUAGE: &str = "en";
 /// The rest of the English help, after [`USAGE`].
 ///
 /// It describes each argument, what a comparison records, what apply checks,
-/// and the limitations that stay.
+/// and the limitations that stay. It does not describe the HTML page. The
+/// page carries that, including the highlight colors and what each row shows.
 const DETAILS_EN: &str = "\
 Arguments
 
@@ -62,9 +63,7 @@ Arguments
   <old>
       The old source directory for --html. Paths in the semdif are read
       relative to it. It must be a directory. A file is reported as \"not a
-      directory\". When it is given, an identifier rename, a constant change,
-      and an expression change include the rest of the old line. Only the
-      changed piece is marked. Without it, the cell shows that piece alone.
+      directory\".
 
   <semdif>
       The semdif to apply, or the semdif --html shows. A path of - reads it
@@ -101,25 +100,6 @@ Arguments
       Writes one self-contained HTML file that shows a semdif. The flag may
       appear anywhere among those arguments. A second --html is a usage
       error. --apply, --ignore, and --ignore-hash are not used with --html.
-
-      The page shows the header values: semdiff, timestamp, hash,
-      text-encoding, and binary-encoding. When the semdif has a summary, the
-      page also shows changes, files, lines-added, and lines-removed. A
-      semdif with no summary shows the header only.
-
-      A file with an added or removed line has its own section after the
-      summary. The old text is in the left column and the new text is in
-      the right column. An added line leaves the left column blank. A
-      removed line leaves the right column blank. A named block is shown
-      in the same columns, and its recorded text stays in one cell. An
-      identifier rename, a constant change, and an expression change put
-      the old text in the left column and the new text in the right. A
-      line modification is left out of these columns. A directory-scoped
-      identifier rename has no line of its own. With an old source, each
-      line under that directory that uses the old name is shown in that
-      file, and only the name is marked. Without an old source, the two
-      names are shown under the directory.
-
       A semdif that has no header is reported as \"semdif is missing a header\".
 
       Any other argument that starts with - is a usage error. A lone - is a
