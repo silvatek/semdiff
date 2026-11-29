@@ -5,9 +5,9 @@
 //! change names one old line, written `path:line`, or a run of old lines,
 //! written `path:start-end`. The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
-//! later span change uses it too. A rename or an import move of one name
-//! across files drops the line numbers and names the directory that covers
-//! those files.
+//! constant and an expression name one old line. A rename or an import move
+//! of one name across files drops the line numbers and names the directory
+//! that covers those files.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -19,7 +19,8 @@ use super::{
 use crate::dialect::dialect_for_path;
 use crate::diff::import_line::{import_occurrence, replace_import, replace_import_every};
 use crate::diff::span_changes::constant::{is_integer, replace_boolean, replace_integer};
-use crate::diff::span_changes::identifier::{occurrence_count, replace_every, replace_name};
+use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
+use crate::diff::span_changes::nth_range;
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;
@@ -187,7 +188,8 @@ impl IdentifierRenamed {
     /// Replaces the old name on each line of one file under a directory scope.
     ///
     /// A file with no dialect is left alone. A line that does not contain the
-    /// name is left alone. The file's other line edits still run.
+    /// name is left alone. Each occurrence is a substitution, so another edit
+    /// of the same line still applies.
     fn rebuild_directory(
         &self,
         file: &Path,
@@ -199,20 +201,15 @@ impl IdentifierRenamed {
             return Ok(());
         }
         for line_no in 1..=source_lines.len() {
-            let current = &source_lines[line_no - 1];
-            let replaced = match replace_every(&path, current, &self.oldname, &self.newname) {
-                Ok(text) => text,
-                Err(message) => {
-                    return Err(format!(
-                        "cannot rename {} on line {line_no} in {}: {message}",
-                        self.oldname,
-                        file.display()
-                    ));
-                }
-            };
-            if replaced != *current {
-                plan.replace(file, line_no, replaced)?;
-            }
+            substitute_name(
+                plan,
+                file,
+                line_no,
+                &path,
+                &source_lines[line_no - 1],
+                &self.oldname,
+                &self.newname,
+            )?;
         }
         Ok(())
     }
@@ -235,39 +232,38 @@ impl IdentifierRenamed {
             ));
         }
         if span.is_single() {
-            let replaced = match replace_name(
+            let count = substitute_name(
+                plan,
+                file,
+                start,
                 span.path(),
                 &source_lines[start - 1],
                 &self.oldname,
                 &self.newname,
-            ) {
-                Ok(text) => text,
-                Err(message) => {
-                    return Err(format!(
-                        "cannot rename {} on line {start} in {}: {message}",
-                        self.oldname,
-                        file.display()
-                    ));
-                }
-            };
-            return plan.replace(file, start, replaced);
+            )?;
+            if count != 1 {
+                return Err(format!(
+                    "cannot rename {} on line {start} in {}: {} does not occur once",
+                    self.oldname,
+                    file.display(),
+                    self.oldname
+                ));
+            }
+            return Ok(());
         }
         let mut found = false;
         for line_no in start..=end {
-            let current = &source_lines[line_no - 1];
-            let replaced = match replace_every(span.path(), current, &self.oldname, &self.newname) {
-                Ok(text) => text,
-                Err(message) => {
-                    return Err(format!(
-                        "cannot rename {} on line {line_no} in {}: {message}",
-                        self.oldname,
-                        file.display()
-                    ));
-                }
-            };
-            if replaced != *current {
+            let count = substitute_name(
+                plan,
+                file,
+                line_no,
+                span.path(),
+                &source_lines[line_no - 1],
+                &self.oldname,
+                &self.newname,
+            )?;
+            if count > 0 {
                 found = true;
-                plan.replace(file, line_no, replaced)?;
             }
         }
         if !found {
@@ -660,8 +656,182 @@ impl LineEdit for ConstantChanged {
                 ));
             }
         };
-        plan.replace(file, line_no, replaced)
+        match one_edit(&source_lines[line_no - 1], &replaced) {
+            Some((start, end, text)) => plan.substitute(file, line_no, start, end, text),
+            None => plan.replace(file, line_no, replaced),
+        }
     }
+}
+
+/// An expression on one old line.
+///
+/// The edit is not a rename, a constant, or an import. Apply replaces one
+/// occurrence of the old text on that line. Several expressions on one line
+/// are separate records, and each is found on the original line so they can
+/// be applied together.
+pub(crate) struct ExpressionChanged {
+    span: Scope,
+    new_line: usize,
+    old_text: String,
+    new_text: String,
+    occurrence: usize,
+}
+
+impl ExpressionChanged {
+    /// A change of one expression on the old line named by `span`.
+    ///
+    /// `new_line` is that line's number in the new file. `occurrence` selects
+    /// which copy of `old_text` changed when the line has several.
+    pub(crate) fn new(
+        span: Scope,
+        new_line: usize,
+        old_text: String,
+        new_text: String,
+        occurrence: usize,
+    ) -> Self {
+        Self {
+            span,
+            new_line,
+            old_text,
+            new_text,
+            occurrence,
+        }
+    }
+}
+
+impl Change for ExpressionChanged {
+    fn kind(&self) -> &'static str {
+        "expression-changed"
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn write_details(&self, document: &mut String) {
+        write_plain(document, "new", &self.new_line.to_string());
+        write_detail(document, "oldtext", &self.old_text);
+        write_detail(document, "newtext", &self.new_text);
+        write_plain(document, "occurrence", &self.occurrence.to_string());
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.span.path() == path
+    }
+}
+
+impl Content for ExpressionChanged {
+    fn file(&self) -> &str {
+        self.span.path()
+    }
+}
+
+impl LineEdit for ExpressionChanged {
+    fn position(&self) -> (usize, usize) {
+        (self.span.start(), self.new_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        let line_no = self.span.start();
+        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                file.display(),
+                source_lines.len()
+            ));
+        }
+        let Some((start, end)) =
+            nth_range(&source_lines[line_no - 1], &self.old_text, self.occurrence)
+        else {
+            return Err(format!(
+                "cannot change expression on line {line_no} in {}: {} does not occur",
+                file.display(),
+                self.old_text
+            ));
+        };
+        plan.substitute(file, line_no, start, end, self.new_text.clone())
+    }
+}
+
+/// Substitutes every occurrence of `oldname` on this line.
+///
+/// The count is how many occurrences were written. A missing name counts as
+/// zero and leaves the line alone. The ranges are on the original line, so
+/// another edit of a different span can be applied with them.
+fn substitute_name(
+    plan: &mut LinePlan,
+    file: &Path,
+    line_no: usize,
+    path: &str,
+    line: &str,
+    oldname: &str,
+    newname: &str,
+) -> Result<usize, String> {
+    let ranges = match name_ranges(path, line, oldname) {
+        Ok(ranges) => ranges,
+        Err(message) => {
+            return Err(format!(
+                "cannot rename {oldname} on line {line_no} in {}: {message}",
+                file.display()
+            ));
+        }
+    };
+    for (start, end) in ranges.iter().copied() {
+        plan.substitute(file, line_no, start, end, newname.to_string())?;
+    }
+    Ok(ranges.len())
+}
+
+/// The one region where `before` and `after` differ.
+///
+/// The offsets are bytes of `before`. Two regions, or a split inside a
+/// character, are `None`, so the caller replaces the whole line.
+fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
+    let prefix = before
+        .bytes()
+        .zip(after.bytes())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let before_bytes = before.as_bytes();
+    let after_bytes = after.as_bytes();
+    let mut suffix = 0;
+    while suffix < before_bytes.len() - prefix
+        && suffix < after_bytes.len() - prefix
+        && before_bytes[before_bytes.len() - 1 - suffix]
+            == after_bytes[after_bytes.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let old_end = before.len() - suffix;
+    let new_end = after.len() - suffix;
+    if prefix == old_end && prefix == new_end {
+        return None;
+    }
+    if !before.is_char_boundary(prefix)
+        || !before.is_char_boundary(old_end)
+        || !after.is_char_boundary(prefix)
+        || !after.is_char_boundary(new_end)
+    {
+        return None;
+    }
+    Some((prefix, old_end, after[prefix..new_end].to_string()))
 }
 
 /// Merges identifier renames of one name in one file.

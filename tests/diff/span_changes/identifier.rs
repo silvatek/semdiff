@@ -34,10 +34,13 @@ fn records_an_identifier_rename_when_one_name_changes() {
     assert!(!document.contains("scope: \"src/main.rs:1\""), "{document}");
     assert!(!document.contains("scope: \"calc.py:1\""), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let total = fox + baz;\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldname: \"foo\"\n      newname: \"fox\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/twice.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"foo(bar)\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldname: \"bar\"\n      newname: \"baz\"\n"
+    ));
+    assert!(document.contains(
+        "  - type: expression-changed\n    scope: \"src/twice.rs:1\"\n    details:\n      new: 1\n      oldtext: \"foo\"\n      newtext: \"bar\"\n      occurrence: 2\n"
     ));
     assert!(!document.contains("type: identifier-renamed\n    scope: \"src/twice.rs\""));
     assert!(document.contains(

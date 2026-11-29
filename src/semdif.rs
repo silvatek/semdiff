@@ -7,9 +7,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged,
-    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
-    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
+    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
+    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
+    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -503,6 +503,7 @@ impl PartialChange {
             ("identifier-renamed", parse_identifier_renamed),
             ("import-moved", parse_import_moved),
             ("constant-changed", parse_constant_changed),
+            ("expression-changed", parse_expression_changed),
             ("directory-added", parse_directory_added),
             ("directory-deleted", parse_directory_deleted),
         ];
@@ -765,6 +766,38 @@ fn parse_constant_changed(
         old_value,
         new_value,
         required_line(&fields, "occurrence", "constant-changed")?,
+    ));
+    Ok(())
+}
+
+fn parse_expression_changed(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let span = Scope::parse(&scope)?;
+    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
+        return Err(format!(
+            "expression-changed scope must be lines, not {span}"
+        ));
+    }
+    if !span.is_single() {
+        return Err(format!("expression-changed covers one line, not {scope}"));
+    }
+    let old_text = required(&fields, "oldtext", "expression-changed")?;
+    let new_text = required(&fields, "newtext", "expression-changed")?;
+    if old_text.is_empty() {
+        return Err("expression-changed is missing old text".to_string());
+    }
+    if old_text == new_text {
+        return Err("expression-changed has the same text".to_string());
+    }
+    changes.add(ExpressionChanged::new(
+        span,
+        required_line(&fields, "new", "expression-changed")?,
+        old_text,
+        new_text,
+        required_line(&fields, "occurrence", "expression-changed")?,
     ));
     Ok(())
 }
@@ -1314,6 +1347,78 @@ changes:
             Ok(_) => panic!("True was accepted for Rust"),
         };
         assert!(message.contains("invalid oldvalue True"), "{message}");
+    }
+
+    #[test]
+    fn an_expression_change_records_its_text() {
+        let document = "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:4\"
+    details:
+      new: 4
+      oldtext: \"return None;\"
+      newtext: \"return Ok(None);\"
+      occurrence: 1
+";
+        let changes = parse_changes(document).expect("expression");
+        assert_eq!(changes[0].kind(), "expression-changed");
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(details.contains("oldtext: \"return None;\"\n"), "{details}");
+        assert!(
+            details.contains("newtext: \"return Ok(None);\"\n"),
+            "{details}"
+        );
+        assert!(details.contains("occurrence: 1\n"), "{details}");
+
+        let range = "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:1-2\"
+    details:
+      new: 1
+      oldtext: \"None\"
+      newtext: \"Ok(None)\"
+      occurrence: 1
+";
+        let message = match parse_changes(range) {
+            Err(message) => message,
+            Ok(_) => panic!("a line range was accepted"),
+        };
+        assert!(message.contains("covers one line"), "{message}");
+
+        let directory = "\
+changes:
+  - type: expression-changed
+    scope: \"src\"
+    details:
+      new: 1
+      oldtext: \"None\"
+      newtext: \"Ok(None)\"
+      occurrence: 1
+";
+        let message = match parse_changes(directory) {
+            Err(message) => message,
+            Ok(_) => panic!("a directory scope was accepted"),
+        };
+        assert!(message.contains("scope must be lines"), "{message}");
+
+        let empty = "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldtext: \"\"
+      newtext: \"Ok(\"
+      occurrence: 1
+";
+        let message = match parse_changes(empty) {
+            Err(message) => message,
+            Ok(_) => panic!("empty old text was accepted"),
+        };
+        assert!(message.contains("missing old text"), "{message}");
     }
 
     #[test]

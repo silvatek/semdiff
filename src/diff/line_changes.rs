@@ -1,12 +1,12 @@
 //! Identifying and classifying changes at the line level.
 
 use super::import_line::import_move;
-use super::span_changes::{find_spans, record};
+use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
     LineRemoved, Scope,
 };
-use crate::dialect::{dialect_for_path, Dialect, Family};
+use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
 
 /// Line records for two copies of one file, when both copies are text.
@@ -317,14 +317,14 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     Ok(changes)
 }
 
-/// A paired line, recorded as a boolean constant, an identifier rename, an
-/// import move, or an integer constant when that is the whole edit.
+/// A paired line, recorded as a rename, a constant, an import, or an expression.
 ///
-/// The scope of those records is `path:line`, with the old line. A line that
-/// starts with an import keyword is an import move when the import name is
-/// the whole edit. Anything else is a line modification. It is a full-line
-/// comment when both lines open with the dialect's line comment. It is
-/// whitespace when the edit is a blank line or only an insignificant margin.
+/// One span that classifies is that record. Otherwise a line that starts with
+/// an import keyword is an import move when the import name is the whole edit.
+/// A full-line comment, insignificant whitespace, a Python indent change, and
+/// a file with no dialect stay line modifications. The spans that remain are
+/// renames, constants, and expressions. The scope of a span record is
+/// `path:line`, with the old line.
 fn modified_line(
     changes: &mut ChangeList,
     file: &Scope,
@@ -350,6 +350,11 @@ fn modified_line(
         ));
         return Ok(());
     }
+    if !stays_a_line_modification(path, old_text, new_text)
+        && record_line_parts(changes, file, old, new, old_text, new_text)?
+    {
+        return Ok(());
+    }
     changes.add(LineModified::new(
         file.clone(),
         old,
@@ -359,6 +364,33 @@ fn modified_line(
         margin_whitespace(path, old_text, new_text),
     ));
     Ok(())
+}
+
+/// Whether this paired line stays a line modification.
+///
+/// A comment, insignificant whitespace, and a Python indent change are not
+/// expressions. A file with no dialect has nothing to split.
+fn stays_a_line_modification(path: &str, old_line: &str, new_line: &str) -> bool {
+    dialect_for_path(path).is_none()
+        || (full_line_comment(path, old_line) && full_line_comment(path, new_line))
+        || margin_whitespace(path, old_line, new_line)
+        || leading_indent_only(path, old_line, new_line)
+}
+
+/// Whether only the leading indent changed, in a dialect that marks blocks that way.
+///
+/// Python is that dialect. The indent is a block boundary, so the line stays
+/// a line modification.
+fn leading_indent_only(path: &str, old_line: &str, new_line: &str) -> bool {
+    let Some(dialect) = dialect_for_path(path) else {
+        return false;
+    };
+    if dialect.block_start != BlockEdge::Indentation {
+        return false;
+    }
+    let old_body = old_line.trim_start_matches([' ', '\t']);
+    let new_body = new_line.trim_start_matches([' ', '\t']);
+    old_body == new_body && old_line.len() - old_body.len() != new_line.len() - new_body.len()
 }
 
 /// Whether `line` introduces this dialect's line comment before any other text.

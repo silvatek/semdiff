@@ -71,17 +71,29 @@ import old.pkg
         "  - type: import-moved\n    scope: \"src/lib.rs:1\"\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/lib.rs:2\"\n    details:\n      new: 2\n      oldname: \"old\"\n      newname: \"new\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:2-6\"\n    details:\n      oldname: \"old\"\n      newname: \"new\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"pub use new::place::Item;\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:4-8\"\n    details:\n      oldname: \"path\"\n      newname: \"place\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 6\n      lines: +0\n      new: 6\n      text: \"use new::place::Item; // changed\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:6\"\n    details:\n      new: 6\n      oldname: \"keep\"\n      newname: \"changed\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 8\n      lines: +0\n      new: 8\n      text: \"use  new::place::Item;\"\n"
+        "  - type: expression-changed\n    scope: \"src/lib.rs:8\"\n    details:\n      new: 8\n      oldtext: \" old\"\n      newtext: \"  new\"\n      occurrence: 1\n"
     ), "{document}");
+    assert!(
+        !document.contains("type: import-moved\n    scope: \"src/lib.rs:4\""),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: import-moved\n    scope: \"src/lib.rs:6\""),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: import-moved\n    scope: \"src/lib.rs:8\""),
+        "{document}"
+    );
     assert!(document.contains(
         "  - type: import-moved\n    scope: \"pkg/app.py:1\"\n    details:\n      new: 1\n      oldname: \"old.pkg.name\"\n      newname: \"new.mod.name\"\n"
     ), "{document}");
@@ -89,7 +101,10 @@ import old.pkg
         "  - type: import-moved\n    scope: \"pkg/app.py:2\"\n    details:\n      new: 2\n      oldname: \"old.pkg import name\"\n      newname: \"new.mod import name\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"pkg/app.py\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"import old.pkg\"\n"
+        "  - type: identifier-renamed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldname: \"from\"\n      newname: \"import\"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: expression-changed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldtext: \" import name\"\n      newtext: \"\"\n      occurrence: 1\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: import-moved\n    scope: \"src/app.js:1\"\n    details:\n      new: 1\n      oldname: \"{ read } from \\\"./old/path.js\\\"\"\n      newname: \"{ read } from \\\"./new/place.js\\\"\"\n"

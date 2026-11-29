@@ -160,7 +160,7 @@ fn flags_a_blank_line_for_a_known_dialect() {
     assert!(
         !follows_with_whitespace(
             &document,
-            "  - type: line-modified\n    scope: \"src/fill.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let value = 1;\"\n"
+            "  - type: expression-changed\n    scope: \"src/fill.rs:2\"\n    details:\n      new: 2\n      oldtext: \"    \"\n      newtext: \"    let value = 1;\"\n      occurrence: 1\n"
         ),
         "{document}"
     );
@@ -266,7 +266,7 @@ fn flags_leading_and_trailing_space_from_the_dialect() {
     assert!(
         !follows_with_whitespace(
             &document,
-            "  - type: line-modified\n    scope: \"src/inside.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"let  value = 1;\"\n"
+            "  - type: expression-changed\n    scope: \"src/inside.rs:1\"\n    details:\n      new: 1\n      oldtext: \" \"\n      newtext: \"  \"\n      occurrence: 1\n"
         ),
         "{document}"
     );
@@ -377,9 +377,9 @@ fn flags_a_modification_when_both_lines_are_comments() {
         "  - type: line-modified\n    scope: \"src/edit.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"// keep this note\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/edit.rs\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"// let value = 1;\"\n"
+        "  - type: expression-changed\n    scope: \"src/edit.rs:3\"\n    details:\n      new: 3\n      oldtext: \"let\"\n      newtext: \"// let\"\n      occurrence: 1\n"
     ));
-    assert!(!document.contains("let value = 1;\"\n      isComment:"));
+    assert!(!document.contains("newtext: \"// let\"\n      occurrence: 1\n      isComment:"));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/edit.rs:4\"\n    details:\n      new: 4\n      oldname: \"zero\"\n      newname: \"one\"\n"
     ));

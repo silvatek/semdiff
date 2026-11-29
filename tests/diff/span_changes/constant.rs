@@ -17,7 +17,7 @@ fn records_an_integer_constant_change() {
         "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n"
     ));
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"    let s = \\\"2\\\";\"\n"
+        "  - type: expression-changed\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldtext: \"1\"\n      newtext: \"2\"\n      occurrence: 1\n"
     ));
     assert!(document.contains(
         "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"    // 2\"\n      isComment: true\n"

@@ -1,18 +1,19 @@
 //! Identifying and classifying changes at the span level.
 //!
-//! `line_changes` calls `find_spans` once it has two copies of a line, and
-//! keeps the rule that the line has exactly one. A span is text that differs,
-//! widened to the token that contains the edit. Characters that are the same
-//! on both lines are not a span. String and comment flags are set while the
-//! span is found. This module then classifies that span and builds the record:
-//! a boolean spelling or an integer outside a string and a comment, then one
-//! identifier whose old name occurs once. An integer or a boolean spelling is
-//! recognized in `constant`. One renamed name is recognized in `identifier`.
+//! `line_changes` calls `find_spans` once it has two copies of a line. A span
+//! is text that differs, widened to the token that contains the edit.
+//! Characters that are the same on both lines are not a span. String and
+//! comment flags are set while the span is found. One span that classifies
+//! becomes its own record: a boolean spelling or an integer outside a string
+//! and a comment, then one identifier whose old name occurs once. When several
+//! spans remain, each that classifies is recorded, and the rest are joined
+//! into expressions. An integer or a boolean spelling is recognized in
+//! `constant`. One renamed name is recognized in `identifier`.
 
 pub(crate) mod constant;
 pub(crate) mod identifier;
 
-use crate::change::{ChangeList, ConstantChanged, IdentifierRenamed, Scope};
+use crate::change::{ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, Scope};
 use crate::dialect::{dialect_for_path, Dialect, StringDelimiter};
 use constant::IntegerToken;
 
@@ -541,6 +542,401 @@ fn integer_atom<'a>(line: &'a str, token: &IntegerToken) -> Atom<'a> {
     }
 }
 
+/// One span record taken from a paired line.
+#[derive(Clone, Debug)]
+enum LinePart {
+    /// One identifier whose old name occurs once.
+    Rename { oldname: String, newname: String },
+    /// One integer or boolean spelling.
+    Constant {
+        old_value: String,
+        new_value: String,
+        occurrence: usize,
+    },
+    /// Text that is not a rename or a constant.
+    Expression {
+        old_text: String,
+        new_text: String,
+        occurrence: usize,
+    },
+}
+
+/// A changed stretch, before adjacent stretches are joined.
+///
+/// `kept` is set when the stretch is already a rename or a constant. Those
+/// stretches are not joined into an expression.
+struct Slot {
+    old_start: usize,
+    old_end: usize,
+    new_start: usize,
+    new_end: usize,
+    kept: Option<LinePart>,
+}
+
+/// Records the renames, constants, and expressions on one paired line.
+///
+/// `Ok(false)` means the line stays a line modification. An expression that
+/// would have no old text does that, rather than writing a record apply
+/// cannot place.
+pub(crate) fn record_line_parts(
+    changes: &mut ChangeList,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_line: &str,
+    new_line: &str,
+) -> Result<bool, String> {
+    let Some(parts) = line_parts(file.path(), old_line, new_line) else {
+        return Ok(false);
+    };
+    let span = lines_of(file, old, old)?;
+    for part in parts {
+        add_part(changes, span.clone(), new, part);
+    }
+    Ok(true)
+}
+
+/// The span records for one paired line.
+///
+/// A rename or a constant keeps its span. The spans that remain are joined
+/// when the text between them is punctuation, whitespace, or one string.
+/// `None` means the line stays a line modification: the file has no dialect,
+/// or an expression would have no old text.
+fn line_parts(path: &str, old_line: &str, new_line: &str) -> Option<Vec<LinePart>> {
+    let dialect = dialect_for_path(path)?;
+    let old_atoms = atoms(dialect, old_line);
+    let new_atoms = atoms(dialect, new_line);
+    let mut slots = slots_between(path, dialect, old_line, new_line, &old_atoms, &new_atoms);
+    if slots.is_empty() {
+        return None;
+    }
+    anchor_insertions(&mut slots, &old_atoms, &new_atoms);
+    if slots_overlap(&slots) {
+        return None;
+    }
+    parts_from(&slots, dialect, old_line, new_line)
+}
+
+/// Adds one span record at `new` on `span`.
+fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
+    match part {
+        LinePart::Rename { oldname, newname } => {
+            changes.add(IdentifierRenamed::new(span, new, oldname, newname));
+        }
+        LinePart::Constant {
+            old_value,
+            new_value,
+            occurrence,
+        } => {
+            changes.add(ConstantChanged::new(
+                span, new, old_value, new_value, occurrence,
+            ));
+        }
+        LinePart::Expression {
+            old_text,
+            new_text,
+            occurrence,
+        } => {
+            changes.add(ExpressionChanged::new(
+                span, new, old_text, new_text, occurrence,
+            ));
+        }
+    }
+}
+
+/// The changed stretches of one line, classified where they already are.
+fn slots_between(
+    path: &str,
+    dialect: &Dialect,
+    old_line: &str,
+    new_line: &str,
+    old_atoms: &[Atom<'_>],
+    new_atoms: &[Atom<'_>],
+) -> Vec<Slot> {
+    changed_gaps(old_atoms, new_atoms)
+        .into_iter()
+        .map(|(old_range, new_range)| {
+            let (old_start, old_end) = atom_bounds(old_atoms, old_range);
+            let (new_start, new_end) = atom_bounds(new_atoms, new_range);
+            let span = Span {
+                line: old_line,
+                start: old_start,
+                old_text: &old_line[old_start..old_end],
+                new_text: &new_line[new_start..new_end],
+                in_string: span_in_string(dialect, old_line, old_start, old_end)
+                    || span_in_string(dialect, new_line, new_start, new_end),
+                in_comment: span_in_comment(dialect, old_line, old_start, old_end)
+                    || span_in_comment(dialect, new_line, new_start, new_end),
+            };
+            Slot {
+                old_start,
+                old_end,
+                new_start,
+                new_end,
+                kept: classify(path, &span).map(kept_part),
+            }
+        })
+        .collect()
+}
+
+/// The classified form of one span.
+fn kept_part(classification: Classification) -> LinePart {
+    match classification {
+        Classification::Rename { oldname, newname } => LinePart::Rename { oldname, newname },
+        Classification::Constant {
+            old_value,
+            new_value,
+            occurrence,
+        } => LinePart::Constant {
+            old_value,
+            new_value,
+            occurrence,
+        },
+    }
+}
+
+/// Gives an insertion with no old text the neighbouring atom.
+///
+/// The previous atom is included, and the same atom on the new line. At the
+/// start of the line the next atom is included instead. A neighbour that
+/// already belongs to another stretch is left alone.
+fn anchor_insertions(slots: &mut [Slot], old_atoms: &[Atom<'_>], new_atoms: &[Atom<'_>]) {
+    for index in 0..slots.len() {
+        if slots[index].kept.is_some() || slots[index].old_start != slots[index].old_end {
+            continue;
+        }
+        if slots[index].old_start == 0 {
+            expand_forward(slots, index, old_atoms, new_atoms);
+        } else {
+            expand_backward(slots, index, old_atoms, new_atoms);
+        }
+    }
+}
+
+/// Includes the atom that ends where this insertion begins.
+fn expand_backward(
+    slots: &mut [Slot],
+    index: usize,
+    old_atoms: &[Atom<'_>],
+    new_atoms: &[Atom<'_>],
+) {
+    let old_at = slots[index].old_start;
+    let new_at = slots[index].new_start;
+    let Some(old_atom) = old_atoms.iter().find(|atom| atom.end == old_at) else {
+        return;
+    };
+    let Some(new_atom) = new_atoms.iter().find(|atom| atom.end == new_at) else {
+        return;
+    };
+    if hits_another(
+        slots,
+        index,
+        old_atom.start,
+        slots[index].old_end,
+        new_atom.start,
+        slots[index].new_end,
+    ) {
+        return;
+    }
+    slots[index].old_start = old_atom.start;
+    slots[index].new_start = new_atom.start;
+}
+
+/// Includes the atom that starts where this insertion ends.
+fn expand_forward(
+    slots: &mut [Slot],
+    index: usize,
+    old_atoms: &[Atom<'_>],
+    new_atoms: &[Atom<'_>],
+) {
+    let old_at = slots[index].old_end;
+    let new_at = slots[index].new_end;
+    let Some(old_atom) = old_atoms.iter().find(|atom| atom.start == old_at) else {
+        return;
+    };
+    let Some(new_atom) = new_atoms.iter().find(|atom| atom.start == new_at) else {
+        return;
+    };
+    if hits_another(
+        slots,
+        index,
+        slots[index].old_start,
+        old_atom.end,
+        slots[index].new_start,
+        new_atom.end,
+    ) {
+        return;
+    }
+    slots[index].old_end = old_atom.end;
+    slots[index].new_end = new_atom.end;
+}
+
+/// Whether growing one stretch would cover another.
+fn hits_another(
+    slots: &[Slot],
+    index: usize,
+    old_start: usize,
+    old_end: usize,
+    new_start: usize,
+    new_end: usize,
+) -> bool {
+    slots.iter().enumerate().any(|(other, slot)| {
+        other != index
+            && (overlaps(old_start, old_end, slot.old_start, slot.old_end)
+                || overlaps(new_start, new_end, slot.new_start, slot.new_end))
+    })
+}
+
+/// Whether any two stretches cover the same bytes.
+fn slots_overlap(slots: &[Slot]) -> bool {
+    slots.iter().enumerate().any(|(index, slot)| {
+        slots.iter().skip(index + 1).any(|other| {
+            overlaps(slot.old_start, slot.old_end, other.old_start, other.old_end)
+                || overlaps(slot.new_start, slot.new_end, other.new_start, other.new_end)
+        })
+    })
+}
+
+/// Whether the two ranges share a byte.
+fn overlaps(start: usize, end: usize, other_start: usize, other_end: usize) -> bool {
+    start < other_end && other_start < end
+}
+
+/// Joins the stretches that are not already renames or constants.
+///
+/// `None` means an expression still has no old text, or its old text does not
+/// occur at the recorded offset.
+fn parts_from(
+    slots: &[Slot],
+    dialect: &Dialect,
+    old_line: &str,
+    new_line: &str,
+) -> Option<Vec<LinePart>> {
+    let mut parts = Vec::new();
+    let mut index = 0;
+    while index < slots.len() {
+        if let Some(kept) = &slots[index].kept {
+            parts.push(kept.clone());
+            index += 1;
+            continue;
+        }
+        let mut end = index;
+        while end + 1 < slots.len()
+            && slots[end + 1].kept.is_none()
+            && bridges(dialect, old_line, new_line, &slots[end], &slots[end + 1])
+        {
+            end += 1;
+        }
+        let old_text = old_line.get(slots[index].old_start..slots[end].old_end)?;
+        let new_text = new_line.get(slots[index].new_start..slots[end].new_end)?;
+        if old_text.is_empty() {
+            return None;
+        }
+        if old_text != new_text {
+            let occurrence = text_occurrence(old_line, old_text, slots[index].old_start)?;
+            parts.push(LinePart::Expression {
+                old_text: old_text.to_string(),
+                new_text: new_text.to_string(),
+                occurrence,
+            });
+        }
+        index = end + 1;
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts)
+    }
+}
+
+/// Whether the text between two stretches can sit inside one expression.
+fn bridges(dialect: &Dialect, old_line: &str, new_line: &str, left: &Slot, right: &Slot) -> bool {
+    left.old_end <= right.old_start
+        && left.new_end <= right.new_start
+        && is_bridge(dialect, old_line, left.old_end, right.old_start)
+        && is_bridge(dialect, new_line, left.new_end, right.new_start)
+}
+
+/// Whether `line[start..end]` is empty, punctuation, whitespace, or one string.
+///
+/// An identifier or an integer stays apart, so two names are not one
+/// expression. Text inside one string is joined, quotes included.
+fn is_bridge(dialect: &Dialect, line: &str, start: usize, end: usize) -> bool {
+    if start > end
+        || end > line.len()
+        || !line.is_char_boundary(start)
+        || !line.is_char_boundary(end)
+    {
+        return false;
+    }
+    if start == end {
+        return true;
+    }
+    let text = &line[start..end];
+    if is_one_string(dialect, text) || span_in_string(dialect, line, start, end) {
+        return true;
+    }
+    text.chars().all(|character| {
+        !character.is_ascii_digit() && !dialect.identifier_characters.starts(character)
+    })
+}
+
+/// Whether `text` is one string, delimiters included.
+fn is_one_string(dialect: &Dialect, text: &str) -> bool {
+    let Some(delimiter) = opening_string(dialect, text) else {
+        return false;
+    };
+    let content_at = delimiter.start.len();
+    let Some(close_at) = closing_string(dialect, text, content_at, delimiter.end) else {
+        return false;
+    };
+    close_at + delimiter.end.len() == text.len()
+}
+
+/// The 1-based index of the copy of `text` that starts at `start`.
+///
+/// Copies do not overlap. A start that is not one of those copies is `None`.
+fn text_occurrence(line: &str, text: &str, start: usize) -> Option<usize> {
+    occurrence_starts(line, text)
+        .iter()
+        .position(|found| *found == start)
+        .map(|index| index + 1)
+}
+
+/// The byte range of the `occurrence`th non-overlapping copy of `text`.
+///
+/// `occurrence` is 1-based. Apply and classification share this search, so
+/// the copy that was recorded is the copy that is replaced.
+pub(crate) fn nth_range(line: &str, text: &str, occurrence: usize) -> Option<(usize, usize)> {
+    if occurrence == 0 {
+        return None;
+    }
+    let start = *occurrence_starts(line, text).get(occurrence - 1)?;
+    Some((start, start + text.len()))
+}
+
+/// The start of each non-overlapping copy of `text`.
+fn occurrence_starts(line: &str, text: &str) -> Vec<usize> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut starts = Vec::new();
+    let mut from = 0;
+    while from < line.len() {
+        let Some(at) = line[from..].find(text) else {
+            break;
+        };
+        let start = from + at;
+        starts.push(start);
+        let next = start + text.len();
+        if next <= from {
+            break;
+        }
+        from = next;
+    }
+    starts
+}
+
 /// The byte index just after the identifier that starts before `index`.
 fn end_of_name(dialect: &Dialect, line: &str, mut index: usize) -> usize {
     while index < line.len() {
@@ -561,7 +957,7 @@ mod tests {
     use super::constant::{boolean_constant, integer_constant};
     use super::find_spans;
     use super::identifier::identifier_rename;
-    use super::{span_in_comment, span_in_string};
+    use super::{line_parts, nth_range, span_in_comment, span_in_string, LinePart};
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
     #[test]
@@ -718,6 +1114,103 @@ mod tests {
         let hashed = "text = \"hello # there\"";
         let (start, end) = at(hashed, "there");
         assert!(!span_in_comment(&PYTHON, hashed, start, end));
+    }
+
+    #[test]
+    fn a_constructor_call_is_one_expression() {
+        let parts = line_parts(
+            "src/main.rs",
+            "\"src/main.rs\".to_string()",
+            "Scope::file(\"src/main.rs\")",
+        )
+        .expect("parts");
+        let [LinePart::Expression {
+            old_text,
+            new_text,
+            occurrence,
+        }] = parts.as_slice()
+        else {
+            panic!("expected one expression, got {parts:?}");
+        };
+        assert_eq!(old_text, "\"src/main.rs\".to_string()");
+        assert_eq!(new_text, "Scope::file(\"src/main.rs\")");
+        assert_eq!(*occurrence, 1);
+    }
+
+    #[test]
+    fn an_insertion_keeps_the_neighbouring_atom() {
+        let old_line = "return None;";
+        let new_line = "return Ok(None);";
+        let parts = line_parts("src/main.rs", old_line, new_line).expect("parts");
+        assert_eq!(replay(old_line, &parts), new_line, "{parts:?}");
+    }
+
+    #[test]
+    fn a_repeated_name_is_the_later_occurrence() {
+        let parts = line_parts("src/main.rs", "foo(foo)", "foo(bar)").expect("parts");
+        let [LinePart::Expression {
+            old_text,
+            new_text,
+            occurrence,
+        }] = parts.as_slice()
+        else {
+            panic!("expected one expression, got {parts:?}");
+        };
+        assert_eq!(old_text, "foo");
+        assert_eq!(new_text, "bar");
+        assert_eq!(*occurrence, 2);
+    }
+
+    #[test]
+    fn two_renames_on_one_line_stay_renames() {
+        let old_line = "path.to_string()";
+        let new_line = "file.clone()";
+        let parts = line_parts("src/main.rs", old_line, new_line).expect("parts");
+        assert!(
+            matches!(
+                parts.as_slice(),
+                [
+                    LinePart::Rename {
+                        oldname: path,
+                        newname: file
+                    },
+                    LinePart::Rename {
+                        oldname: method,
+                        newname: clone
+                    }
+                ] if path == "path" && file == "file" && method == "to_string" && clone == "clone"
+            ),
+            "{parts:?}"
+        );
+        assert_eq!(replay(old_line, &parts), new_line);
+    }
+
+    /// Applies span parts to `line` the way apply does, from the right.
+    fn replay(line: &str, parts: &[LinePart]) -> String {
+        let mut edits = Vec::new();
+        for part in parts {
+            let (text, replacement, occurrence) = match part {
+                LinePart::Expression {
+                    old_text,
+                    new_text,
+                    occurrence,
+                } => (old_text.as_str(), new_text.clone(), *occurrence),
+                LinePart::Rename { oldname, newname } => (oldname.as_str(), newname.clone(), 1),
+                LinePart::Constant {
+                    old_value,
+                    new_value,
+                    occurrence,
+                } => (old_value.as_str(), new_value.clone(), *occurrence),
+            };
+            let (start, end) = nth_range(line, text, occurrence).expect("occurrence");
+            edits.push((start, end, replacement));
+        }
+        edits.sort_by(|left, right| right.0.cmp(&left.0));
+        let mut text = line.to_string();
+        for (start, end, replacement) in edits {
+            text.replace_range(start..end, &replacement);
+        }
+        text
     }
 
     fn at(line: &str, text: &str) -> (usize, usize) {

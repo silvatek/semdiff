@@ -9,8 +9,9 @@
 //! A file that exists on only one side, a paired file, an empty directory, and
 //! the lines of a text file each live in their own module. A paired file whose
 //! bytes differ is compared in `file_change`, which asks `line_changes` when
-//! both copies are text. A changed line is split into spans, and one classified
-//! span becomes its own record.
+//! both copies are text. A changed line is split into spans. One classified
+//! span becomes its own record. Several spans on one line become renames,
+//! constants, and expression changes.
 
 mod directory_changes;
 mod file_change;

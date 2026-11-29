@@ -31,7 +31,7 @@ pub(crate) use line::{
 pub(crate) use scope::{Scope, ScopeKind};
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-    ConstantChanged, IdentifierRenamed, ImportMoved, SourceText,
+    ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -312,6 +312,17 @@ pub(crate) struct LineStart {
     pub(super) new: usize,
 }
 
+/// One substitution of a byte range on a source line.
+///
+/// The range is measured on the original line. Several substitutions on one
+/// line are applied from right to left, so an earlier occurrence stays put.
+struct Substitution {
+    line: usize,
+    start: usize,
+    end: usize,
+    text: String,
+}
+
 /// Line edits gathered for one file during apply.
 ///
 /// [`crate::apply`] is the only user. When a file's changes include line edits
@@ -323,6 +334,7 @@ pub(crate) struct LinePlan {
     modified: BTreeMap<usize, String>,
     removed: BTreeSet<usize>,
     added: Vec<(usize, usize, String)>,
+    substitutions: Vec<Substitution>,
 }
 
 impl LinePlan {
@@ -331,7 +343,35 @@ impl LinePlan {
             modified: BTreeMap::new(),
             removed: BTreeSet::new(),
             added: Vec::new(),
+            substitutions: Vec::new(),
         }
+    }
+
+    /// Replaces `line[start..end]` with `text` when the file is rebuilt.
+    ///
+    /// The offsets are bytes on the original line. Another substitution on
+    /// that line is kept, and the two are applied together.
+    pub(super) fn substitute(
+        &mut self,
+        file: &Path,
+        line_no: usize,
+        start: usize,
+        end: usize,
+        text: String,
+    ) -> Result<(), String> {
+        if start > end {
+            return Err(format!(
+                "line {line_no} has overlapping edits in {}",
+                file.display()
+            ));
+        }
+        self.substitutions.push(Substitution {
+            line: line_no,
+            start,
+            end,
+            text,
+        });
+        Ok(())
     }
 
     pub(super) fn replace(
@@ -399,10 +439,15 @@ impl LinePlan {
             modified,
             removed,
             mut added,
+            substitutions,
         } = self;
         added.sort_by_key(|(old, new, _)| (*old, *new));
         let count = lines.len();
-        for old in modified.keys().chain(removed.iter()) {
+        for old in modified
+            .keys()
+            .chain(removed.iter())
+            .chain(substitutions.iter().map(|edit| &edit.line))
+        {
             if *old == 0 || *old > count {
                 return Err(format!(
                     "line {old} is outside {} which has {count} lines",
@@ -410,6 +455,7 @@ impl LinePlan {
                 ));
             }
         }
+        let substituted = substituted_lines(file, lines, &substitutions, &modified, &removed)?;
         for (old, _, _) in &added {
             if *old == 0 || *old > count + 1 {
                 return Err(format!(
@@ -435,7 +481,9 @@ impl LinePlan {
             if removed.contains(&old) {
                 continue;
             }
-            if let Some(text) = modified.get(&old) {
+            if let Some(text) = substituted.get(&old) {
+                rebuilt.push(text.clone());
+            } else if let Some(text) = modified.get(&old) {
                 rebuilt.push(text.clone());
             } else {
                 rebuilt.push(lines[old - 1].clone());
@@ -446,6 +494,55 @@ impl LinePlan {
         }
         Ok(rebuilt)
     }
+}
+
+/// The lines that substitutions rewrite, with every edit of a line applied.
+///
+/// Edits are taken from the original line and applied from the right, so a
+/// later occurrence does not shift an earlier one. A line that is also
+/// replaced or removed is an error.
+fn substituted_lines(
+    file: &Path,
+    lines: &[String],
+    substitutions: &[Substitution],
+    modified: &BTreeMap<usize, String>,
+    removed: &BTreeSet<usize>,
+) -> Result<BTreeMap<usize, String>, String> {
+    let mut grouped: BTreeMap<usize, Vec<&Substitution>> = BTreeMap::new();
+    for substitution in substitutions {
+        grouped
+            .entry(substitution.line)
+            .or_default()
+            .push(substitution);
+    }
+    let mut replaced = BTreeMap::new();
+    for (line, mut edits) in grouped {
+        if modified.contains_key(&line) || removed.contains(&line) {
+            return Err(format!(
+                "line {line} is modified more than once in {}",
+                file.display()
+            ));
+        }
+        edits.sort_by(|left, right| right.start.cmp(&left.start).then(right.end.cmp(&left.end)));
+        let mut text = lines[line - 1].clone();
+        let mut limit = text.len();
+        for edit in edits {
+            if edit.start > edit.end
+                || edit.end > limit
+                || !text.is_char_boundary(edit.start)
+                || !text.is_char_boundary(edit.end)
+            {
+                return Err(format!(
+                    "line {line} has overlapping edits in {}",
+                    file.display()
+                ));
+            }
+            text.replace_range(edit.start..edit.end, &edit.text);
+            limit = edit.start;
+        }
+        replaced.insert(line, text);
+    }
+    Ok(replaced)
 }
 
 pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
