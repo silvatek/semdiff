@@ -99,6 +99,14 @@ Arguments
       page also shows changes, files, lines-added, and lines-removed. A
       semdif with no summary shows the header only.
 
+      A file with an added or removed line has its own section after the
+      summary. The old text is in the left column and the new text is in
+      the right column. An added line leaves the left column blank. A
+      removed line leaves the right column blank. A named block is shown
+      in the same columns, and its recorded text stays in one cell. A line
+      modification, an identifier rename, and a constant change are left
+      out of these columns.
+
       A semdif that has no header is reported as \"semdif is missing a header\".
 
       Any other argument that starts with - is a usage error. A lone - is a

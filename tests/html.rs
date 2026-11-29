@@ -21,6 +21,7 @@ changes:
     scope: \".\"
     details:
       path: \"secret-note.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
       contents: \"not shown yet\"
 "
 }
@@ -47,6 +48,20 @@ const PAGE_WITH_SUMMARY: &str = "\
     }
     dd {
       margin: 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th, td {
+      vertical-align: top;
+      width: 50%;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
     }
   </style>
 </head>
@@ -106,6 +121,20 @@ const PAGE_HEADER_ONLY: &str = "\
     }
     dd {
       margin: 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th, td {
+      vertical-align: top;
+      width: 50%;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
     }
   </style>
 </head>
@@ -183,6 +212,242 @@ header:
 }
 
 #[test]
+fn shows_added_and_removed_lines_in_two_columns() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-lines-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+summary:
+  changes: 7
+  files: 2
+  lines-added: 3
+  lines-removed: 3
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"alpha\"
+      newname: \"beta\"
+  - type: line-removed
+    scope: \"note.txt\"
+    details:
+      old: 2
+      lines: -1
+      new: 2
+      text: \"gone\"
+  - type: line-modified
+    scope: \"note.txt\"
+    details:
+      old: 1
+      lines: +0
+      new: 1
+      text: \"kept secret\"
+  - type: line-added
+    scope: \"note.txt\"
+    details:
+      old: 3
+      lines: +1
+      new: 2
+      text: \"a < b\"
+  - type: named-block-removed
+    scope: \"src/main.rs\"
+    details:
+      old: 4
+      lines: -2
+      new: 4
+      text: \"fn old() {\\n}\"
+      category: \"function\"
+      name: \"old\"
+  - type: named-block-added
+    scope: \"src/main.rs[Count]\"
+    details:
+      old: 8
+      lines: +2
+      new: 6
+      text: \"fn step(&self) {\\n}\"
+      category: \"method\"
+      name: \"step\"
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
+    details:
+      new: 2
+      oldvalue: \"1\"
+      newvalue: \"42\"
+      occurrence: 1
+",
+    )
+    .unwrap();
+
+    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(fs::read_to_string(&html).unwrap(), PAGE_WITH_LINES);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn rejects_a_change_the_page_cannot_read() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-bad-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: line-comment-added
+    scope: \".\"
+    details:
+      line: 1
+      text: \"/// note\"
+",
+    )
+    .unwrap();
+
+    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stderr, "unknown change type line-comment-added\n");
+    assert!(!html.exists());
+
+    let _ = fs::remove_dir_all(root);
+}
+
+const PAGE_WITH_LINES: &str = "\
+<!DOCTYPE html>
+<html lang=\"en\">
+<head>
+  <meta charset=\"utf-8\">
+  <title>semdif</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      line-height: 1.4;
+      margin: 2rem;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content auto;
+      gap: 0.25rem 1rem;
+    }
+    dt {
+      font-weight: bold;
+    }
+    dd {
+      margin: 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th, td {
+      vertical-align: top;
+      width: 50%;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>semdif</h1>
+  <section>
+    <h2>Header</h2>
+    <dl>
+      <dt>semdiff</dt>
+      <dd>0.1.0</dd>
+      <dt>timestamp</dt>
+      <dd>2020-01-01T00:00:00Z</dd>
+      <dt>hash</dt>
+      <dd>sha256</dd>
+      <dt>text-encoding</dt>
+      <dd>utf-8</dd>
+      <dt>binary-encoding</dt>
+      <dd>base64</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Summary</h2>
+    <dl>
+      <dt>changes</dt>
+      <dd>7</dd>
+      <dt>files</dt>
+      <dd>2</dd>
+      <dt>lines-added</dt>
+      <dd>3</dd>
+      <dt>lines-removed</dt>
+      <dd>3</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>note.txt</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>old</th>
+          <th>new</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><pre>gone</pre></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td></td>
+          <td><pre>a &lt; b</pre></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h2>src/main.rs</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>old</th>
+          <th>new</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><pre>fn old() {
+}</pre></td>
+          <td></td>
+        </tr>
+        <tr>
+          <td></td>
+          <td><pre>fn step(&amp;self) {
+}</pre></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</body>
+</html>
+";
+
+#[test]
 fn a_dash_reads_the_semdif_and_writes_the_page() {
     let root = std::env::temp_dir().join(format!("semdiff-html-stdio-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
@@ -216,6 +481,7 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("semdiff --html <semdif> <output>\n"));
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
+    assert!(stdout.contains("left column"));
 }
 
 #[test]

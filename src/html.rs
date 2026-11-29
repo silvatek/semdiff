@@ -1,12 +1,14 @@
 //! An HTML view of a semdif file.
 //!
 //! The page is a single file so it can be opened on its own. It shows the
-//! header and, when the semdif has one, the summary.
+//! header, the summary when the semdif has one, and the added and removed
+//! lines of each file.
 
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::change::{Change, ChangeList};
 use crate::filesystem::FileSystem;
 use crate::semdif::{self, Header, Preamble, Summary};
 
@@ -36,6 +38,20 @@ const PAGE_START: &str = "\
     dd {
       margin: 0;
     }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th, td {
+      vertical-align: top;
+      width: 50%;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
@@ -51,8 +67,10 @@ const PAGE_END: &str = "\
 /// Writes an HTML view of the semdif at `semdif`.
 ///
 /// The page contains the header and, when the file has one, the summary.
-/// A semdif path of `-` is read from standard input. An output path of `-`
-/// writes the page to standard output. A problem is reported on stderr.
+/// Each file with an added or removed line follows, old text on the left and
+/// new text on the right. A semdif path of `-` is read from standard input.
+/// An output path of `-` writes the page to standard output. A problem is
+/// reported on stderr.
 pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> ExitCode {
     let document = match semdif::read_document(fs, semdif) {
         Ok(document) => document,
@@ -68,20 +86,28 @@ pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> Exi
             return ExitCode::from(1);
         }
     };
-    if let Err(message) = write_page(fs, output, &page(&preamble)) {
+    let changes = match semdif::parse_changes(&document) {
+        Ok(changes) => changes,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(message) = write_page(fs, output, &page(&preamble, &changes)) {
         eprintln!("{message}");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
 }
 
-/// The HTML page for this preamble.
-fn page(preamble: &Preamble) -> String {
+/// The HTML page for this preamble and these changes.
+fn page(preamble: &Preamble, changes: &ChangeList) -> String {
     let mut page = String::from(PAGE_START);
     write_header(&mut page, &preamble.header);
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
+    write_files(&mut page, changes);
     page.push_str(PAGE_END);
     page
 }
@@ -135,6 +161,103 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
     }
 }
 
+/// The added and removed lines of each file, in the order the semdif records them.
+///
+/// A file with no such line is left out. The old column holds a removal. The
+/// new column holds an addition. A named block uses the same columns, and its
+/// recorded text stays in one cell.
+fn write_files(page: &mut String, changes: &ChangeList) {
+    for (file, rows) in rows_by_file(changes) {
+        write_file(page, file, &rows);
+    }
+}
+
+/// One file's added and removed lines.
+fn write_file(page: &mut String, file: &str, rows: &[LineRow<'_>]) {
+    page.push_str("  <section>\n    <h2>");
+    page.push_str(&escape(file));
+    page.push_str(
+        "</h2>\n    <table>\n      <thead>\n        <tr>\n          <th>old</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
+    );
+    write_rows(page, rows);
+    page.push_str("      </tbody>\n    </table>\n  </section>\n");
+}
+
+/// Every row of one file.
+fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
+    for row in rows {
+        write_row(page, row);
+    }
+}
+
+/// One added or removed run.
+fn write_row(page: &mut String, row: &LineRow<'_>) {
+    let (old, new) = match row.column {
+        Column::Old => (Some(row.text), None),
+        Column::New => (None, Some(row.text)),
+    };
+    page.push_str("        <tr>\n          ");
+    write_cell(page, old);
+    page.push_str("\n          ");
+    write_cell(page, new);
+    page.push_str("\n        </tr>\n");
+}
+
+/// One column of a row. An empty column is the side the record does not carry.
+fn write_cell(page: &mut String, text: Option<&str>) {
+    match text {
+        None => page.push_str("<td></td>"),
+        Some(text) => {
+            page.push_str("<td><pre>");
+            page.push_str(&escape(text));
+            page.push_str("</pre></td>");
+        }
+    }
+}
+
+/// The files that have an added or removed line, in the order they first appear.
+fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)> {
+    let mut files: Vec<(&str, Vec<LineRow<'_>>)> = Vec::new();
+    for change in changes {
+        let Some((file, row)) = added_or_removed(change) else {
+            continue;
+        };
+        if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
+            rows.push(row);
+        } else {
+            files.push((file, vec![row]));
+        }
+    }
+    files
+}
+
+/// An added or removed line, including a named block.
+///
+/// The file is the path the record names. A method's scope still names that
+/// file, so the method stays in the file's section.
+fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
+    let column = match change.kind() {
+        "line-added" | "named-block-added" => Column::New,
+        "line-removed" | "named-block-removed" => Column::Old,
+        _ => return None,
+    };
+    let text = change.line_edit()?.text()?;
+    let file = change.changed_file()?;
+    Some((file, LineRow { column, text }))
+}
+
+/// Which column holds the recorded text.
+enum Column {
+    Old,
+    New,
+}
+
+/// The text of one added or removed run, and the column it belongs in.
+struct LineRow<'a> {
+    column: Column,
+    text: &'a str,
+}
+
 /// One name and its value.
 fn write_field(page: &mut String, name: &str, value: &str) {
     page.push_str("      <dt>");
@@ -179,20 +302,24 @@ fn write_page(fs: &dyn FileSystem, output: &str, page: &str) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::page;
+    use crate::change::ChangeList;
     use crate::semdif::{Header, Preamble};
 
     #[test]
     fn a_value_that_would_change_the_markup_is_escaped() {
-        let text = page(&Preamble {
-            header: Header {
-                semdiff: "a<b&c\">".to_string(),
-                timestamp: "2020-01-01T00:00:00Z".to_string(),
-                hash: "sha256".to_string(),
-                text_encoding: "utf-8".to_string(),
-                binary_encoding: "base64".to_string(),
+        let text = page(
+            &Preamble {
+                header: Header {
+                    semdiff: "a<b&c\">".to_string(),
+                    timestamp: "2020-01-01T00:00:00Z".to_string(),
+                    hash: "sha256".to_string(),
+                    text_encoding: "utf-8".to_string(),
+                    binary_encoding: "base64".to_string(),
+                },
+                summary: None,
             },
-            summary: None,
-        });
+            &ChangeList::new(),
+        );
         assert!(text.contains("<dd>a&lt;b&amp;c&quot;&gt;</dd>"), "{text}");
         assert!(!text.contains("<dd>a<b"), "{text}");
     }
