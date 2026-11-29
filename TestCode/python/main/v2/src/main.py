@@ -115,3 +115,10 @@ def one():
 def two():
     return 2
 # A function with a blank line inside is removed in v2.
+
+# An import moves in v2.
+import new.mod.name
+
+# An expression changes in v2.
+def kept():
+    return item.strip()

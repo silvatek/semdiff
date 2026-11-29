@@ -101,3 +101,10 @@ def gapped(n):
     value = n
 
     return value - 1
+
+# An import moves in v2.
+import old.pkg.name
+
+# An expression changes in v2.
+def kept():
+    return item

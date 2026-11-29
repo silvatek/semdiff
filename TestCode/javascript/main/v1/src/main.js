@@ -104,3 +104,11 @@ function gapped(n) {
 
     return value - 1;
 }
+
+// An import moves in v2.
+import { read } from "./old/path.js";
+
+// An expression changes in v2.
+function kept() {
+    return item;
+}

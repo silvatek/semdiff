@@ -12,4 +12,5 @@ mod filesystem;
 mod html;
 mod main;
 mod round_trip;
+mod samples;
 mod semdif;

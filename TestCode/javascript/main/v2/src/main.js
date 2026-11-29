@@ -119,3 +119,11 @@ function one() { return 1; }
 
 function two() { return 2; }
 // A function with a blank line inside is removed in v2.
+
+// An import moves in v2.
+import { read } from "./new/place.js";
+
+// An expression changes in v2.
+function kept() {
+    return item.trim();
+}

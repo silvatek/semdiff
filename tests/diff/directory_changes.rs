@@ -3,6 +3,34 @@
 use crate::filesystem::Tree;
 
 #[test]
+fn a_gitkeep_file_holds_an_added_directory() {
+    let tree = Tree::new();
+    tree.write("left/keep.txt", "same\n");
+    tree.write("right/keep.txt", "same\n");
+    tree.write("right/vacant/.gitkeep", "\n");
+    tree.write("edited/keep.txt", "same\n");
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "  - type: directory-added\n    scope: \".\"\n    details:\n      path: \"vacant\"\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: file-added\n    scope: \".\"\n    details:\n      path: \"vacant/.gitkeep\"\n"
+        ),
+        "{document}"
+    );
+
+    tree.apply("edited", &document).unwrap();
+    assert!(tree.is_dir("edited/vacant"));
+    assert_eq!(tree.read("edited/vacant/.gitkeep"), b"\n");
+}
+
+#[test]
 fn records_empty_directories_added_and_removed() {
     let tree = Tree::with_ignores(["target"]);
     tree.dir("left/gone/nested");

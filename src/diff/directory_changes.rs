@@ -92,5 +92,16 @@ fn directory_depth(path: &str) -> usize {
 
 fn contains_file(directory: &str, files: &[String]) -> bool {
     let prefix = format!("{directory}/");
-    files.iter().any(|path| path.starts_with(&prefix))
+    files
+        .iter()
+        .any(|path| path.starts_with(&prefix) && !keeps_the_directory(path))
+}
+
+/// Whether `path` exists only so git keeps its directory.
+///
+/// Git does not store an empty directory. A `.gitkeep` file holds one in the
+/// samples. The file is still added or removed, but it does not stop that
+/// directory from being added on its own.
+fn keeps_the_directory(path: &str) -> bool {
+    path.rsplit('/').next() == Some(".gitkeep")
 }
