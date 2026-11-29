@@ -25,3 +25,4 @@ rustc-ice-*.txt
 
 # Output file for generic testing
 test.semdif
+test.html
