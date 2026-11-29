@@ -277,7 +277,10 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
     }
 }
 
-/// The added, removed, and replaced text of each file, in the order the semdif records them.
+/// The added, removed, and replaced text of each file.
+///
+/// Files stay in the order the semdif first mentions them. Rows within a
+/// file are ordered by line, so the right column reads downward.
 ///
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
@@ -412,7 +415,20 @@ fn rows_by_file<'a>(
             }
         }
     }
+    for (_, rows) in &mut files {
+        order_rows(rows);
+    }
     Ok(files)
+}
+
+/// Puts one file's rows in line order.
+///
+/// The new line leads, so an addition keeps its place in the right column.
+/// A removal has no new line and stays at its old line. A directory rename
+/// is one record and expands to every matching line before the other edits,
+/// which would otherwise list a later line ahead of an earlier addition.
+fn order_rows(rows: &mut [LineRow<'_>]) {
+    rows.sort_by_key(|row| row.new_line.or(row.old_line).unwrap_or(0));
 }
 
 /// The rows this change contributes.
