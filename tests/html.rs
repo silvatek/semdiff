@@ -63,6 +63,18 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
+    td.line-added {
+      background: #d8f5d0;
+    }
+    td.line-removed {
+      background: #f8d0d0;
+    }
+    td.named-block-added {
+      background: #7dce78;
+    }
+    td.named-block-removed {
+      background: #e89090;
+    }
   </style>
 </head>
 <body>
@@ -135,6 +147,18 @@ const PAGE_HEADER_ONLY: &str = "\
     pre {
       margin: 0;
       white-space: pre-wrap;
+    }
+    td.line-added {
+      background: #d8f5d0;
+    }
+    td.line-removed {
+      background: #f8d0d0;
+    }
+    td.named-block-added {
+      background: #7dce78;
+    }
+    td.named-block-removed {
+      background: #e89090;
     }
   </style>
 </head>
@@ -367,6 +391,18 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
+    td.line-added {
+      background: #d8f5d0;
+    }
+    td.line-removed {
+      background: #f8d0d0;
+    }
+    td.named-block-added {
+      background: #7dce78;
+    }
+    td.named-block-removed {
+      background: #e89090;
+    }
   </style>
 </head>
 <body>
@@ -410,12 +446,12 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td><pre>gone</pre></td>
+          <td class=\"line-removed\"><pre>gone</pre></td>
           <td>&nbsp;</td>
         </tr>
         <tr>
           <td>&nbsp;</td>
-          <td><pre>a &lt; b</pre></td>
+          <td class=\"line-added\"><pre>a &lt; b</pre></td>
         </tr>
       </tbody>
     </table>
@@ -431,13 +467,13 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td><pre>fn old() {
+          <td class=\"named-block-removed\"><pre>fn old() {
 }</pre></td>
           <td>&nbsp;</td>
         </tr>
         <tr>
           <td>&nbsp;</td>
-          <td><pre>fn step(&amp;self) {
+          <td class=\"named-block-added\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
       </tbody>
@@ -482,6 +518,7 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
+    assert!(stdout.contains("stronger shade"));
 }
 
 #[test]
