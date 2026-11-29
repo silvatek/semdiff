@@ -515,6 +515,32 @@ impl LinePlan {
         }
         Ok(rebuilt)
     }
+
+    /// Whether rebuilding drops or rewrites old line `line`.
+    ///
+    /// A line that is removed, replaced, or substituted is not copied through.
+    /// The HTML view uses that to tell an unchanged line from an edit.
+    pub(crate) fn changes_line(&self, line: usize) -> bool {
+        self.removes_line(line)
+            || self.modified.contains_key(&line)
+            || self.substitutions.iter().any(|edit| edit.line == line)
+    }
+
+    /// Whether rebuilding drops old line `line`.
+    pub(crate) fn removes_line(&self, line: usize) -> bool {
+        self.removed.contains(&line)
+    }
+
+    /// How many lines are inserted before old line `before`.
+    ///
+    /// `before` may be one past the last old line, which is where a trailing
+    /// addition is inserted.
+    pub(crate) fn inserted_before(&self, before: usize) -> usize {
+        self.added
+            .iter()
+            .filter(|(old, _, _)| *old == before)
+            .count()
+    }
 }
 
 /// The lines that substitutions rewrite, with every edit of a line applied.
