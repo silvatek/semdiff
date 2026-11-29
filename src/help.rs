@@ -13,10 +13,12 @@ A semdif is a list of differences, with semantic context where available.
 
 Usage: semdiff [--ignore=<file>] <left> <right> <output>
        semdiff --apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
+       semdiff --html <semdif> <output>
        semdiff --help
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
+With --html, an output path of - writes the HTML file to standard output.
 --help writes a full description to standard output.
 ";
 
@@ -49,14 +51,17 @@ Arguments
       version, the line \"Comparing <left> and <right>\", and each path present
       in both sources.
 
+      With --html, this is the HTML file. A path of - writes the page to
+      standard output. Any other path is a file.
+
   --apply
       Replays a semdif onto a directory. The flag may appear anywhere among
       the apply arguments. A second --apply is a usage error.
 
   <semdif>
-      The semdif to apply. A path of - reads it from standard input, and that
-      path need not exist. Any other path must name a file. A missing file is
-      reported as \"not a file\".
+      The semdif to apply, or the semdif --html shows. A path of - reads it
+      from standard input, and that path need not exist. Any other path must
+      name a file. A missing file is reported as \"not a file\".
 
   <directory>
       The directory --apply edits. It must be a directory. A file is reported
@@ -84,21 +89,33 @@ Arguments
       and the same form for the other kinds. A hash that is not 64 hexadecimal
       digits is rejected as \"file-deleted has invalid hash\".
 
+  --html
+      Writes one self-contained HTML file that shows a semdif. The flag may
+      appear anywhere among those arguments. A second --html is a usage
+      error. --apply, --ignore, and --ignore-hash are not used with --html.
+
+      The page shows the header values: semdiff, timestamp, hash,
+      text-encoding, and binary-encoding. When the semdif has a summary, the
+      page also shows changes, files, lines-added, and lines-removed. A
+      semdif with no summary shows the header only.
+
+      A semdif that has no header is reported as \"semdif is missing a header\".
+
       Any other argument that starts with - is a usage error. A lone - is a
       path, the standard stream.
 
 Exit status
 
   0  The command finished, or --help was printed.
-  1  A path is missing, the sources differ in kind, or a read, write, or apply
-     check failed.
+  1  A path is missing, the sources differ in kind, or a read, write, apply,
+     or HTML check failed.
   2  The arguments are wrong. The short usage is written to standard error.
 
 Summary
 
   A comparison that found changes writes a summary between the header and
   the changes. An unchanged comparison stays a header only. Apply ignores
-  the summary.
+  the summary. --html shows it.
 
   changes
       How many records the changes section holds.

@@ -8,6 +8,7 @@ mod diff;
 mod family;
 mod filesystem;
 mod help;
+mod html;
 mod semdif;
 
 pub use filesystem::{FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
@@ -23,9 +24,9 @@ use std::process::ExitCode;
 /// borrows the list as `&[String]`.
 pub type Strings = Vec<String>;
 
-/// Compares two sources, or applies a semdif file to one directory.
+/// Compares two sources, applies a semdif, or writes an HTML view of one.
 ///
-/// Argument errors stop the command before a comparison or edit starts.
+/// Argument errors stop the command before that work starts.
 pub fn run() -> ExitCode {
     match args::parse_args() {
         args::Command::Help => {
@@ -64,6 +65,9 @@ pub fn run() -> ExitCode {
                 }
             };
             apply::apply(&fs, &semdif, &source, ignore_hash)
+        }
+        args::Command::Html { semdif, output } => {
+            html::write_view(&StdFileSystem::new(), &semdif, &output)
         }
     }
 }

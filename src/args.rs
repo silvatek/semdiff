@@ -25,6 +25,13 @@ pub(crate) enum Command {
         /// Paths to leave out of the filesystem walk, read from this file.
         ignore: Option<String>,
     },
+    /// Write an HTML view of one semdif file.
+    Html {
+        /// The semdif to show. [`STANDARD_STREAM`] reads standard input.
+        semdif: String,
+        /// Where the HTML file is written. [`STANDARD_STREAM`] is standard output.
+        output: String,
+    },
 }
 
 pub(crate) struct Args {
@@ -42,12 +49,13 @@ pub(crate) struct Sources {
     pub(crate) right: String,
 }
 
-/// The requested command, either a comparison or an apply.
+/// The requested command: a comparison, an apply, or an HTML view.
 ///
 /// A comparison source may be a file or a directory. Apply takes one directory,
-/// because a rename moves a file inside that tree. An unusable invocation stops
-/// the command: code 2 for the wrong arguments, and code 1 when a path is missing
-/// or the two comparison sources are different kinds.
+/// because a rename moves a file inside that tree. `--html` reads one semdif and
+/// writes one HTML file. An unusable invocation stops the command: code 2 for
+/// the wrong arguments, and code 1 when a path is missing or the two comparison
+/// sources are different kinds.
 pub(crate) fn parse_args() -> Command {
     match parsed_args(env::args().skip(1)) {
         Ok(command) => command,
@@ -84,13 +92,15 @@ enum CliError {
 
 /// The command described by the arguments.
 ///
-/// `--help` prints the full help. `--apply` edits one directory from a semdif
-/// file. `--ignore-hash` still applies an added, deleted, or renamed file when
-/// its hash does not match. Otherwise the three paths are a comparison. A
-/// missing source is rejected, and a file is not compared with a directory, so
-/// the command is not attempted. An output or semdif path of [`STANDARD_STREAM`]
-/// is the standard stream, not a file. `--ignore=<file>` lists paths the
-/// filesystem walk leaves out.
+/// `--help` prints the full help. `--html` writes an HTML view of one semdif.
+/// `--apply` edits one directory from a semdif file. `--ignore-hash` still
+/// applies an added, deleted, or renamed file when its hash does not match.
+/// Otherwise the three paths are a comparison. A missing source is rejected,
+/// and a file is not compared with a directory, so the command is not
+/// attempted. An output or semdif path of [`STANDARD_STREAM`] is the standard
+/// stream, not a file. `--ignore=<file>` lists paths the filesystem walk
+/// leaves out. `--html` does not take `--apply`, `--ignore-hash`, or
+/// `--ignore`.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
@@ -99,10 +109,17 @@ where
     if args.iter().any(|arg| arg == "--help") {
         return Ok(Command::Help);
     }
-    if args
+    let html = args.iter().any(|arg| arg == "--html");
+    let apply = args
         .iter()
-        .any(|arg| arg == "--apply" || arg == "--ignore-hash")
-    {
+        .any(|arg| arg == "--apply" || arg == "--ignore-hash");
+    if html && apply {
+        return Err(CliError::Usage);
+    }
+    if html {
+        return parse_html(args);
+    }
+    if apply {
         return parse_apply(args);
     }
     let ignore = ignore_file(&args)?;
@@ -151,6 +168,38 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
         found = Some(path.to_string());
     }
     Ok(found)
+}
+
+/// `--html`, the semdif to show, and the HTML file to write.
+///
+/// The flag may sit anywhere among those arguments. A second copy is rejected.
+/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
+/// path need not exist. An output path of [`STANDARD_STREAM`] is standard output.
+fn parse_html(args: Strings) -> Result<Command, CliError> {
+    let mut saw_html = false;
+    let mut paths = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--html" => {
+                if saw_html {
+                    return Err(CliError::Usage);
+                }
+                saw_html = true;
+            }
+            STANDARD_STREAM => paths.push(STANDARD_STREAM.to_string()),
+            other if other.starts_with('-') => return Err(CliError::Usage),
+            other => paths.push(other.to_string()),
+        }
+    }
+    if !saw_html || paths.len() != 2 {
+        return Err(CliError::Usage);
+    }
+    let semdif = paths.remove(0);
+    let output = paths.remove(0);
+    if semdif != STANDARD_STREAM && !StdFileSystem::new().is_file(Path::new(&semdif)) {
+        return Err(CliError::NotFile(semdif));
+    }
+    Ok(Command::Html { semdif, output })
 }
 
 /// `--apply`, with an optional `--ignore-hash`, and the semdif and directory.

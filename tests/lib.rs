@@ -9,6 +9,7 @@ mod dialect;
 mod diff;
 mod family;
 mod filesystem;
+mod html;
 mod main;
 mod round_trip;
 mod semdif;
