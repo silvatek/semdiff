@@ -89,6 +89,14 @@ const PAGE_WITH_SUMMARY: &str = "\
     .line-modified {
       background: #d0e4f8;
     }
+    .line-skipped {
+      color: #666;
+      background: #f3f3f3;
+      text-align: center;
+    }
+    .line-skipped pre {
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -140,6 +148,8 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
       <dd class=\"span-changed\">light blue</dd>
+      <dt>skipped lines</dt>
+      <dd class=\"line-skipped\">gray</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -211,6 +221,14 @@ const PAGE_HEADER_ONLY: &str = "\
     .line-modified {
       background: #d0e4f8;
     }
+    .line-skipped {
+      color: #666;
+      background: #f3f3f3;
+      text-align: center;
+    }
+    .line-skipped pre {
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -249,6 +267,8 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
       <dd class=\"span-changed\">light blue</dd>
+      <dt>skipped lines</dt>
+      <dd class=\"line-skipped\">gray</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -503,6 +523,14 @@ const PAGE_WITH_LINES: &str = "\
     .line-modified {
       background: #d0e4f8;
     }
+    .line-skipped {
+      color: #666;
+      background: #f3f3f3;
+      text-align: center;
+    }
+    .line-skipped pre {
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -554,6 +582,8 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"span-changed\">light blue</dd>
       <dt>expression changed</dt>
       <dd class=\"span-changed\">light blue</dd>
+      <dt>skipped lines</dt>
+      <dd class=\"line-skipped\">gray</dd>
       <dt>blank cell</dt>
       <dd>plain</dd>
     </dl>
@@ -1001,6 +1031,122 @@ changes:
     let call = page.rfind("fibonacci</span>()").expect("later call");
     assert!(first < added, "{page}");
     assert!(added < call, "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn abbreviates_a_long_run_of_unchanged_lines() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-context-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(
+        old.join("note.txt"),
+        "\
+HEAD
+one
+two
+three
+four
+MID
+five
+six
+seven
+eight
+nine
+TAIL
+alpha
+bravo
+charlie
+delta
+echo
+foxtrot
+",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: line-removed
+    scope: \"note.txt\"
+    details:
+      old: 1
+      lines: -1
+      new: 1
+      text: \"HEAD\"
+  - type: line-removed
+    scope: \"note.txt\"
+    details:
+      old: 6
+      lines: -1
+      new: 5
+      text: \"MID\"
+  - type: line-removed
+    scope: \"note.txt\"
+    details:
+      old: 12
+      lines: -1
+      new: 10
+      text: \"TAIL\"
+",
+    )
+    .unwrap();
+
+    let with_old = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    for line in [
+        "one", "two", "three", "four", "five", "six", "eight", "nine", "alpha", "bravo", "echo",
+        "foxtrot",
+    ] {
+        assert!(
+            page.contains(&format!("<pre>{line}</pre>")),
+            "{line}\n{page}"
+        );
+    }
+    assert!(page.contains("1 line skipped"), "{page}");
+    assert!(page.contains("2 lines skipped"), "{page}");
+    assert!(!page.contains("<pre>seven</pre>"), "{page}");
+    assert!(!page.contains("<pre>charlie</pre>"), "{page}");
+    assert!(!page.contains("<pre>delta</pre>"), "{page}");
+    let one = page.find("<pre>one</pre>").unwrap();
+    let four = page.find("<pre>four</pre>").unwrap();
+    let five = page.find("<pre>five</pre>").unwrap();
+    let skipped = page.find("1 line skipped").unwrap();
+    let nine = page.find("<pre>nine</pre>").unwrap();
+    let alpha = page.find("<pre>alpha</pre>").unwrap();
+    let skipped_two = page.find("2 lines skipped").unwrap();
+    let foxtrot = page.find("<pre>foxtrot</pre>").unwrap();
+    assert!(
+        one < four && four < five && five < skipped && skipped < nine,
+        "{page}"
+    );
+    assert!(
+        nine < alpha && alpha < skipped_two && skipped_two < foxtrot,
+        "{page}"
+    );
+
+    let names_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(names_only.stderr).expect("stderr was not utf-8");
+    assert!(names_only.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(!page.contains("line skipped"), "{page}");
+    assert!(!page.contains("<pre>one</pre>"), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }

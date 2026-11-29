@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeList};
+use crate::change::{Change, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
 use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
@@ -86,6 +86,14 @@ const PAGE_START: &str = "\
     }
     .line-modified {
       background: #d0e4f8;
+    }
+    .line-skipped {
+      color: #666;
+      background: #f3f3f3;
+      text-align: center;
+    }
+    .line-skipped pre {
+      text-align: center;
     }
   </style>
 </head>
@@ -240,6 +248,7 @@ fn write_highlights(page: &mut String) {
         Some("span-changed"),
         "light blue",
     );
+    write_highlight(page, "skipped lines", Some("line-skipped"), "gray");
     write_highlight(page, "blank cell", None, "plain");
     page.push_str("    </dl>\n  </section>\n");
 }
@@ -280,7 +289,10 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// The added, removed, and replaced text of each file.
 ///
 /// Files stay in the order the semdif first mentions them. Rows within a
-/// file are ordered by line, so the right column reads downward.
+/// file are ordered by line, so the right column reads downward. When the
+/// old source is set, unchanged lines fill the gaps. A run of fewer than
+/// five is shown whole. A longer run shows its first two lines and its last
+/// two, with a note of how many lines were skipped.
 ///
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
@@ -304,7 +316,7 @@ fn write_files(
 }
 
 /// One file's added and removed lines.
-fn write_file(page: &mut String, file: &str, rows: &[LineRow<'_>]) {
+fn write_file(page: &mut String, file: &str, rows: &[Row<'_>]) {
     page.push_str("  <section>\n    <h2>");
     page.push_str(&escape(file));
     page.push_str(
@@ -315,10 +327,25 @@ fn write_file(page: &mut String, file: &str, rows: &[LineRow<'_>]) {
 }
 
 /// Every row of one file.
-fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
+fn write_rows(page: &mut String, rows: &[Row<'_>]) {
     for row in rows {
-        write_row(page, row);
+        match row {
+            Row::Line(row) => write_row(page, row),
+            Row::Skipped(count) => write_skipped(page, *count),
+        }
     }
+}
+
+/// The note between the ends of a long unchanged run.
+fn write_skipped(page: &mut String, count: usize) {
+    let note = if count == 1 {
+        "1 line skipped".to_string()
+    } else {
+        format!("{count} lines skipped")
+    };
+    page.push_str("        <tr>\n          <td class=\"line-skipped\" colspan=\"4\"><pre>");
+    page.push_str(&escape(&note));
+    page.push_str("</pre></td>\n        </tr>\n");
 }
 
 /// One added, removed, or replaced run.
@@ -404,7 +431,7 @@ fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
 fn rows_by_file<'a>(
     changes: &'a ChangeList,
     mut old: Option<&mut OldTree<'_>>,
-) -> Result<Vec<(String, Vec<LineRow<'a>>)>, String> {
+) -> Result<Vec<(String, Vec<Row<'a>>)>, String> {
     let mut files: Vec<(String, Vec<LineRow<'a>>)> = Vec::new();
     for change in changes {
         for (file, row) in rows_of(change, old.as_deref_mut())? {
@@ -418,7 +445,220 @@ fn rows_by_file<'a>(
     for (_, rows) in &mut files {
         order_rows(rows);
     }
-    Ok(files)
+    let mut shown = Vec::new();
+    for (file, rows) in files {
+        let rows = match old.as_deref_mut() {
+            Some(tree) => with_unchanged(&file, rows, tree, changes)?,
+            None => rows.into_iter().map(Row::Line).collect(),
+        };
+        shown.push((file, rows));
+    }
+    Ok(shown)
+}
+
+/// The changed rows of one file, with unchanged lines from the old source.
+///
+/// A section that names no lines, such as a directory rename without the old
+/// source, stays as it is. The line plan is the same one apply uses, so a
+/// line that an edit rewrites is not shown again as unchanged.
+fn with_unchanged<'a>(
+    file: &str,
+    rows: Vec<LineRow<'a>>,
+    old: &mut OldTree<'_>,
+    changes: &ChangeList,
+) -> Result<Vec<Row<'a>>, String> {
+    if rows
+        .iter()
+        .all(|row| row.old_line.is_none() && row.new_line.is_none())
+    {
+        return Ok(rows.into_iter().map(Row::Line).collect());
+    }
+    let Some(lines) = old.text_lines(file)? else {
+        return Ok(rows.into_iter().map(Row::Line).collect());
+    };
+    let plan = line_plan(changes, file, &lines)?;
+    Ok(abbreviate(place_rows(rows, &lines, &plan)))
+}
+
+/// The edits of one file, gathered the way apply rebuilds that file.
+fn line_plan(changes: &ChangeList, file: &str, lines: &[String]) -> Result<LinePlan, String> {
+    let mut plan = LinePlan::new();
+    let path = Path::new(file);
+    for change in changes {
+        if !change.edits_file(file) {
+            continue;
+        }
+        if let Some(edit) = change.line_edit() {
+            edit.rebuild(path, lines, &mut plan)?;
+        }
+    }
+    Ok(plan)
+}
+
+/// Changed rows and the unchanged lines around them, in file order.
+///
+/// Additions are placed by the new line they occupy. Every other row is
+/// placed by its old line. A line the plan edits but the page does not show
+/// is left out, so it is not drawn as unchanged.
+fn place_rows<'a>(rows: Vec<LineRow<'a>>, lines: &[String], plan: &LinePlan) -> Vec<Row<'a>> {
+    let mut by_old: BTreeMap<usize, Vec<LineRow<'a>>> = BTreeMap::new();
+    let mut by_new: BTreeMap<usize, Vec<LineRow<'a>>> = BTreeMap::new();
+    let mut unplaced = Vec::new();
+    for row in rows {
+        if row.old_line.is_some() {
+            by_old.entry(row.old_line.unwrap()).or_default().push(row);
+        } else if row.new_line.is_some() {
+            by_new.entry(row.new_line.unwrap()).or_default().push(row);
+        } else {
+            unplaced.push(Row::Line(row));
+        }
+    }
+    let mut out = unplaced;
+    let mut old = 1;
+    let mut new_no = 1;
+    loop {
+        let mut remaining = plan.inserted_before(old);
+        while remaining > 0 {
+            if let Some(row) = take_line(&mut by_new, new_no) {
+                let count = covered(row.new.as_ref()).max(1);
+                remaining = remaining.saturating_sub(count);
+                new_no += count;
+                out.push(Row::Line(row));
+            } else {
+                remaining -= 1;
+                new_no += 1;
+            }
+        }
+        if old > lines.len() {
+            break;
+        }
+        if let Some(mut row) = take_line(&mut by_old, old) {
+            let old_count = covered(row.old.as_ref()).max(1);
+            let new_count = covered(row.new.as_ref());
+            // A row that stored the old line on both sides has no separate
+            // new line. The lines rebuilt so far say where it actually sits.
+            if new_count > 0 && row.old_line == row.new_line {
+                row.new_line = Some(new_no);
+            }
+            old += old_count;
+            new_no += new_count;
+            out.push(Row::Line(row));
+            continue;
+        }
+        if plan.changes_line(old) {
+            if !plan.removes_line(old) {
+                new_no += 1;
+            }
+            old += 1;
+            continue;
+        }
+        out.push(Row::Line(unchanged_row(&lines[old - 1], old, new_no)));
+        old += 1;
+        new_no += 1;
+    }
+    for (_, batch) in by_old {
+        out.extend(batch.into_iter().map(Row::Line));
+    }
+    for (_, batch) in by_new {
+        out.extend(batch.into_iter().map(Row::Line));
+    }
+    out
+}
+
+/// The row that starts at `line`, when one does.
+fn take_line<'a>(rows: &mut BTreeMap<usize, Vec<LineRow<'a>>>, line: usize) -> Option<LineRow<'a>> {
+    let batch = rows.get_mut(&line)?;
+    let row = batch.remove(0);
+    if batch.is_empty() {
+        rows.remove(&line);
+    }
+    Some(row)
+}
+
+/// How many lines this side covers.
+fn covered(side: Option<&Side<'_>>) -> usize {
+    match side {
+        None => 0,
+        Some(_) => side_lines(side),
+    }
+}
+
+/// One unchanged line, with the same text on both sides.
+fn unchanged_row(text: &str, old: usize, new: usize) -> LineRow<'static> {
+    LineRow {
+        old: Some(Side::Whole(Cow::Owned(text.to_string()))),
+        new: Some(Side::Whole(Cow::Owned(text.to_string()))),
+        old_line: Some(old),
+        new_line: Some(new),
+        class: "line-unchanged",
+    }
+}
+
+/// Collapses a long run of unchanged lines.
+///
+/// Fewer than five lines stay as they are. Five or more keep the first two
+/// and the last two. The note says how many lines between those ends were
+/// skipped.
+fn abbreviate(rows: Vec<Row<'_>>) -> Vec<Row<'_>> {
+    let mut out = Vec::new();
+    let mut run = Vec::new();
+    for row in rows {
+        match row {
+            Row::Line(line) if line.class == "line-unchanged" && continues(&run, &line) => {
+                run.push(line);
+            }
+            other => {
+                flush_run(&mut run, &mut out);
+                match other {
+                    Row::Line(line) if line.class == "line-unchanged" => run.push(line),
+                    row => out.push(row),
+                }
+            }
+        }
+    }
+    flush_run(&mut run, &mut out);
+    out
+}
+
+/// Whether `line` is the next line of `run` on both sides.
+fn continues(run: &[LineRow<'_>], line: &LineRow<'_>) -> bool {
+    let Some(previous) = run.last() else {
+        return true;
+    };
+    match (
+        previous.old_line,
+        previous.new_line,
+        line.old_line,
+        line.new_line,
+    ) {
+        (Some(old), Some(new), Some(next_old), Some(next_new)) => {
+            next_old == old + 1 && next_new == new + 1
+        }
+        _ => false,
+    }
+}
+
+/// Writes one unchanged run, abbreviated when it is long enough.
+fn flush_run<'a>(run: &mut Vec<LineRow<'a>>, out: &mut Vec<Row<'a>>) {
+    if run.len() < 5 {
+        out.extend(run.drain(..).map(Row::Line));
+        return;
+    }
+    let skipped = run.len() - 4;
+    out.push(Row::Line(run.remove(0)));
+    out.push(Row::Line(run.remove(0)));
+    out.push(Row::Skipped(skipped));
+    let last = run.pop().expect("a long run has a last line");
+    let before_last = run.pop().expect("a long run has a penultimate line");
+    run.clear();
+    out.push(Row::Line(before_last));
+    out.push(Row::Line(last));
+}
+
+/// A changed line, or the note that some unchanged lines were left out.
+enum Row<'a> {
+    Line(LineRow<'a>),
+    Skipped(usize),
 }
 
 /// Puts one file's rows in line order.
