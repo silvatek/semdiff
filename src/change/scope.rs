@@ -146,7 +146,7 @@ impl Scope {
 
     /// This file tightened to the named block `name`.
     ///
-    /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
+    /// Any other kind is returned unchanged as the error. Its [`ScopeKind`] is the reason.
     pub(crate) fn at_block(&self, name: &str) -> Result<Scope, &Scope> {
         match &self.kind {
             ScopeKind::File => Ok(Scope::block(self.path(), name)),
@@ -156,7 +156,7 @@ impl Scope {
 
     /// This file tightened to the old lines `start` through `end`.
     ///
-    /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
+    /// Any other kind is returned unchanged as the error. Its [`ScopeKind`] is the reason.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn at_lines(&self, start: usize, end: usize) -> Result<Scope, &Scope> {
         match &self.kind {
@@ -165,10 +165,10 @@ impl Scope {
         }
     }
 
-    /// The compare error when this scope cannot be tightened.
+    /// The compare error when `operation` cannot tighten this scope.
     ///
-    /// The message names the scope text and its [`ScopeKind`].
-    pub(crate) fn tighten_error(&self) -> String {
+    /// The message names that operation, the scope text, and its [`ScopeKind`].
+    pub(crate) fn tighten_error(&self, operation: &str) -> String {
         let kind = match &self.kind {
             ScopeKind::Global => "global scope",
             ScopeKind::Directory => "directory",
@@ -176,7 +176,7 @@ impl Scope {
             ScopeKind::Block { .. } => "named block",
             ScopeKind::Lines { .. } => "line span",
         };
-        format!("scope {self} is a {kind}")
+        format!("cannot {operation}: scope {self} is a {kind}")
     }
 
     /// The next wider scope.
@@ -379,9 +379,12 @@ mod tests {
         let line = Scope::line("src/main.rs", 4);
         assert_eq!(line.at_lines(4, 6), Err(&line));
         assert_eq!(
-            Scope::directory("src").tighten_error(),
-            "scope src is a directory"
+            Scope::directory("src").tighten_error("tighten to a named block"),
+            "cannot tighten to a named block: scope src is a directory"
         );
-        assert_eq!(Scope::global().tighten_error(), "scope . is a global scope");
+        assert_eq!(
+            Scope::global().tighten_error("tighten to old lines"),
+            "cannot tighten to old lines: scope . is a global scope"
+        );
     }
 }

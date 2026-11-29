@@ -556,7 +556,7 @@ fn named_block_replacing(
         Some(name) => change
             .scope()
             .at_block(name)
-            .map_err(|scope| scope.tighten_error())?,
+            .map_err(|scope| scope.tighten_error("tighten to a named block"))?,
         None => change.scope().clone(),
     };
     let record: Box<dyn Change> = if removal {
