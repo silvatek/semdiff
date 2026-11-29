@@ -292,7 +292,7 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// file are ordered by line, so the right column reads downward. When the
 /// old source is set, unchanged lines fill the gaps. A run of fewer than
 /// five is shown whole. A longer run shows its first two lines and its last
-/// two, with a note of how many lines were skipped.
+/// two, with a note of how many unchanged lines were skipped.
 ///
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
@@ -339,9 +339,9 @@ fn write_rows(page: &mut String, rows: &[Row<'_>]) {
 /// The note between the ends of a long unchanged run.
 fn write_skipped(page: &mut String, count: usize) {
     let note = if count == 1 {
-        "1 line skipped".to_string()
+        "1 unchanged line skipped".to_string()
     } else {
-        format!("{count} lines skipped")
+        format!("{count} unchanged lines skipped")
     };
     page.push_str("        <tr>\n          <td class=\"line-skipped\" colspan=\"4\"><pre>");
     page.push_str(&escape(&note));
@@ -597,8 +597,8 @@ fn unchanged_row(text: &str, old: usize, new: usize) -> LineRow<'static> {
 /// Collapses a long run of unchanged lines.
 ///
 /// Fewer than five lines stay as they are. Five or more keep the first two
-/// and the last two. The note says how many lines between those ends were
-/// skipped.
+/// and the last two. The note says how many unchanged lines between those
+/// ends were skipped.
 fn abbreviate(rows: Vec<Row<'_>>) -> Vec<Row<'_>> {
     let mut out = Vec::new();
     let mut run = Vec::new();
