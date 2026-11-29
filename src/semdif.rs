@@ -849,7 +849,7 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 #[cfg(test)]
 mod tests {
     use super::{header_document, parse_changes};
-    use crate::change::{Scope, GLOBAL};
+    use crate::change::Scope;
 
     #[test]
     fn the_header_names_the_hash_and_both_encodings() {
@@ -1233,6 +1233,6 @@ changes:
       contents: \"hi\"
 ";
         let changes = parse_changes(whole_tree).expect("file added");
-        assert_eq!(changes[0].scope(), &GLOBAL);
+        assert_eq!(changes[0].scope(), &Scope::Global);
     }
 }

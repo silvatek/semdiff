@@ -13,8 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan,
-    Scope, GLOBAL,
+    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -1103,12 +1102,12 @@ fn common_directory(paths: &[&str]) -> String {
     }
     match common {
         Some(parts) if !parts.is_empty() => parts.join("/"),
-        _ => GLOBAL.as_str().to_string(),
+        _ => Scope::Global.as_str().to_string(),
     }
 }
 
 fn covers(directory: &str, file: &str) -> bool {
-    if directory == GLOBAL.as_str() {
+    if directory == Scope::Global.as_str() {
         return true;
     }
     file.strip_prefix(directory)

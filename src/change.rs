@@ -40,8 +40,8 @@ use crate::Strings;
 
 /// How widely a change applies.
 ///
-/// The written form is what a semdif stores as `scope`. [`GLOBAL`] is the
-/// whole tree, written `.`. A directory is its path. A file is its path. A
+/// The written form is what a semdif stores as `scope`. [`Scope::Global`] is
+/// the whole tree, written `.`. A directory is its path. A file is its path. A
 /// method also names the enclosing block, as `path[Name]`. A span is one old
 /// line, written `path:line`, or a run of old lines, written `path:start-end`.
 /// The written text of a method or a span is stored so a semdif and a sort
@@ -68,14 +68,6 @@ pub(crate) enum Scope {
         written: String,
     },
 }
-
-/// The scope of a change that applies to the whole tree.
-///
-/// File and directory adds, deletes, renames, and moves use this unless a
-/// narrower scope is stored, such as the directory that contains the path. A
-/// rename or an import move that covers every file uses it too. The semdif
-/// writes it as `.`.
-pub(crate) static GLOBAL: Scope = Scope::Global;
 
 impl Scope {
     /// A directory scope.
@@ -139,7 +131,7 @@ impl Scope {
     /// The path this scope names.
     ///
     /// A file, a method, and a line span name the file. A directory names
-    /// itself. [`GLOBAL`] is `.`.
+    /// itself. [`Scope::Global`] is `.`.
     pub(crate) fn path(&self) -> &str {
         match self {
             Scope::Global => ".",
@@ -250,7 +242,7 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
 
 /// Reads a scope written on a file or directory change.
 ///
-/// [`GLOBAL`] is the usual scope, written `.`. A path with no line numbers is
+/// [`Scope::Global`] is the usual scope, written `.`. A path with no line numbers is
 /// a directory, so the change can be limited to the directory that contains
 /// its path. A line span is `path:line` or `path:start-end`. A method is
 /// `path[Name]`.
@@ -333,7 +325,7 @@ pub(crate) trait Change {
     ///
     /// A change to one file returns that file. A change that covers several
     /// files returns the directory that limits where it is applied. A change
-    /// of the tree itself returns [`GLOBAL`] unless a narrower scope was stored.
+    /// of the tree itself returns [`Scope::Global`] unless a narrower scope was stored.
     fn scope(&self) -> &Scope;
 
     /// The pair used to order changes before they are written.
