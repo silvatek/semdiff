@@ -1,8 +1,8 @@
 //! An HTML view of a semdif file.
 //!
 //! The page is a single file so it can be opened on its own. It shows the
-//! header, the summary when the semdif has one, and the added and removed
-//! lines of each file.
+//! header, the summary when the semdif has one, the highlight colors, and
+//! the added and removed lines of each file.
 
 use std::io::Write;
 use std::path::Path;
@@ -55,16 +55,16 @@ const PAGE_START: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    td.line-added {
+    .line-added {
       background: #d8f5d0;
     }
-    td.line-removed {
+    .line-removed {
       background: #f8d0d0;
     }
-    td.named-block-added {
+    .named-block-added {
       background: #7dce78;
     }
-    td.named-block-removed {
+    .named-block-removed {
       background: #e89090;
     }
   </style>
@@ -122,6 +122,7 @@ fn page(preamble: &Preamble, changes: &ChangeList) -> String {
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
+    write_highlights(&mut page);
     write_files(&mut page, changes);
     page.push_str(PAGE_END);
     page
@@ -158,6 +159,46 @@ fn write_summary(page: &mut String, summary: &Summary) {
             ("lines-removed", lines_removed.as_str()),
         ],
     );
+}
+
+/// The key to the highlight colors.
+///
+/// The page states what each shade means. That key stays with the view.
+fn write_highlights(page: &mut String) {
+    page.push_str("  <section>\n    <h2>Highlights</h2>\n    <dl>\n");
+    write_highlight(page, "line added", Some("line-added"), "light green");
+    write_highlight(page, "line removed", Some("line-removed"), "light red");
+    write_highlight(
+        page,
+        "named block added",
+        Some("named-block-added"),
+        "stronger green",
+    );
+    write_highlight(
+        page,
+        "named block removed",
+        Some("named-block-removed"),
+        "stronger red",
+    );
+    write_highlight(page, "blank cell", None, "plain");
+    page.push_str("    </dl>\n  </section>\n");
+}
+
+/// One highlight and the shade that marks it.
+///
+/// A blank cell has no class, so its row in the key stays plain.
+fn write_highlight(page: &mut String, name: &str, class: Option<&str>, shade: &str) {
+    page.push_str("      <dt>");
+    page.push_str(&escape(name));
+    page.push_str("</dt>\n      <dd");
+    if let Some(class) = class {
+        page.push_str(" class=\"");
+        page.push_str(class);
+        page.push('"');
+    }
+    page.push('>');
+    page.push_str(&escape(shade));
+    page.push_str("</dd>\n");
 }
 
 /// One titled group of names and values.

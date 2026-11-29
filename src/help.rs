@@ -103,11 +103,9 @@ Arguments
       summary. The old text is in the left column and the new text is in
       the right column. An added line leaves the left column blank. A
       removed line leaves the right column blank. A named block is shown
-      in the same columns, and its recorded text stays in one cell. The
-      cell that holds the text is colored. An added line is green and a
-      removed line is red. A named block uses a stronger shade of the same
-      color. The blank cell stays plain. A line modification, an identifier
-      rename, and a constant change are left out of these columns.
+      in the same columns, and its recorded text stays in one cell. A line
+      modification, an identifier rename, and a constant change are left
+      out of these columns.
 
       A semdif that has no header is reported as \"semdif is missing a header\".
 

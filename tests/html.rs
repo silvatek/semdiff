@@ -63,16 +63,16 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    td.line-added {
+    .line-added {
       background: #d8f5d0;
     }
-    td.line-removed {
+    .line-removed {
       background: #f8d0d0;
     }
-    td.named-block-added {
+    .named-block-added {
       background: #7dce78;
     }
-    td.named-block-removed {
+    .named-block-removed {
       background: #e89090;
     }
   </style>
@@ -105,6 +105,21 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd>3</dd>
       <dt>lines-removed</dt>
       <dd>1</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
     </dl>
   </section>
 </body>
@@ -148,16 +163,16 @@ const PAGE_HEADER_ONLY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    td.line-added {
+    .line-added {
       background: #d8f5d0;
     }
-    td.line-removed {
+    .line-removed {
       background: #f8d0d0;
     }
-    td.named-block-added {
+    .named-block-added {
       background: #7dce78;
     }
-    td.named-block-removed {
+    .named-block-removed {
       background: #e89090;
     }
   </style>
@@ -177,6 +192,21 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd>utf-8</dd>
       <dt>binary-encoding</dt>
       <dd>base64</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
     </dl>
   </section>
 </body>
@@ -391,16 +421,16 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    td.line-added {
+    .line-added {
       background: #d8f5d0;
     }
-    td.line-removed {
+    .line-removed {
       background: #f8d0d0;
     }
-    td.named-block-added {
+    .named-block-added {
       background: #7dce78;
     }
-    td.named-block-removed {
+    .named-block-removed {
       background: #e89090;
     }
   </style>
@@ -433,6 +463,21 @@ const PAGE_WITH_LINES: &str = "\
       <dd>3</dd>
       <dt>lines-removed</dt>
       <dd>3</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
     </dl>
   </section>
   <section>
@@ -518,7 +563,7 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
-    assert!(stdout.contains("stronger shade"));
+    assert!(!stdout.contains("light green"));
 }
 
 #[test]
