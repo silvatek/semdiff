@@ -2,15 +2,11 @@
 
 /// How widely a change applies.
 ///
-/// `scope_str` is the text a semdif writes as `scope`. Every kind of scope
-/// stores that text here, so a semdif and a sort can borrow it without asking
-/// which kind this is. [`ScopeKind`] holds what differs. The whole tree is
-/// written `.`. A directory is its path. A file is its path. A change inside
-/// a named block is written `path[Name]`. A span is one old line, written
-/// `path:line`, or a run of old lines, written `path:start-end`.
-/// [`Scope::parent`] widens a scope. [`Scope::at_block`] and [`Scope::at_lines`]
-/// tighten a file. Another kind is returned as that same scope, whose
-/// [`ScopeKind`] says why it cannot be tightened.
+/// `scope_str` is the text a semdif writes as `scope`. Every kind stores that
+/// text here, so a semdif and a sort can borrow it without asking which kind
+/// this is. [`ScopeKind`] holds what differs. [`Scope::parent`] widens a scope.
+/// [`Scope::at_block`] and [`Scope::at_lines`] tighten a file, and any other
+/// kind is returned as that same scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
     scope_str: String,
