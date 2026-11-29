@@ -140,6 +140,19 @@ pub(crate) trait Change {
         None
     }
 
+    /// Byte ranges of the old piece on this old line.
+    ///
+    /// `None` means this change is not a span. An empty list means `line` is
+    /// inside a multi-line span and does not hold the piece. A line that must
+    /// hold the piece, and does not, is an error.
+    fn old_ranges(
+        &self,
+        _line_no: usize,
+        _line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        Ok(None)
+    }
+
     /// This change moves an import, when it does.
     fn import_move(&self) -> Option<ImportMove<'_>> {
         None

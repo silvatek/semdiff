@@ -4,12 +4,13 @@
 //! header, the summary when the semdif has one, the highlight colors, and
 //! the added, removed, and replaced text of each file.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{Change, ChangeList};
-use crate::filesystem::FileSystem;
+use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{self, Header, Preamble, Summary};
 
 /// The markup around the header and summary.
@@ -86,11 +87,17 @@ const PAGE_END: &str = "\
 ///
 /// The page contains the header and, when the file has one, the summary.
 /// Each file with an added, removed, or replaced line follows, old text on
-/// the left and new text on the right. A semdif path of `-` is read from
-/// standard input.
-/// An output path of `-` writes the page to standard output. A problem is
-/// reported on stderr.
-pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> ExitCode {
+/// the left and new text on the right. `old` is the old source directory.
+/// When it is set, a replaced span includes the rest of that old line, and
+/// only the changed piece is marked. A semdif path of `-` is read from
+/// standard input. An output path of `-` writes the page to standard output.
+/// A problem is reported on stderr.
+pub(crate) fn write_view(
+    fs: &dyn FileSystem,
+    old: Option<&str>,
+    semdif: &str,
+    output: &str,
+) -> ExitCode {
     let document = match semdif::read_document(fs, semdif) {
         Ok(document) => document,
         Err(message) => {
@@ -112,7 +119,14 @@ pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> Exi
             return ExitCode::from(1);
         }
     };
-    if let Err(message) = write_page(fs, output, &page(&preamble, &changes)) {
+    let page = match page(&preamble, &changes, old.map(|root| (fs, Path::new(root)))) {
+        Ok(page) => page,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(message) = write_page(fs, output, &page) {
         eprintln!("{message}");
         return ExitCode::from(1);
     }
@@ -120,16 +134,28 @@ pub(crate) fn write_view(fs: &dyn FileSystem, semdif: &str, output: &str) -> Exi
 }
 
 /// The HTML page for this preamble and these changes.
-fn page(preamble: &Preamble, changes: &ChangeList) -> String {
+///
+/// `old` is the filesystem and the old source directory. Lines of a replaced
+/// span are read from it.
+fn page(
+    preamble: &Preamble,
+    changes: &ChangeList,
+    old: Option<(&dyn FileSystem, &Path)>,
+) -> Result<String, String> {
     let mut page = String::from(PAGE_START);
     write_header(&mut page, &preamble.header);
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
     write_highlights(&mut page);
-    write_files(&mut page, changes);
+    let mut tree = old.map(|(fs, root)| OldTree {
+        fs,
+        root,
+        files: BTreeMap::new(),
+    });
+    write_files(&mut page, changes, tree.as_mut())?;
     page.push_str(PAGE_END);
-    page
+    Ok(page)
 }
 
 /// The header section.
@@ -245,10 +271,17 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// the old piece of a span. The new column holds an addition or the new piece.
 /// A named block uses the same columns, and its recorded text stays in one
 /// cell. A directory-scoped rename names no single file, so it has no row.
-fn write_files(page: &mut String, changes: &ChangeList) {
-    for (file, rows) in rows_by_file(changes) {
+/// When `old` is set, a replaced span is drawn inside the old line, and only
+/// the changed piece is marked.
+fn write_files(
+    page: &mut String,
+    changes: &ChangeList,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<(), String> {
+    for (file, rows) in rows_by_file(changes, old)? {
         write_file(page, file, &rows);
     }
+    Ok(())
 }
 
 /// One file's added and removed lines.
@@ -272,47 +305,54 @@ fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
 /// One added, removed, or replaced run.
 fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("        <tr>\n          ");
-    write_cell(page, filled(row.old, row.class));
+    write_side(page, row.old.as_ref(), row.class);
     page.push_str("\n          ");
-    write_cell(page, filled(row.new, row.class));
+    write_side(page, row.new.as_ref(), row.class);
     page.push_str("\n        </tr>\n");
-}
-
-/// A filled cell, when this side of the row carries text.
-fn filled<'a>(text: Option<&'a str>, class: &'a str) -> Option<FilledCell<'a>> {
-    text.map(|text| FilledCell { class, text })
 }
 
 /// One column of a row.
 ///
 /// An empty column is the side the record does not carry. A non-breaking
-/// space keeps that cell from collapsing, so the row keeps its height. The
-/// cell that holds the text takes the record's color. The blank cell stays
-/// plain.
-fn write_cell(page: &mut String, cell: Option<FilledCell<'_>>) {
-    match cell {
+/// space keeps that cell from collapsing, so the row keeps its height. A
+/// whole cell takes the record's color. A line read from the old source
+/// marks only the changed piece. The blank cell stays plain.
+fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
+    match side {
         None => page.push_str("<td>&nbsp;</td>"),
-        Some(cell) => {
+        Some(Side::Whole(text)) => {
             page.push_str("<td class=\"");
-            page.push_str(cell.class);
+            page.push_str(class);
             page.push_str("\"><pre>");
-            page.push_str(&escape(cell.text));
+            page.push_str(&escape(text));
+            page.push_str("</pre></td>");
+        }
+        Some(Side::Parts(parts)) => {
+            page.push_str("<td><pre>");
+            for part in parts {
+                if part.marked {
+                    page.push_str("<span class=\"");
+                    page.push_str(class);
+                    page.push_str("\">");
+                    page.push_str(&escape(&part.text));
+                    page.push_str("</span>");
+                } else if !part.text.is_empty() {
+                    page.push_str(&escape(&part.text));
+                }
+            }
             page.push_str("</pre></td>");
         }
     }
 }
 
-/// The recorded text and the color class of one filled cell.
-struct FilledCell<'a> {
-    class: &'a str,
-    text: &'a str,
-}
-
 /// The files that have an added or removed line, in the order they first appear.
-fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)> {
+fn rows_by_file<'a>(
+    changes: &'a ChangeList,
+    mut old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(&'a str, Vec<LineRow<'a>>)>, String> {
     let mut files: Vec<(&str, Vec<LineRow<'_>>)> = Vec::new();
     for change in changes {
-        let Some((file, row)) = shown_row(change) else {
+        let Some((file, row)) = shown_row(change, old.as_deref_mut())? else {
             continue;
         };
         if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
@@ -321,35 +361,152 @@ fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)>
             files.push((file, vec![row]));
         }
     }
-    files
+    Ok(files)
 }
 
 /// A row the page shows for this change.
 ///
-/// A span that records both pieces fills both columns. An added or removed
-/// line fills the side it carries. Anything else is left out.
-fn shown_row(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
-    if let Some(row) = replaced_row(change) {
-        return Some(row);
+/// A span that records both pieces fills both columns. When the old source is
+/// set, that span is placed in the old line. An added or removed line fills
+/// the side it carries. Anything else is left out.
+fn shown_row<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
+    if let Some(row) = replaced_row(change, old)? {
+        return Ok(Some(row));
     }
-    added_or_removed(change)
+    Ok(added_or_removed(change))
 }
 
 /// One span that replaces an old piece with a new piece.
 ///
 /// The file is the path the record names. A directory-scoped rename names no
-/// file, so it has no row.
-fn replaced_row(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
-    let (old, new) = change.replaced_text()?;
-    let file = change.changed_file()?;
-    Some((
+/// file, so it has no row. With an old source, the row is the old line and
+/// that line with the piece replaced. Only the piece is marked.
+fn replaced_row<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
+    let Some((old_text, new_text)) = change.replaced_text() else {
+        return Ok(None);
+    };
+    let Some(file) = change.changed_file() else {
+        return Ok(None);
+    };
+    let Some(old) = old else {
+        return Ok(Some((
+            file,
+            LineRow {
+                old: Some(Side::Whole(old_text)),
+                new: Some(Side::Whole(new_text)),
+                class: "span-changed",
+            },
+        )));
+    };
+    let (old_parts, new_parts) = line_sides(change, old, file, new_text)?;
+    Ok(Some((
         file,
         LineRow {
-            old: Some(old),
-            new: Some(new),
+            old: Some(Side::Parts(old_parts)),
+            new: Some(Side::Parts(new_parts)),
             class: "span-changed",
         },
-    ))
+    )))
+}
+
+/// The old line and the line with the piece replaced.
+///
+/// A span of several lines is every line in that range. A line that does not
+/// hold the piece stays plain. A span that holds the piece nowhere is an error.
+fn line_sides(
+    change: &dyn Change,
+    old: &mut OldTree<'_>,
+    file: &str,
+    new_text: &str,
+) -> Result<(Vec<Part>, Vec<Part>), String> {
+    let start = change.scope().start();
+    let end = change.scope().end();
+    if start == 0 || end < start {
+        return Err(format!("line {start} is outside {file}"));
+    }
+    let mut old_parts = Vec::new();
+    let mut new_parts = Vec::new();
+    let mut marked = false;
+    for line_no in start..=end {
+        let line = old.line(file, line_no)?;
+        let ranges = change
+            .old_ranges(line_no, &line)?
+            .ok_or_else(|| format!("line {line_no} is outside {file}"))?;
+        if !ranges.is_empty() {
+            marked = true;
+        }
+        let (old_line, new_line) = marked_line(&line, &ranges, new_text);
+        append_line(&mut old_parts, old_line, line_no == start);
+        append_line(&mut new_parts, new_line, line_no == start);
+    }
+    if !marked {
+        return Err(format!(
+            "cannot place {} on lines {start}-{end} in {file}",
+            change.kind()
+        ));
+    }
+    Ok((old_parts, new_parts))
+}
+
+/// One old line split around each range, and the same line with those ranges replaced.
+fn marked_line(line: &str, ranges: &[(usize, usize)], new_text: &str) -> (Vec<Part>, Vec<Part>) {
+    let mut old_parts = Vec::new();
+    let mut new_parts = Vec::new();
+    let mut cursor = 0;
+    for &(start, end) in ranges {
+        if start < cursor || end > line.len() || start > end {
+            continue;
+        }
+        if start > cursor {
+            let plain = line[cursor..start].to_string();
+            old_parts.push(Part {
+                text: plain.clone(),
+                marked: false,
+            });
+            new_parts.push(Part {
+                text: plain,
+                marked: false,
+            });
+        }
+        old_parts.push(Part {
+            text: line[start..end].to_string(),
+            marked: true,
+        });
+        new_parts.push(Part {
+            text: new_text.to_string(),
+            marked: true,
+        });
+        cursor = end;
+    }
+    if cursor < line.len() {
+        let plain = line[cursor..].to_string();
+        old_parts.push(Part {
+            text: plain.clone(),
+            marked: false,
+        });
+        new_parts.push(Part {
+            text: plain,
+            marked: false,
+        });
+    }
+    (old_parts, new_parts)
+}
+
+/// Adds one line's pieces, after a newline when it is not the first line.
+fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
+    if !first {
+        parts.push(Part {
+            text: "\n".to_string(),
+            marked: false,
+        });
+    }
+    parts.extend(line);
 }
 
 /// An added or removed line, including a named block.
@@ -366,15 +523,80 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
         _ => return None,
     };
     let file = change.changed_file()?;
-    Some((file, LineRow { old, new, class }))
+    Some((
+        file,
+        LineRow {
+            old: old.map(Side::Whole),
+            new: new.map(Side::Whole),
+            class,
+        },
+    ))
 }
 
 /// The text of one run, the side or sides that carry it, and the color of
 /// those cells.
 struct LineRow<'a> {
-    old: Option<&'a str>,
-    new: Option<&'a str>,
+    old: Option<Side<'a>>,
+    new: Option<Side<'a>>,
     class: &'static str,
+}
+
+/// One side of a row.
+///
+/// `Whole` is a cell of one color. `Parts` is a line whose changed piece is
+/// marked and whose surrounding text is plain.
+enum Side<'a> {
+    Whole(&'a str),
+    Parts(Vec<Part>),
+}
+
+/// A stretch of one cell.
+struct Part {
+    text: String,
+    marked: bool,
+}
+
+/// Lines of one source file, numbered the way a comparison numbers them.
+///
+/// A trailing newline does not add an empty last line, so line 1 is the
+/// first line of the file.
+fn source_lines(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    if text.ends_with('\n') {
+        lines.pop();
+    }
+    lines
+}
+
+/// Lines read from the old source, kept so each file is read once.
+struct OldTree<'a> {
+    fs: &'a dyn FileSystem,
+    root: &'a Path,
+    files: BTreeMap<String, Vec<String>>,
+}
+
+impl OldTree<'_> {
+    /// Line `number` of `file`, counted from 1.
+    fn line(&mut self, file: &str, number: usize) -> Result<String, String> {
+        if !self.files.contains_key(file) {
+            let path = path_inside(self.root, file)?;
+            let text = self
+                .fs
+                .read_text(&path)
+                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+            self.files.insert(file.to_string(), source_lines(&text));
+        }
+        let lines = &self.files[file];
+        lines.get(number - 1).cloned().ok_or_else(|| {
+            format!(
+                "line {number} is outside {file} which has {} lines",
+                lines.len()
+            )
+        })
+    }
 }
 
 /// One name and its value.
@@ -438,7 +660,9 @@ mod tests {
                 summary: None,
             },
             &ChangeList::new(),
-        );
+            None,
+        )
+        .expect("page");
         assert!(text.contains("<dd>a&lt;b&amp;c&quot;&gt;</dd>"), "{text}");
         assert!(!text.contains("<dd>a<b"), "{text}");
     }

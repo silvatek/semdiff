@@ -141,6 +141,32 @@ impl Change for IdentifierRenamed {
         Some((&self.oldname, &self.newname))
     }
 
+    fn old_ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let Extent::Lines { span, .. } = &self.extent else {
+            return Ok(None);
+        };
+        let ranges = name_ranges(span.path(), line, &self.oldname).map_err(|message| {
+            format!(
+                "cannot rename {} on line {line_no} in {}: {message}",
+                self.oldname,
+                span.path()
+            )
+        })?;
+        if span.is_single() && ranges.len() != 1 {
+            return Err(format!(
+                "cannot rename {} on line {line_no} in {}: {} does not occur once",
+                self.oldname,
+                span.path(),
+                self.oldname
+            ));
+        }
+        Ok(Some(ranges))
+    }
+
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
             Extent::Lines { span, .. } => span.path() == path,
@@ -591,6 +617,46 @@ impl Change for ConstantChanged {
         Some((&self.old_value, &self.new_value))
     }
 
+    fn old_ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let replaced = if is_integer(&self.old_value) {
+            replace_integer(
+                self.span.path(),
+                line,
+                &self.old_value,
+                &self.new_value,
+                self.occurrence,
+            )
+        } else {
+            replace_boolean(
+                self.span.path(),
+                line,
+                &self.old_value,
+                &self.new_value,
+                self.occurrence,
+            )
+        };
+        let replaced = replaced.map_err(|message| {
+            format!(
+                "cannot change {} on line {line_no} in {}: {message}",
+                self.old_value,
+                self.span.path()
+            )
+        })?;
+        let Some((start, end, _)) = one_edit(line, &replaced) else {
+            return Err(format!(
+                "cannot change {} on line {line_no} in {}: {} does not occur",
+                self.old_value,
+                self.span.path(),
+                self.old_value
+            ));
+        };
+        Ok(Some(vec![(start, end)]))
+    }
+
     fn write_details(&self, document: &mut String) {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldvalue", &self.old_value);
@@ -726,6 +792,21 @@ impl Change for ExpressionChanged {
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.old_text, &self.new_text))
+    }
+
+    fn old_ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let Some((start, end)) = nth_range(line, &self.old_text, self.occurrence) else {
+            return Err(format!(
+                "cannot change expression on line {line_no} in {}: {} does not occur",
+                self.span.path(),
+                self.old_text
+            ));
+        };
+        Ok(Some(vec![(start, end)]))
     }
 
     fn write_details(&self, document: &mut String) {
