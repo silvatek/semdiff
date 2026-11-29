@@ -7,10 +7,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    parse_rename_scope, parse_span_scope, Change, ChangeList, ConstantChanged, DirectoryAdded,
-    DirectoryDeleted, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed,
-    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, NamedBlockAdded,
-    NamedBlockRemoved, RenameScope,
+    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged,
+    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
+    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -61,11 +60,7 @@ pub(crate) fn write_output(
 ///
 /// The semdif is the data a later command reads. When that data is on standard
 /// output, this listing uses standard error so a pipe stays a semdif.
-fn report_comparison(
-    out: &mut dyn Write,
-    sources: &crate::Sources,
-    differences: &Differences,
-) {
+fn report_comparison(out: &mut dyn Write, sources: &crate::Sources, differences: &Differences) {
     let _ = writeln!(out, "Semdiff {}", env!("CARGO_PKG_VERSION"));
     let _ = writeln!(out, "Comparing {} and {}", sources.left, sources.right);
     for path in &differences.paths {
@@ -133,7 +128,10 @@ fn write_summary(document: &mut String, summary: &Summary) {
 }
 
 fn write_change(document: &mut String, change: &dyn Change) {
-    document.push_str(&format!("  - scope: {}\n", yaml_string(change.scope())));
+    document.push_str(&format!(
+        "  - scope: {}\n",
+        yaml_string(change.scope().as_str())
+    ));
     document.push_str(&format!("    type: {}\n", change.kind()));
     document.push_str("    details:\n");
     change.write_details(document);
@@ -333,13 +331,28 @@ impl PartialChange {
 
 type Parser = fn(&mut ChangeList, String, BTreeMap<String, String>) -> Result<(), String>;
 
+/// The scope of a named-block record.
+///
+/// [`Scope::parse`] reads the text. A line span is rejected.
+fn scope_for_named_block(scope: &str) -> Result<Scope, String> {
+    let parsed = Scope::parse(scope)?;
+    match parsed.kind() {
+        ScopeKind::Global | ScopeKind::Directory | ScopeKind::File | ScopeKind::Block { .. } => {
+            Ok(parsed)
+        }
+        ScopeKind::Lines { .. } => Err(format!(
+            "named-block scope must be a path or a named block, not {parsed}"
+        )),
+    }
+}
+
 fn parse_file_renamed(
     changes: &mut ChangeList,
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileRenamed {
-        scope,
+        scope: Scope::parse(&scope)?,
         from: required(&fields, "from", "file-renamed")?,
         to: required(&fields, "to", "file-renamed")?,
         hash: required_hash(&fields, "hash", "file-renamed")?,
@@ -353,7 +366,7 @@ fn parse_file_moved(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileMoved {
-        scope,
+        scope: Scope::parse(&scope)?,
         from: required(&fields, "from", "file-moved")?,
         to: required(&fields, "to", "file-moved")?,
         hash: required_hash(&fields, "hash", "file-moved")?,
@@ -367,7 +380,7 @@ fn parse_file_deleted(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileDeleted {
-        scope,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "file-deleted")?,
         hash: required_hash(&fields, "hash", "file-deleted")?,
     });
@@ -380,7 +393,7 @@ fn parse_file_added(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileAdded {
-        scope,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "file-added")?,
         hash: required_hash(&fields, "hash", "file-added")?,
         contents: stored_bytes(&fields, "file-added")?,
@@ -396,7 +409,7 @@ fn parse_line_added(
     let text = required(&fields, "text", "line-added")?;
     expect_added_lines(&fields, &text, "line-added")?;
     changes.add(LineAdded::new(
-        scope,
+        Scope::file(&scope),
         required_line(&fields, "old", "line-added")?,
         required_line(&fields, "new", "line-added")?,
         text,
@@ -414,7 +427,7 @@ fn parse_named_block_added(
     let text = required(&fields, "text", "named-block-added")?;
     expect_added_lines(&fields, &text, "named-block-added")?;
     changes.add(NamedBlockAdded::new(
-        scope,
+        scope_for_named_block(&scope)?,
         required_line(&fields, "old", "named-block-added")?,
         required_line(&fields, "new", "named-block-added")?,
         text,
@@ -433,7 +446,7 @@ fn parse_named_block_removed(
     let text = required(&fields, "text", "named-block-removed")?;
     expect_removed_lines(&fields, old, &text, "named-block-removed")?;
     changes.add(NamedBlockRemoved::new(
-        scope,
+        scope_for_named_block(&scope)?,
         old,
         required_line(&fields, "new", "named-block-removed")?,
         text,
@@ -452,8 +465,7 @@ fn required_category(
     kind: &str,
 ) -> Result<BlockCategory, String> {
     let text = required(fields, "category", kind)?;
-    BlockCategory::parse(&text)
-        .ok_or_else(|| format!("{kind} has invalid category {text}"))
+    BlockCategory::parse(&text).ok_or_else(|| format!("{kind} has invalid category {text}"))
 }
 
 fn parse_line_removed(
@@ -465,7 +477,7 @@ fn parse_line_removed(
     let text = required(&fields, "text", "line-removed")?;
     expect_removed_lines(&fields, old, &text, "line-removed")?;
     changes.add(LineRemoved::new(
-        scope,
+        Scope::file(&scope),
         old,
         required_line(&fields, "new", "line-removed")?,
         text,
@@ -483,7 +495,7 @@ fn parse_line_modified(
     let text = required(&fields, "text", "line-modified")?;
     expect_modified_lines(&fields)?;
     changes.add(LineModified::new(
-        scope,
+        Scope::file(&scope),
         required_line(&fields, "old", "line-modified")?,
         required_line(&fields, "new", "line-modified")?,
         text,
@@ -500,22 +512,20 @@ fn parse_identifier_renamed(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "identifier-renamed")?;
     let newname = required(&fields, "newname", "identifier-renamed")?;
-    match parse_rename_scope(&scope)? {
-        RenameScope::Lines(span) => {
-            let new = if span.is_single() {
-                Some(required_line(&fields, "new", "identifier-renamed")?)
-            } else {
-                None
-            };
-            changes.add(IdentifierRenamed::recorded(
-                span, new, oldname, newname,
-            ));
-        }
-        RenameScope::Directory(scope) => {
-            changes.add(IdentifierRenamed::directory(
-                scope, oldname, newname,
-            ));
-        }
+    let parsed = Scope::parse(&scope)?;
+    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
+        let new = if parsed.is_single() {
+            Some(required_line(&fields, "new", "identifier-renamed")?)
+        } else {
+            None
+        };
+        changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
+    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
+        changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
+    } else {
+        return Err(format!(
+            "identifier-renamed scope must be a directory or lines, not {parsed}"
+        ));
     }
     Ok(())
 }
@@ -527,18 +537,20 @@ fn parse_import_moved(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "import-moved")?;
     let newname = required(&fields, "newname", "import-moved")?;
-    match parse_rename_scope(&scope)? {
-        RenameScope::Lines(span) => {
-            let new = if span.is_single() {
-                Some(required_line(&fields, "new", "import-moved")?)
-            } else {
-                None
-            };
-            changes.add(ImportMoved::recorded(span, new, oldname, newname));
-        }
-        RenameScope::Directory(scope) => {
-            changes.add(ImportMoved::directory(scope, oldname, newname));
-        }
+    let parsed = Scope::parse(&scope)?;
+    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
+        let new = if parsed.is_single() {
+            Some(required_line(&fields, "new", "import-moved")?)
+        } else {
+            None
+        };
+        changes.add(ImportMoved::recorded(parsed, new, oldname, newname));
+    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
+        changes.add(ImportMoved::directory(parsed, oldname, newname));
+    } else {
+        return Err(format!(
+            "import-moved scope must be a directory or lines, not {parsed}"
+        ));
     }
     Ok(())
 }
@@ -548,14 +560,17 @@ fn parse_constant_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let span = parse_span_scope(&scope)?;
+    let span = Scope::parse(&scope)?;
+    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
+        return Err(format!("constant-changed scope must be lines, not {span}"));
+    }
     if !span.is_single() {
         return Err(format!("constant-changed covers one line, not {scope}"));
     }
     let old_value = required(&fields, "oldvalue", "constant-changed")?;
     let new_value = required(&fields, "newvalue", "constant-changed")?;
-    if !constant_pair(span.file(), &old_value, &new_value) {
-        if !constant_value(span.file(), &old_value) {
+    if !constant_pair(span.path(), &old_value, &new_value) {
+        if !constant_value(span.path(), &old_value) {
             return Err(format!("constant-changed has invalid oldvalue {old_value}"));
         }
         return Err(format!("constant-changed has invalid newvalue {new_value}"));
@@ -572,19 +587,15 @@ fn parse_constant_changed(
 
 /// Whether both values are integers, or both are boolean spellings for `path`.
 fn constant_pair(path: &str, old_value: &str, new_value: &str) -> bool {
-    if is_integer(old_value)
-        && is_integer(new_value)
-    {
+    if is_integer(old_value) && is_integer(new_value) {
         return true;
     }
-    is_boolean(path, old_value)
-        && is_boolean(path, new_value)
+    is_boolean(path, old_value) && is_boolean(path, new_value)
 }
 
 /// Whether `text` is an integer or a boolean spelling for `path`.
 fn constant_value(path: &str, text: &str) -> bool {
-    is_integer(text)
-        || is_boolean(path, text)
+    is_integer(text) || is_boolean(path, text)
 }
 
 fn parse_directory_added(
@@ -593,7 +604,7 @@ fn parse_directory_added(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(DirectoryAdded {
-        scope,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "directory-added")?,
     });
     Ok(())
@@ -605,7 +616,7 @@ fn parse_directory_deleted(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(DirectoryDeleted {
-        scope,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "directory-deleted")?,
     });
     Ok(())
@@ -622,13 +633,13 @@ fn file_changed(
 ) -> Result<(), String> {
     if fields.contains_key("contents") {
         changes.add(FileChanged::contents(
-            scope,
+            Scope::file(&scope),
             stored_bytes(&fields, "file-changed")?,
         ));
         return Ok(());
     }
     changes.add(FileChanged::hashes(
-        scope,
+        Scope::file(&scope),
         required_hash(&fields, "old", "file-changed")?,
         required_hash(&fields, "new", "file-changed")?,
     ));
@@ -848,7 +859,39 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 
 #[cfg(test)]
 mod tests {
-    use super::{header_document, parse_changes};
+    use super::{header_document, parse_changes, scope_for_named_block};
+    use crate::change::{Scope, ScopeKind};
+
+    #[test]
+    fn a_named_block_rejects_a_line_span() {
+        assert!(matches!(
+            scope_for_named_block("src/main.rs[Count]").unwrap().kind(),
+            ScopeKind::Block { .. }
+        ));
+        assert_eq!(
+            scope_for_named_block("src/main.rs").unwrap(),
+            Scope::directory("src/main.rs")
+        );
+        let message = scope_for_named_block("src/main.rs:4").unwrap_err();
+        assert!(message.contains("named block"), "{message}");
+    }
+
+    #[test]
+    fn a_rename_rejects_a_named_block_scope() {
+        let document = "\
+changes:
+  - scope: \"src/main.rs[Count]\"
+    type: identifier-renamed
+    details:
+      oldname: \"foo\"
+      newname: \"bar\"
+";
+        let message = match parse_changes(document) {
+            Err(message) => message,
+            Ok(_) => panic!("a named-block scope was accepted"),
+        };
+        assert!(message.contains("directory or lines"), "{message}");
+    }
 
     #[test]
     fn the_header_names_the_hash_and_both_encodings() {
@@ -1206,5 +1249,32 @@ changes:
             message.contains("named-block-removed has invalid lines +1"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_file_addition_can_be_scoped_to_its_directory() {
+        let document = "\
+changes:
+  - scope: \"src\"
+    type: file-added
+    details:
+      path: \"src/new.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+      contents: \"hi\"
+";
+        let changes = parse_changes(document).expect("file added");
+        assert_eq!(changes[0].scope(), &Scope::directory("src"));
+
+        let whole_tree = "\
+changes:
+  - scope: \".\"
+    type: file-added
+    details:
+      path: \"new.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+      contents: \"hi\"
+";
+        let changes = parse_changes(whole_tree).expect("file added");
+        assert_eq!(changes[0].scope(), &Scope::global());
     }
 }

@@ -12,7 +12,7 @@
 pub(crate) mod constant;
 pub(crate) mod identifier;
 
-use crate::change::{ChangeList, ConstantChanged, IdentifierRenamed, SpanScope};
+use crate::change::{ChangeList, ConstantChanged, IdentifierRenamed, Scope};
 use crate::dialect::{dialect_for_path, Dialect, StringDelimiter};
 use constant::IntegerToken;
 
@@ -68,17 +68,19 @@ pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
     None
 }
 
-/// Records `span` on line `old` of `path` when it classifies.
+/// Records `span` on line `old` of `file` when it classifies.
 ///
-/// `false` means the span does not classify, so the caller records a line
+/// `Ok(false)` means the span does not classify, so the caller records a line
 /// modification instead. `old` and `new` are the line numbers from the line diff.
+/// Tightening `file` to that old line reports an error when `file` is not one file.
 pub(crate) fn record(
     changes: &mut ChangeList,
-    path: &str,
+    file: &Scope,
     old: usize,
     new: usize,
     span: &Span<'_>,
-) -> bool {
+) -> Result<bool, String> {
+    let path = file.path();
     match classify(path, span) {
         Some(Classification::Constant {
             old_value,
@@ -86,25 +88,31 @@ pub(crate) fn record(
             occurrence,
         }) => {
             changes.add(ConstantChanged::new(
-                SpanScope::new(path, old),
+                lines_of(file, old, old)?,
                 new,
                 old_value,
                 new_value,
                 occurrence,
             ));
-            true
+            Ok(true)
         }
         Some(Classification::Rename { oldname, newname }) => {
             changes.add(IdentifierRenamed::new(
-                SpanScope::new(path, old),
+                lines_of(file, old, old)?,
                 new,
                 oldname,
                 newname,
             ));
-            true
+            Ok(true)
         }
-        None => false,
+        None => Ok(false),
     }
+}
+
+/// `file` tightened to the old lines `start` through `end`.
+fn lines_of(file: &Scope, start: usize, end: usize) -> Result<Scope, String> {
+    file.at_lines(start, end)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))
 }
 
 /// The byte offset of the first digit in `span` on the old line.

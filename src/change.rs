@@ -8,15 +8,17 @@
 //! or removes a directory implements that narrower trait and reveals it from
 //! [`Change`].
 //!
-//! Directory changes, file changes, line changes, and span changes live in
-//! their own modules. The list that holds them does too. A span is a portion
-//! of one line. Its scope is `path:line` or `path:start-end`. A rename or an
-//! import move that covers several files names the directory instead.
+//! Directory changes, file changes, line changes, span changes, and the scope
+//! they share live in their own modules. The list that holds the changes does
+//! too. Every change names its scope with [`Scope`]. A span is a portion of
+//! one line, so its scope names that line. A rename or an import move that
+//! covers several files names the directory instead.
 
 mod changelist;
 mod directory;
 mod file;
 mod line;
+mod scope;
 mod span;
 
 pub(crate) use changelist::ChangeList;
@@ -26,10 +28,10 @@ pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
     LineRemoved, NamedBlockAdded, NamedBlockRemoved,
 };
+pub(crate) use scope::{Scope, ScopeKind};
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-    parse_rename_scope, parse_span_scope, ConstantChanged, IdentifierRenamed, ImportMoved,
-    RenameScope, SourceText, SpanScope,
+    ConstantChanged, IdentifierRenamed, ImportMoved, SourceText,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,16 +39,6 @@ use std::path::Path;
 
 use crate::filesystem::FileSystem;
 use crate::Strings;
-
-/// Scope written for a change that is not the contents of one file.
-///
-/// A rename, a move, an added or deleted file, and an added or deleted directory
-/// use this scope. A change to the lines or bytes of one file is scoped to that
-/// file. A span change is scoped to one old line of that file, written
-/// `path:line`, or to a run of old lines, written `path:start-end`. An
-/// identifier rename that covers several files names the directory that
-/// contains them, or this scope when that directory is the whole tree.
-pub(crate) const TREE_SCOPE: &str = ".";
 
 /// What every change has.
 ///
@@ -59,18 +51,17 @@ pub(crate) trait Change {
 
     /// How widely this change applies.
     ///
-    /// The value is stored on the change. A change to one file returns that
-    /// file. A change that spans several files returns the scope that limits
-    /// where it is applied, such as the directory a regular-expression rename
-    /// covers. A change of the tree itself returns [`TREE_SCOPE`].
-    fn scope(&self) -> &str;
+    /// A change to one file returns that file. A change that covers several
+    /// files returns the directory that limits where it is applied. A change
+    /// of the tree itself returns [`ScopeKind::Global`] unless a narrower scope was stored.
+    fn scope(&self) -> &Scope;
 
     /// The pair used to order changes before they are written.
     ///
     /// A content edit is ordered by its file. A tree change overrides this
     /// when it is ordered by a path in its details.
     fn sort_key(&self) -> (&str, &str) {
-        (self.scope(), "")
+        (self.scope().as_str(), "")
     }
 
     /// Writes the detail lines, under a `details` key the driver already opened.
@@ -216,9 +207,9 @@ pub(crate) struct ImportMove<'a> {
 ///
 /// Apply groups these by [`Content::file`], checks the old hash, builds the
 /// new bytes, checks the new hash, and writes the file once. For a line
-/// change, that file is the change's scope. For a span change, the scope is
-/// `path:line` or `path:start-end` and the file is the path. A rename whose
-/// scope is a directory joins the batch of each file it covers.
+/// change, that file is the change's scope. For a span change, the scope names
+/// the old lines and the file is their path. A rename whose scope is a
+/// directory joins the batch of each file it covers.
 pub(crate) trait Content {
     /// The file those edits share.
     fn file(&self) -> &str;

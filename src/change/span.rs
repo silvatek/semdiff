@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan,
+    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -24,153 +24,13 @@ use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;
 
-/// The old lines a span change names.
-///
-/// The written scope is `path:line` for one line and `path:start-end` for a
-/// run. `file` is the path apply edits. The lines are 1-based lines in the
-/// old file.
-pub(crate) struct SpanScope {
-    scope: String,
-    file: String,
-    start: usize,
-    end: usize,
-}
-
-impl SpanScope {
-    /// A span on the old `line` of `path`.
-    pub(crate) fn new(path: &str, line: usize) -> Self {
-        Self::lines(path, line, line)
-    }
-
-    /// A span on the old lines `start` through `end` of `path`.
-    ///
-    /// One line is written `path:line`. A run is written `path:start-end`.
-    fn lines(path: &str, start: usize, end: usize) -> Self {
-        let scope = if start == end {
-            format!("{path}:{start}")
-        } else {
-            format!("{path}:{start}-{end}")
-        };
-        Self {
-            scope,
-            file: path.to_string(),
-            start,
-            end,
-        }
-    }
-
-    fn scope(&self) -> &str {
-        &self.scope
-    }
-
-    pub(crate) fn file(&self) -> &str {
-        &self.file
-    }
-
-    fn start(&self) -> usize {
-        self.start
-    }
-
-    fn end(&self) -> usize {
-        self.end
-    }
-
-    pub(crate) fn is_single(&self) -> bool {
-        self.start == self.end
-    }
-}
-
-/// The file and old lines named by a span scope.
-///
-/// The scope is `path:line` or `path:start-end`. The lines are 1-based lines
-/// in the old file, and the end is not before the start. The last `:` separates
-/// the path from the lines, so a colon in the path stays in the path.
-pub(crate) fn parse_span_scope(scope: &str) -> Result<SpanScope, String> {
-    let Some((path, lines)) = scope.rsplit_once(':') else {
-        return Err(span_scope_error(scope));
-    };
-    if path.is_empty() {
-        return Err(span_scope_error(scope));
-    }
-    let (start, end) = parse_line_span(lines).ok_or_else(|| span_scope_error(scope))?;
-    Ok(SpanScope::lines(path, start, end))
-}
-
-fn parse_line_span(lines: &str) -> Option<(usize, usize)> {
-    let (start, end) = if let Some((start, end)) = lines.split_once('-') {
-        (line_number(start)?, line_number(end)?)
-    } else {
-        let line = line_number(lines)?;
-        (line, line)
-    };
-    if end < start {
-        return None;
-    }
-    Some((start, end))
-}
-
-fn line_number(text: &str) -> Option<usize> {
-    match text.parse::<usize>() {
-        Ok(number) if number >= 1 => Some(number),
-        _ => None,
-    }
-}
-
-fn span_scope_error(scope: &str) -> String {
-    format!("span scope must be path:line or path:start-end, not {scope}")
-}
-
-/// A parsed identifier-rename scope.
-///
-/// A line scope names old lines of one file. A directory scope names the
-/// directory that covers several files and has no line numbers.
-pub(crate) enum RenameScope {
-    Lines(SpanScope),
-    Directory(String),
-}
-
-/// Reads an identifier-rename or import-moved scope.
-///
-/// `path:line` and `path:start-end` are line spans. A scope with no line
-/// numbers is the directory those files share, including `.` for the whole
-/// tree. A line number that is not a real line is an error.
-pub(crate) fn parse_rename_scope(scope: &str) -> Result<RenameScope, String> {
-    if scope.is_empty() {
-        return Err(span_scope_error(scope));
-    }
-    if let Some((_, lines)) = scope.rsplit_once(':') {
-        if is_line_shaped(lines) {
-            return Ok(RenameScope::Lines(parse_span_scope(scope)?));
-        }
-    }
-    Ok(RenameScope::Directory(scope.to_string()))
-}
-
-fn is_line_shaped(lines: &str) -> bool {
-    let mut parts = lines.split('-');
-    let Some(start) = parts.next() else {
-        return false;
-    };
-    if !is_digits(start) {
-        return false;
-    }
-    match parts.next() {
-        None => true,
-        Some(end) => parts.next().is_none() && is_digits(end),
-    }
-}
-
-fn is_digits(text: &str) -> bool {
-    !text.is_empty() && text.chars().all(|character| character.is_ascii_digit())
-}
-
 /// Where an identifier rename applies.
 ///
 /// A line span names old lines of one file. A directory names every file under
 /// that path and records no line numbers.
 enum Extent {
-    Lines { span: SpanScope, new: Option<usize> },
-    Directory { scope: String },
+    Lines { span: Scope, new: Option<usize> },
+    Directory { scope: Scope },
 }
 
 /// An identifier rename on one or more old lines, or across the files in a directory.
@@ -191,7 +51,7 @@ impl IdentifierRenamed {
     /// A rename of one identifier on the old line named by `span`.
     ///
     /// `new` is that line's number in the new file.
-    pub(crate) fn new(span: SpanScope, new: usize, oldname: String, newname: String) -> Self {
+    pub(crate) fn new(span: Scope, new: usize, oldname: String, newname: String) -> Self {
         Self::recorded(span, Some(new), oldname, newname)
     }
 
@@ -199,7 +59,7 @@ impl IdentifierRenamed {
     ///
     /// `new` is present for one line and absent for a run.
     pub(crate) fn recorded(
-        span: SpanScope,
+        span: Scope,
         new: Option<usize>,
         oldname: String,
         newname: String,
@@ -215,7 +75,7 @@ impl IdentifierRenamed {
     ///
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
-    pub(crate) fn directory(scope: String, oldname: String, newname: String) -> Self {
+    pub(crate) fn directory(scope: Scope, oldname: String, newname: String) -> Self {
         Self {
             extent: Extent::Directory { scope },
             oldname,
@@ -223,7 +83,7 @@ impl IdentifierRenamed {
         }
     }
 
-    fn merged(span: SpanScope, oldname: String, newname: String) -> Self {
+    fn merged(span: Scope, oldname: String, newname: String) -> Self {
         Self::recorded(span, None, oldname, newname)
     }
 }
@@ -233,9 +93,9 @@ impl Change for IdentifierRenamed {
         "identifier-renamed"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         match &self.extent {
-            Extent::Lines { span, .. } => span.scope(),
+            Extent::Lines { span, .. } => span,
             Extent::Directory { scope } => scope,
         }
     }
@@ -268,7 +128,7 @@ impl Change for IdentifierRenamed {
             return None;
         };
         Some(IdentifierRename {
-            file: span.file(),
+            file: span.path(),
             oldname: &self.oldname,
             newname: &self.newname,
             start: span.start(),
@@ -278,14 +138,16 @@ impl Change for IdentifierRenamed {
 
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
-            Extent::Lines { span, .. } => span.file() == path,
-            Extent::Directory { scope } => covers(scope, path),
+            Extent::Lines { span, .. } => span.path() == path,
+            Extent::Directory { scope } => scope
+                .directory_path()
+                .is_some_and(|directory| covers(directory, path)),
         }
     }
 
     fn directory_scope(&self) -> Option<&str> {
         match &self.extent {
-            Extent::Directory { scope } => Some(scope),
+            Extent::Directory { scope } => scope.directory_path(),
             Extent::Lines { .. } => None,
         }
     }
@@ -294,7 +156,7 @@ impl Change for IdentifierRenamed {
 impl Content for IdentifierRenamed {
     fn file(&self) -> &str {
         match &self.extent {
-            Extent::Lines { span, .. } => span.file(),
+            Extent::Lines { span, .. } => span.path(),
             Extent::Directory { .. } => "",
         }
     }
@@ -338,12 +200,7 @@ impl IdentifierRenamed {
         }
         for line_no in 1..=source_lines.len() {
             let current = &source_lines[line_no - 1];
-            let replaced = match replace_every(
-                &path,
-                current,
-                &self.oldname,
-                &self.newname,
-            ) {
+            let replaced = match replace_every(&path, current, &self.oldname, &self.newname) {
                 Ok(text) => text,
                 Err(message) => {
                     return Err(format!(
@@ -364,7 +221,7 @@ impl IdentifierRenamed {
     fn rebuild_lines(
         &self,
         file: &Path,
-        span: &SpanScope,
+        span: &Scope,
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
@@ -379,7 +236,7 @@ impl IdentifierRenamed {
         }
         if span.is_single() {
             let replaced = match replace_name(
-                span.file(),
+                span.path(),
                 &source_lines[start - 1],
                 &self.oldname,
                 &self.newname,
@@ -398,12 +255,7 @@ impl IdentifierRenamed {
         let mut found = false;
         for line_no in start..=end {
             let current = &source_lines[line_no - 1];
-            let replaced = match replace_every(
-                span.file(),
-                current,
-                &self.oldname,
-                &self.newname,
-            ) {
+            let replaced = match replace_every(span.path(), current, &self.oldname, &self.newname) {
                 Ok(text) => text,
                 Err(message) => {
                     return Err(format!(
@@ -450,7 +302,7 @@ impl ImportMoved {
     /// A move of one import on the old line named by `span`.
     ///
     /// `new` is that line's number in the new file.
-    pub(crate) fn new(span: SpanScope, new: usize, oldname: String, newname: String) -> Self {
+    pub(crate) fn new(span: Scope, new: usize, oldname: String, newname: String) -> Self {
         Self::recorded(span, Some(new), oldname, newname)
     }
 
@@ -458,7 +310,7 @@ impl ImportMoved {
     ///
     /// `new` is present for one line and absent for a run.
     pub(crate) fn recorded(
-        span: SpanScope,
+        span: Scope,
         new: Option<usize>,
         oldname: String,
         newname: String,
@@ -474,7 +326,7 @@ impl ImportMoved {
     ///
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
-    pub(crate) fn directory(scope: String, oldname: String, newname: String) -> Self {
+    pub(crate) fn directory(scope: Scope, oldname: String, newname: String) -> Self {
         Self {
             extent: Extent::Directory { scope },
             oldname,
@@ -482,7 +334,7 @@ impl ImportMoved {
         }
     }
 
-    fn merged(span: SpanScope, oldname: String, newname: String) -> Self {
+    fn merged(span: Scope, oldname: String, newname: String) -> Self {
         Self::recorded(span, None, oldname, newname)
     }
 }
@@ -492,9 +344,9 @@ impl Change for ImportMoved {
         "import-moved"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         match &self.extent {
-            Extent::Lines { span, .. } => span.scope(),
+            Extent::Lines { span, .. } => span,
             Extent::Directory { scope } => scope,
         }
     }
@@ -527,7 +379,7 @@ impl Change for ImportMoved {
             return None;
         };
         Some(ImportMove {
-            file: span.file(),
+            file: span.path(),
             oldname: &self.oldname,
             newname: &self.newname,
             start: span.start(),
@@ -537,14 +389,16 @@ impl Change for ImportMoved {
 
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
-            Extent::Lines { span, .. } => span.file() == path,
-            Extent::Directory { scope } => covers(scope, path),
+            Extent::Lines { span, .. } => span.path() == path,
+            Extent::Directory { scope } => scope
+                .directory_path()
+                .is_some_and(|directory| covers(directory, path)),
         }
     }
 
     fn directory_scope(&self) -> Option<&str> {
         match &self.extent {
-            Extent::Directory { scope } => Some(scope),
+            Extent::Directory { scope } => scope.directory_path(),
             Extent::Lines { .. } => None,
         }
     }
@@ -553,7 +407,7 @@ impl Change for ImportMoved {
 impl Content for ImportMoved {
     fn file(&self) -> &str {
         match &self.extent {
-            Extent::Lines { span, .. } => span.file(),
+            Extent::Lines { span, .. } => span.path(),
             Extent::Directory { .. } => "",
         }
     }
@@ -619,7 +473,7 @@ impl ImportMoved {
     fn rebuild_lines(
         &self,
         file: &Path,
-        span: &SpanScope,
+        span: &Scope,
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
@@ -634,7 +488,7 @@ impl ImportMoved {
         }
         if span.is_single() {
             let replaced = match replace_import(
-                span.file(),
+                span.path(),
                 &source_lines[start - 1],
                 &self.oldname,
                 &self.newname,
@@ -654,7 +508,7 @@ impl ImportMoved {
         for line_no in start..=end {
             let current = &source_lines[line_no - 1];
             let replaced =
-                match replace_import_every(span.file(), current, &self.oldname, &self.newname) {
+                match replace_import_every(span.path(), current, &self.oldname, &self.newname) {
                     Ok(text) => text,
                     Err(message) => {
                         return Err(format!(
@@ -687,7 +541,7 @@ impl ImportMoved {
 /// there. `new` is that line in the new file. `occurrence` is the 1-based
 /// index of that constant among the constants of its kind on the old line.
 pub(crate) struct ConstantChanged {
-    span: SpanScope,
+    span: Scope,
     new_line: usize,
     old_value: String,
     new_value: String,
@@ -700,7 +554,7 @@ impl ConstantChanged {
     /// `new_line` is that line's number in the new file. `occurrence` selects
     /// which constant of that kind changed when the line has several.
     pub(crate) fn new(
-        span: SpanScope,
+        span: Scope,
         new_line: usize,
         old_value: String,
         new_value: String,
@@ -721,8 +575,8 @@ impl Change for ConstantChanged {
         "constant-changed"
     }
 
-    fn scope(&self) -> &str {
-        self.span.scope()
+    fn scope(&self) -> &Scope {
+        &self.span
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -745,13 +599,13 @@ impl Change for ConstantChanged {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.span.file() == path
+        self.span.path() == path
     }
 }
 
 impl Content for ConstantChanged {
     fn file(&self) -> &str {
-        self.span.file()
+        self.span.path()
     }
 }
 
@@ -776,7 +630,7 @@ impl LineEdit for ConstantChanged {
         }
         let replaced = if is_integer(&self.old_value) {
             replace_integer(
-                self.span.file(),
+                self.span.path(),
                 &source_lines[line_no - 1],
                 &self.old_value,
                 &self.new_value,
@@ -784,7 +638,7 @@ impl LineEdit for ConstantChanged {
             )
         } else {
             replace_boolean(
-                self.span.file(),
+                self.span.path(),
                 &source_lines[line_no - 1],
                 &self.old_value,
                 &self.new_value,
@@ -816,14 +670,14 @@ impl LineEdit for ConstantChanged {
 /// those candidates does not require the lines to be adjacent. A candidate
 /// merges with the next candidate of that name when every occurrence of the
 /// old name between them is already one of those renames. The merged scope is
-/// `path:start-end`.
+/// `file` tightened to the lines the run covers.
 pub(crate) fn merge_identifier_spans(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
-) {
+) -> Result<(), String> {
     merge_line_moves(
-        path,
+        file,
         old_lines,
         changes,
         |change| {
@@ -837,7 +691,7 @@ pub(crate) fn merge_identifier_spans(
         },
         occurrence_count,
         |span, oldname, newname| Box::new(IdentifierRenamed::merged(span, oldname, newname)),
-    );
+    )
 }
 
 /// Merges import moves of one import in one file.
@@ -846,14 +700,14 @@ pub(crate) fn merge_identifier_spans(
 /// old import name and new import name is a candidate. A candidate merges
 /// with the next candidate of that import when every line between them that
 /// imports the old name is already one of those moves. The merged scope is
-/// `path:start-end`.
+/// `file` tightened to the lines the run covers.
 pub(crate) fn merge_import_spans(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
-) {
+) -> Result<(), String> {
     merge_line_moves(
-        path,
+        file,
         old_lines,
         changes,
         |change| {
@@ -867,7 +721,7 @@ pub(crate) fn merge_import_spans(
         },
         import_occurrence,
         |span, oldname, newname| Box::new(ImportMoved::merged(span, oldname, newname)),
-    );
+    )
 }
 
 /// One rename or import move taken from the change list so it can be merged.
@@ -885,13 +739,14 @@ struct MoveKey {
 /// name and a new name join when every occurrence of the old name between
 /// them is already one of those moves.
 fn merge_line_moves(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
     select: impl Fn(&dyn Change) -> Option<MoveKey>,
     occurs: impl Fn(&str, &str, &str) -> Option<usize>,
-    build: impl Fn(SpanScope, String, String) -> Box<dyn Change>,
-) {
+    build: impl Fn(Scope, String, String) -> Box<dyn Change>,
+) -> Result<(), String> {
+    let path = file.path();
     let mut groups: BTreeMap<(String, String), Vec<Candidate>> = BTreeMap::new();
     for index in 0..changes.len() {
         let Some(moved) = select(&changes[index]) else {
@@ -946,7 +801,8 @@ fn merge_line_moves(
                 run.first,
                 run.rest,
                 build(
-                    SpanScope::lines(path, run.start, run.end),
+                    file.at_lines(run.start, run.end)
+                        .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
                     oldname.clone(),
                     newname.clone(),
                 ),
@@ -954,6 +810,7 @@ fn merge_line_moves(
         }
     }
     apply_merges(changes, pending);
+    Ok(())
 }
 
 /// One rename or import move already in the change list.
@@ -1045,7 +902,13 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
             })
         },
         occurrence_count,
-        |scope, oldname, newname| Box::new(IdentifierRenamed::directory(scope, oldname, newname)),
+        |scope, oldname, newname| {
+            Box::new(IdentifierRenamed::directory(
+                Scope::directory(&scope),
+                oldname,
+                newname,
+            ))
+        },
     );
 }
 
@@ -1070,7 +933,13 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
             })
         },
         import_occurrence,
-        |scope, oldname, newname| Box::new(ImportMoved::directory(scope, oldname, newname)),
+        |scope, oldname, newname| {
+            Box::new(ImportMoved::directory(
+                Scope::directory(&scope),
+                oldname,
+                newname,
+            ))
+        },
     );
 }
 
@@ -1236,12 +1105,12 @@ fn common_directory(paths: &[&str]) -> String {
     }
     match common {
         Some(parts) if !parts.is_empty() => parts.join("/"),
-        _ => super::TREE_SCOPE.to_string(),
+        _ => Scope::global().as_str().to_string(),
     }
 }
 
 fn covers(directory: &str, file: &str) -> bool {
-    if directory == super::TREE_SCOPE {
+    if directory == Scope::global().as_str() {
         return true;
     }
     file.strip_prefix(directory)
@@ -1284,14 +1153,14 @@ fn directory_occurrences_covered(
 mod tests {
     use super::{
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-        parse_rename_scope, parse_span_scope, IdentifierRenamed, ImportMoved, RenameScope,
-        SourceText, SpanScope,
+        IdentifierRenamed, ImportMoved, SourceText,
     };
-    use crate::change::ChangeList;
+    use crate::change::{ChangeList, Scope};
 
     /// The list after renames in one file have been merged.
     fn spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
-        merge_identifier_spans(path, lines, &mut changes);
+        let file = Scope::file(path);
+        merge_identifier_spans(&file, lines, &mut changes).expect("file");
         changes
     }
 
@@ -1307,7 +1176,7 @@ mod tests {
 
     fn rename_at(path: &str, line: usize, oldname: &str, newname: &str) -> IdentifierRenamed {
         IdentifierRenamed::new(
-            SpanScope::new(path, line),
+            Scope::line(path, line),
             line,
             oldname.to_string(),
             newname.to_string(),
@@ -1333,29 +1202,6 @@ mod tests {
                 .map(str::to_string)
                 .collect(),
         }
-    }
-
-    #[test]
-    fn a_span_scope_names_the_file_and_the_old_lines() {
-        let scope = parse_span_scope("src/main.rs:37").unwrap();
-        assert_eq!(scope.scope(), "src/main.rs:37");
-        assert_eq!(scope.file(), "src/main.rs");
-        assert_eq!(scope.start(), 37);
-        assert_eq!(scope.end(), 37);
-
-        let range = parse_span_scope("src/main.rs:35-38").unwrap();
-        assert_eq!(range.scope(), "src/main.rs:35-38");
-        assert_eq!(range.start(), 35);
-        assert_eq!(range.end(), 38);
-
-        let colon = parse_span_scope("weird:name.rs:4").unwrap();
-        assert_eq!(colon.file(), "weird:name.rs");
-        assert_eq!(colon.start(), 4);
-
-        assert!(parse_span_scope("src/main.rs").is_err());
-        assert!(parse_span_scope("src/main.rs:0").is_err());
-        assert!(parse_span_scope("src/main.rs:46-37").is_err());
-        assert!(parse_span_scope(":1").is_err());
     }
 
     #[test]
@@ -1427,23 +1273,6 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_scope_has_no_line_numbers() {
-        match parse_rename_scope("src").unwrap() {
-            RenameScope::Directory(scope) => assert_eq!(scope, "src"),
-            RenameScope::Lines(_) => panic!("src is a directory"),
-        }
-        match parse_rename_scope(".").unwrap() {
-            RenameScope::Directory(scope) => assert_eq!(scope, "."),
-            RenameScope::Lines(_) => panic!(". is the tree"),
-        }
-        assert!(parse_rename_scope("src/main.rs:0").is_err());
-        assert!(matches!(
-            parse_rename_scope("src/main.rs:4").unwrap(),
-            RenameScope::Lines(_)
-        ));
-    }
-
-    #[test]
     fn renames_in_one_directory_merge_when_that_directory_is_covered() {
         let sources = vec![
             source("src/a.rs", "foo\n"),
@@ -1497,7 +1326,8 @@ mod tests {
 
     /// The list after import moves in one file have been merged.
     fn import_spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
-        merge_import_spans(path, lines, &mut changes);
+        let file = Scope::file(path);
+        merge_import_spans(&file, lines, &mut changes).expect("file");
         changes
     }
 
@@ -1513,7 +1343,7 @@ mod tests {
 
     fn moved_at(path: &str, line: usize, oldname: &str, newname: &str) -> ImportMoved {
         ImportMoved::new(
-            SpanScope::new(path, line),
+            Scope::line(path, line),
             line,
             oldname.to_string(),
             newname.to_string(),

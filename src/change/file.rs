@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, AddedFile, Change, Content, Digest, Replacement};
+use super::{applied_with_its_file, AddedFile, Change, Content, Digest, Replacement, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -13,7 +13,7 @@ use crate::semdif::{write_detail, write_file_contents};
 /// `hash` is the SHA-256 of those bytes. Apply renames the file only when the
 /// bytes still at `from` have that hash. `--ignore-hash` renames it anyway.
 pub(crate) struct FileRenamed {
-    pub(crate) scope: String,
+    pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
@@ -24,7 +24,7 @@ impl Change for FileRenamed {
         "file-renamed"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -62,7 +62,7 @@ impl Change for FileRenamed {
 /// have that hash. The content comparison then edits the file at `to`.
 /// `--ignore-hash` renames it anyway.
 pub(crate) struct FileMoved {
-    pub(crate) scope: String,
+    pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
@@ -73,7 +73,7 @@ impl Change for FileMoved {
         "file-moved"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -113,7 +113,7 @@ impl Change for FileMoved {
 /// `hash` is the SHA-256 of the removed bytes. Apply deletes the file only
 /// when its bytes still have that hash. `--ignore-hash` deletes it anyway.
 pub(crate) struct FileDeleted {
-    pub(crate) scope: String,
+    pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
 }
@@ -123,7 +123,7 @@ impl Change for FileDeleted {
         "file-deleted"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -158,7 +158,7 @@ impl Change for FileDeleted {
 /// `hash` is the SHA-256 of `contents`. Apply writes the file only when those
 /// bytes have that hash. `--ignore-hash` writes them anyway.
 pub(crate) struct FileAdded {
-    pub(crate) scope: String,
+    pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
     pub(crate) contents: Vec<u8>,
@@ -169,7 +169,7 @@ impl Change for FileAdded {
         "file-added"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -230,7 +230,7 @@ fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<()
 /// new SHA-256 hashes of a changed file, or the bytes that replace the whole
 /// file.
 pub(crate) struct FileChanged {
-    scope: String,
+    scope: Scope,
     body: FileChangedBody,
 }
 
@@ -248,7 +248,9 @@ struct FileContents(Vec<u8>);
 
 impl FileChanged {
     /// The hashes written for every changed file.
-    pub(crate) fn hashes(scope: String, old_hash: String, new_hash: String) -> Self {
+    ///
+    /// `scope` is that file.
+    pub(crate) fn hashes(scope: Scope, old_hash: String, new_hash: String) -> Self {
         Self {
             scope,
             body: FileChangedBody::Hashes(FileHashes { old_hash, new_hash }),
@@ -256,7 +258,9 @@ impl FileChanged {
     }
 
     /// The bytes that replace a file which has no line edits.
-    pub(crate) fn contents(scope: String, contents: Vec<u8>) -> Self {
+    ///
+    /// `scope` is that file.
+    pub(crate) fn contents(scope: Scope, contents: Vec<u8>) -> Self {
         Self {
             scope,
             body: FileChangedBody::Contents(FileContents(contents)),
@@ -269,7 +273,7 @@ impl Change for FileChanged {
         "file-changed"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -310,7 +314,7 @@ impl Change for FileChanged {
 
 impl Content for FileChanged {
     fn file(&self) -> &str {
-        &self.scope
+        self.scope.path()
     }
 }
 

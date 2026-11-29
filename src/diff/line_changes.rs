@@ -4,22 +4,27 @@ use super::import_line::import_move;
 use super::span_changes::{find_spans, record};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
-    LineRemoved, SpanScope,
+    LineRemoved, Scope,
 };
 use crate::dialect::{dialect_for_path, Dialect, Family};
 use crate::Strings;
 
 /// Line records for two copies of one file, when both copies are text.
 ///
-/// `None` means a copy is not text, so the caller records the file as a whole.
-/// An empty list means the lines match.
-pub(crate) fn text_line_changes(path: &str, before: &[u8], after: &[u8]) -> Option<ChangeList> {
+/// `Ok(None)` means a copy is not text, so the caller records the file as a whole.
+/// An empty list means the lines match. `file` is the scope those records share.
+/// A scope that is not one file is an error.
+pub(crate) fn text_line_changes(
+    file: &Scope,
+    before: &[u8],
+    after: &[u8],
+) -> Result<Option<ChangeList>, String> {
     let (Ok(before_text), Ok(after_text)) =
         (std::str::from_utf8(before), std::str::from_utf8(after))
     else {
-        return None;
+        return Ok(None);
     };
-    Some(line_changes(path, before_text, after_text))
+    Ok(Some(line_changes(file, before_text, after_text)?))
 }
 
 /// Line additions, removals, and modifications between two copies of one text file.
@@ -59,18 +64,18 @@ pub(crate) fn text_line_changes(path: &str, before: &[u8], after: &[u8]) -> Opti
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
 /// file from the old positions, so that order is for reading.
-pub(crate) fn line_changes(path: &str, before: &str, after: &str) -> ChangeList {
+pub(crate) fn line_changes(file: &Scope, before: &str, after: &str) -> Result<ChangeList, String> {
     let old_lines = split_text(before);
     let new_lines = split_text(after);
     let matches = longest_common_subsequence(&old_lines.lines, &new_lines.lines);
     let mut changes = ChangeList::new();
     for hunk in hunks(&old_lines.lines, &new_lines.lines, &matches) {
-        changes.append(changes_in_hunk(path, &hunk));
+        changes.append(changes_in_hunk(file, &hunk)?);
     }
     changes.sort_by_line();
-    merge_identifier_spans(path, &old_lines.lines, &mut changes);
-    merge_import_spans(path, &old_lines.lines, &mut changes);
-    changes
+    merge_identifier_spans(file, &old_lines.lines, &mut changes)?;
+    merge_import_spans(file, &old_lines.lines, &mut changes)?;
+    Ok(changes)
 }
 
 /// The lines of a text file, without their separating newlines.
@@ -275,22 +280,23 @@ fn indexed(lines: &[String], from: usize, to: usize) -> Vec<IndexedLine> {
 /// removed. A line left over on the new side was added. A blank line, empty
 /// or holding only ASCII spaces and tabs, is whitespace when the file has a
 /// dialect.
-fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
+fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
+    let path = file.path();
     let paired = hunk.old_lines.len().min(hunk.new_lines.len());
     let mut changes = ChangeList::new();
     for offset in 0..paired {
         modified_line(
             &mut changes,
-            path,
+            file,
             hunk.old_lines[offset].index + 1,
             hunk.new_lines[offset].index + 1,
             &hunk.old_lines[offset].text,
             &hunk.new_lines[offset].text,
-        );
+        )?;
     }
     for line in &hunk.old_lines[paired..] {
         changes.add(LineRemoved::new(
-            path.to_string(),
+            file.clone(),
             line.index + 1,
             hunk.next_new_line,
             line.text.clone(),
@@ -300,7 +306,7 @@ fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
     }
     for line in &hunk.new_lines[paired..] {
         changes.add(LineAdded::new(
-            path.to_string(),
+            file.clone(),
             hunk.next_old_line,
             line.index + 1,
             line.text.clone(),
@@ -308,7 +314,7 @@ fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
             blank_line(path, &line.text),
         ));
     }
-    changes
+    Ok(changes)
 }
 
 /// A paired line, recorded as a boolean constant, an identifier rename, an
@@ -321,35 +327,38 @@ fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
 /// whitespace when the edit is a blank line or only an insignificant margin.
 fn modified_line(
     changes: &mut ChangeList,
-    path: &str,
+    file: &Scope,
     old: usize,
     new: usize,
     old_text: &str,
     new_text: &str,
-) {
+) -> Result<(), String> {
+    let path = file.path();
     let found = find_spans(path, old_text, new_text);
     if let [span] = found.as_slice() {
-        if record(changes, path, old, new, span) {
-            return;
+        if record(changes, file, old, new, span)? {
+            return Ok(());
         }
     }
     if let Some((oldname, newname)) = import_move(path, old_text, new_text) {
         changes.add(ImportMoved::new(
-            SpanScope::new(path, old),
+            file.at_lines(old, old)
+                .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
             new,
             oldname,
             newname,
         ));
-        return;
+        return Ok(());
     }
     changes.add(LineModified::new(
-        path.to_string(),
+        file.clone(),
         old,
         new,
         new_text.to_string(),
         full_line_comment(path, old_text) && full_line_comment(path, new_text),
         margin_whitespace(path, old_text, new_text),
     ));
+    Ok(())
 }
 
 /// Whether `line` introduces this dialect's line comment before any other text.
