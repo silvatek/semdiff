@@ -575,6 +575,23 @@ const PAGE_WITH_LINES: &str = "\
       </tbody>
     </table>
   </section>
+  <section>
+    <h2>.</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>old</th>
+          <th>new</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class=\"span-changed\"><pre>wide</pre></td>
+          <td class=\"span-changed\"><pre>broad</pre></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 </body>
 </html>
 ";
@@ -779,6 +796,195 @@ fn reads_the_old_line_around_a_replaced_span() {
         !page.contains("<span class=\"span-changed\">alpha</span>"),
         "{page}"
     );
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shows_a_directory_rename_on_each_line_that_uses_the_name() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-dir-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "fn fibonacci(n: u32) -> u64 {\n    fibonacci(n)\n}\n",
+    )
+    .unwrap();
+    fs::write(old.join("src/report.rs"), "super::fibonacci(n)\n").unwrap();
+    fs::write(old.join("src/note.txt"), "fibonacci\n").unwrap();
+    fs::write(old.join("top.rs"), "fn fibonacci() {}\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: identifier-renamed
+    scope: \"src\"
+    details:
+      oldname: \"fibonacci\"
+      newname: \"fib\"
+",
+    )
+    .unwrap();
+
+    let with_old = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains("<h2>src/main.rs</h2>"), "{page}");
+    assert!(page.contains(
+        "<td><pre>fn <span class=\"span-changed\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td><pre>    <span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td><pre>    <span class=\"span-changed\">fib</span>(n)</pre></td>"
+    ), "{page}");
+    assert!(page.contains("<h2>src/report.rs</h2>"), "{page}");
+    assert!(page.contains(
+        "<td><pre>super::<span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fib</span>(n)</pre></td>"
+    ), "{page}");
+    assert!(!page.contains("<h2>src</h2>"), "{page}");
+    assert!(!page.contains("note.txt"), "{page}");
+    assert!(!page.contains("top.rs"), "{page}");
+
+    let names_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(names_only.stderr).expect("stderr was not utf-8");
+    assert!(names_only.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains("<h2>src</h2>"), "{page}");
+    assert!(
+        page.contains("<td class=\"span-changed\"><pre>fibonacci</pre></td>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<td class=\"span-changed\"><pre>fib</pre></td>"),
+        "{page}"
+    );
+    assert!(!page.contains("src/main.rs"), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn marks_a_whole_constant_and_leaves_shared_digits_out_of_the_rest_of_the_line() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-const-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "let ready = true;\nconst LIMIT: usize = 10;\n",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"true\"
+      newvalue: \"false\"
+      occurrence: 1
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
+    details:
+      new: 2
+      oldvalue: \"10\"
+      newvalue: \"20\"
+      occurrence: 1
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td><pre>let ready = <span class=\"span-changed\">true</span>;</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\">false</span>;</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td><pre>const LIMIT: usize = <span class=\"span-changed\">10</span>;</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\">20</span>;</pre></td>"
+    ), "{page}");
+    assert!(!page.contains(">1</span>0;"), "{page}");
+    assert!(!page.contains(">20</span>0;"), "{page}");
+    assert!(!page.contains(">tru</span>"), "{page}");
+    assert!(!page.contains("falsee"), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn leaves_the_assignment_before_an_expression_unmarked() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-expr-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "    let path = \"src/main.rs\".to_string();\n",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldtext: \" = \\\"src/main.rs\\\".to_string();\"
+      newtext: \" = Scope::file(\\\"src/main.rs\\\");\"
+      occurrence: 1
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td><pre>    let path = <span class=\"span-changed\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td><pre>    let path = <span class=\"span-changed\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
+    ), "{page}");
+    assert!(!page.contains("span-changed\"> = "), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }

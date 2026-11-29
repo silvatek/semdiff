@@ -114,7 +114,11 @@ Arguments
       in the same columns, and its recorded text stays in one cell. An
       identifier rename, a constant change, and an expression change put
       the old text in the left column and the new text in the right. A
-      line modification is left out of these columns.
+      line modification is left out of these columns. A directory-scoped
+      identifier rename has no line of its own. With an old source, each
+      line under that directory that uses the old name is shown in that
+      file, and only the name is marked. Without an old source, the two
+      names are shown under the directory.
 
       A semdif that has no header is reported as \"semdif is missing a header\".
 
