@@ -353,11 +353,11 @@ fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("        <tr>\n          ");
     write_number(page, row.old.as_ref(), row.old_line);
     page.push_str("\n          ");
-    write_side(page, row.old.as_ref(), row.class);
+    write_side(page, row.old.as_ref(), row.class, &row.title);
     page.push_str("\n          ");
     write_number(page, row.new.as_ref(), row.new_line);
     page.push_str("\n          ");
-    write_side(page, row.new.as_ref(), row.class);
+    write_side(page, row.new.as_ref(), row.class, &row.title);
     page.push_str("\n        </tr>\n");
 }
 
@@ -399,13 +399,15 @@ fn side_lines(side: Option<&Side<'_>>) -> usize {
 /// space keeps that cell from collapsing, so the row keeps its height. A
 /// whole cell takes the record's color. A line read from the old source
 /// marks only the changed piece. The blank cell stays plain.
-fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
+fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str, title: &str) {
     match side {
         None => page.push_str("<td>&nbsp;</td>"),
         Some(Side::Whole(text)) => {
             page.push_str("<td class=\"");
             page.push_str(class);
-            page.push_str("\"><pre>");
+            page.push('"');
+            write_title(page, title);
+            page.push_str("><pre>");
             page.push_str(&escape(text));
             page.push_str("</pre></td>");
         }
@@ -415,7 +417,9 @@ fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
                 if part.marked {
                     page.push_str("<span class=\"");
                     page.push_str(class);
-                    page.push_str("\">");
+                    page.push('"');
+                    write_title(page, title);
+                    page.push('>');
                     page.push_str(&escape(&part.text));
                     page.push_str("</span>");
                 } else if !part.text.is_empty() {
@@ -425,6 +429,46 @@ fn write_side(page: &mut String, side: Option<&Side<'_>>, class: &str) {
             page.push_str("</pre></td>");
         }
     }
+}
+
+/// The hover text on a highlighted piece.
+///
+/// A newline in `title` is written as a character reference, so the browser
+/// shows each line of the summary on its own line.
+fn write_title(page: &mut String, title: &str) {
+    if title.is_empty() {
+        return;
+    }
+    page.push_str(" title=\"");
+    for (index, line) in title.split('\n').enumerate() {
+        if index > 0 {
+            page.push_str("&#10;");
+        }
+        page.push_str(&escape(line));
+    }
+    page.push('"');
+}
+
+/// A short account of one change record.
+///
+/// The type and the scope come first. A span then names the old piece and
+/// the new piece. A line edit then gives the text the record stores.
+fn change_summary(change: &dyn Change) -> String {
+    let mut summary = String::new();
+    summary.push_str(change.kind());
+    summary.push('\n');
+    summary.push_str("scope: ");
+    summary.push_str(change.scope().as_str());
+    if let Some((old, new)) = change.replaced_text() {
+        summary.push('\n');
+        summary.push_str(old);
+        summary.push_str(" -> ");
+        summary.push_str(new);
+    } else if let Some(text) = change.line_edit().and_then(|edit| edit.text()) {
+        summary.push('\n');
+        summary.push_str(text);
+    }
+    summary
 }
 
 /// The files that have an added or removed line, in the order they first appear.
@@ -591,6 +635,7 @@ fn unchanged_row(text: &str, old: usize, new: usize) -> LineRow<'static> {
         old_line: Some(old),
         new_line: Some(new),
         class: "line-unchanged",
+        title: String::new(),
     }
 }
 
@@ -705,12 +750,13 @@ fn directory_rename_rows<'a>(
     let Some((old_name, new_name)) = change.replaced_text() else {
         return Ok(Vec::new());
     };
+    let summary = change_summary(change);
     let Some(old) = old else {
-        return Ok(vec![name_row(directory, old_name, new_name)]);
+        return Ok(vec![name_row(directory, old_name, new_name, &summary)]);
     };
     let mut rows = Vec::new();
     for file in files_under(old, directory)? {
-        rows.extend(rename_rows(&file, old, old_name, new_name)?);
+        rows.extend(rename_rows(&file, old, old_name, new_name, &summary)?);
     }
     if rows.is_empty() {
         return Err(format!(
@@ -722,7 +768,12 @@ fn directory_rename_rows<'a>(
 }
 
 /// The two names of a directory-scoped rename, when the old source is absent.
-fn name_row<'a>(directory: &str, old_name: &'a str, new_name: &'a str) -> (String, LineRow<'a>) {
+fn name_row<'a>(
+    directory: &str,
+    old_name: &'a str,
+    new_name: &'a str,
+    summary: &str,
+) -> (String, LineRow<'a>) {
     (
         directory.to_string(),
         LineRow {
@@ -731,6 +782,7 @@ fn name_row<'a>(directory: &str, old_name: &'a str, new_name: &'a str) -> (Strin
             old_line: None,
             new_line: None,
             class: "span-changed",
+            title: summary.to_string(),
         },
     )
 }
@@ -760,13 +812,21 @@ fn rename_rows<'a>(
     old: &mut OldTree<'_>,
     old_name: &'a str,
     new_name: &'a str,
+    summary: &str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     let Some(lines) = old.text_lines(file)? else {
         return Ok(Vec::new());
     };
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        rows.extend(rename_row(file, index + 1, line, old_name, new_name)?);
+        rows.extend(rename_row(
+            file,
+            index + 1,
+            line,
+            old_name,
+            new_name,
+            summary,
+        )?);
     }
     Ok(rows)
 }
@@ -781,6 +841,7 @@ fn rename_row<'a>(
     line: &str,
     old_name: &'a str,
     new_name: &'a str,
+    summary: &str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
     let ranges = name_ranges(file, line, old_name)
         .map_err(|message| format!("cannot rename {old_name} in {file}: {message}"))?;
@@ -796,6 +857,7 @@ fn rename_row<'a>(
             old_line: Some(line_no),
             new_line: Some(line_no),
             class: "span-changed",
+            title: summary.to_string(),
         },
     )))
 }
@@ -853,6 +915,7 @@ fn modified_row<'a>(
                 old_line,
                 new_line,
                 class: "line-modified",
+                title: change_summary(change),
             },
         )));
     };
@@ -865,6 +928,7 @@ fn modified_row<'a>(
             old_line,
             new_line,
             class: "line-modified",
+            title: change_summary(change),
         },
     )))
 }
@@ -915,6 +979,7 @@ fn replaced_row<'a>(
                 old_line,
                 new_line,
                 class: "span-changed",
+                title: change_summary(change),
             },
         )));
     };
@@ -927,6 +992,7 @@ fn replaced_row<'a>(
             old_line,
             new_line,
             class: "span-changed",
+            title: change_summary(change),
         },
     )))
 }
@@ -1096,6 +1162,7 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
             old_line,
             new_line,
             class,
+            title: change_summary(change),
         },
     ))
 }
@@ -1134,12 +1201,15 @@ fn nonzero(line: usize) -> Option<usize> {
 ///
 /// `old_line` and `new_line` are the first line on that side. A run numbers
 /// each following line from there. `None` means that side has no number.
+/// `title` is the hover text on each highlighted piece.
 struct LineRow<'a> {
     old: Option<Side<'a>>,
     new: Option<Side<'a>>,
     old_line: Option<usize>,
     new_line: Option<usize>,
     class: &'static str,
+    /// Hover text for the highlighted pieces. Empty when the row is not a change.
+    title: String,
 }
 
 /// One side of a row.
