@@ -13,7 +13,7 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart};
+use super::{applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, Scope};
 
 use crate::dialect::BlockCategory;
 use crate::filesystem::FileSystem;
@@ -403,12 +403,12 @@ fn place_removed(changes: &mut super::ChangeList, index: usize, old: usize, new:
 }
 
 /// The scope, text, and flags of one line edit.
-fn line_parts(change: &dyn Change) -> (String, String, bool, bool) {
+fn line_parts(change: &dyn Change) -> (Scope, String, bool, bool) {
     let line = change.line_edit();
     let text = line.and_then(|edit| edit.text()).unwrap_or("").to_string();
     let is_comment = line.is_some_and(|edit| edit.is_comment());
     let is_whitespace = line.is_some_and(|edit| edit.is_whitespace());
-    (change.scope().to_string(), text, is_comment, is_whitespace)
+    (change.scope().clone(), text, is_comment, is_whitespace)
 }
 
 /// Single-line records of `kind` in `path`, keyed by the line they occupy.
@@ -452,7 +452,7 @@ fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, remova
         "line-removed"
     };
     changes.into_iter().any(|change| {
-        if change.kind() == ignored || edited_file(change.scope()) != path {
+        if change.kind() == ignored || change.scope().path() != path {
             return false;
         }
         covers_line(change, line_no, removal)
@@ -471,15 +471,6 @@ fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
         return false;
     };
     (at..=end).contains(&line_no)
-}
-
-/// The file a scope names.
-///
-/// A line change names the file. A span change names `path:line` or
-/// `path:start-end`. A method names `path[Block]`.
-fn edited_file(scope: &str) -> &str {
-    let scope = scope.split('[').next().unwrap_or(scope);
-    scope.split(':').next().unwrap_or(scope)
 }
 
 /// Whether `line` holds only ASCII spaces and tabs.
@@ -547,10 +538,17 @@ fn named_block_replacing(
     let (old, new) = line.position();
     let at = if removal { old } else { new };
     let sources = if removal { old_sources } else { new_sources };
-    let lines = file_lines(sources, change.scope())?;
-    let block = file_block(change.scope(), lines, at)?;
-    let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
-    let scope = block_scope(change.scope(), block.named.enclosing.as_deref());
+    let lines = file_lines(sources, change.scope().path())?;
+    let block = file_block(change.scope().path(), lines, at)?;
+    let drop = incorporated_changes(
+        changes,
+        index,
+        lines,
+        &block,
+        removal,
+        change.scope().as_str(),
+    )?;
+    let scope = block_scope(change.scope().path(), block.named.enclosing.as_deref());
     let record: Box<dyn Change> = if removal {
         Box::new(NamedBlockRemoved::new(
             scope,
@@ -701,38 +699,21 @@ fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &str) -> Option<(
 ///
 /// A method names the enclosing block in brackets, as `src/main.rs[Count]`.
 /// Any other block names only the file.
-fn block_scope(path: &str, enclosing: Option<&str>) -> String {
+fn block_scope(path: &str, enclosing: Option<&str>) -> Scope {
     match enclosing {
-        Some(name) => format!("{path}[{name}]"),
-        None => path.to_string(),
+        Some(name) => Scope::block(path, name),
+        None => Scope::file(path),
     }
-}
-
-/// The file a scope names.
-///
-/// A method's scope is `path[Block]`. Apply edits `path`. Any other scope is
-/// already the file.
-fn scope_file(scope: &str) -> &str {
-    let Some(open) = scope.rfind('[') else {
-        return scope;
-    };
-    let Some(inside) = scope[open + 1..].strip_suffix(']') else {
-        return scope;
-    };
-    if open == 0 || inside.is_empty() || inside.contains('[') {
-        return scope;
-    }
-    &scope[..open]
 }
 
 pub(crate) struct LineAdded {
-    scope: String,
+    scope: Scope,
     body: LineBody,
 }
 
 impl LineAdded {
     pub(crate) fn new(
-        scope: String,
+        scope: Scope,
         old: usize,
         new: usize,
         text: String,
@@ -757,7 +738,7 @@ impl Change for LineAdded {
         "line-added"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -788,7 +769,7 @@ impl Change for LineAdded {
 
 impl Content for LineAdded {
     fn file(&self) -> &str {
-        &self.scope
+        self.scope.path()
     }
 }
 
@@ -841,7 +822,7 @@ impl LineEdit for LineAdded {
 /// lines, and apply inserts them into the file. It does not join a
 /// neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockAdded {
-    scope: String,
+    scope: Scope,
     body: LineBody,
     category: BlockCategory,
     name: String,
@@ -849,7 +830,7 @@ pub(crate) struct NamedBlockAdded {
 
 impl NamedBlockAdded {
     pub(crate) fn new(
-        scope: String,
+        scope: Scope,
         old: usize,
         new: usize,
         text: String,
@@ -876,7 +857,7 @@ impl Change for NamedBlockAdded {
         "named-block-added"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -909,7 +890,7 @@ impl Change for NamedBlockAdded {
 
 impl Content for NamedBlockAdded {
     fn file(&self) -> &str {
-        scope_file(&self.scope)
+        self.scope.path()
     }
 }
 
@@ -952,7 +933,7 @@ impl LineEdit for NamedBlockAdded {
 /// record keeps the removed lines, and apply deletes them from the file. It
 /// does not join a neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockRemoved {
-    scope: String,
+    scope: Scope,
     body: LineBody,
     category: BlockCategory,
     name: String,
@@ -960,7 +941,7 @@ pub(crate) struct NamedBlockRemoved {
 
 impl NamedBlockRemoved {
     pub(crate) fn new(
-        scope: String,
+        scope: Scope,
         old: usize,
         new: usize,
         text: String,
@@ -987,7 +968,7 @@ impl Change for NamedBlockRemoved {
         "named-block-removed"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -1021,7 +1002,7 @@ impl Change for NamedBlockRemoved {
 
 impl Content for NamedBlockRemoved {
     fn file(&self) -> &str {
-        scope_file(&self.scope)
+        self.scope.path()
     }
 }
 
@@ -1063,13 +1044,13 @@ impl LineEdit for NamedBlockRemoved {
 }
 
 pub(crate) struct LineRemoved {
-    scope: String,
+    scope: Scope,
     body: LineBody,
 }
 
 impl LineRemoved {
     pub(crate) fn new(
-        scope: String,
+        scope: Scope,
         old: usize,
         new: usize,
         text: String,
@@ -1094,7 +1075,7 @@ impl Change for LineRemoved {
         "line-removed"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -1126,7 +1107,7 @@ impl Change for LineRemoved {
 
 impl Content for LineRemoved {
     fn file(&self) -> &str {
-        &self.scope
+        self.scope.path()
     }
 }
 
@@ -1178,13 +1159,13 @@ impl LineEdit for LineRemoved {
 }
 
 pub(crate) struct LineModified {
-    scope: String,
+    scope: Scope,
     body: LineBody,
 }
 
 impl LineModified {
     pub(crate) fn new(
-        scope: String,
+        scope: Scope,
         old: usize,
         new: usize,
         text: String,
@@ -1209,7 +1190,7 @@ impl Change for LineModified {
         "line-modified"
     }
 
-    fn scope(&self) -> &str {
+    fn scope(&self) -> &Scope {
         &self.scope
     }
 
@@ -1236,7 +1217,7 @@ impl Change for LineModified {
 
 impl Content for LineModified {
     fn file(&self) -> &str {
-        &self.scope
+        self.scope.path()
     }
 }
 
@@ -1290,7 +1271,7 @@ impl LineEdit for LineModified {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ChangeList, SourceText};
+    use super::super::{ChangeList, Scope, SourceText};
     use super::{
         merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineRemoved,
     };
@@ -1323,7 +1304,7 @@ mod tests {
     /// An added line at one insertion point. `new` is its line in the new file.
     fn added(new: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineAdded {
         LineAdded::new(
-            "src/main.rs".to_string(),
+            Scope::file("src/main.rs"),
             1,
             new,
             text.to_string(),
@@ -1335,7 +1316,7 @@ mod tests {
     /// A removed line. `old` is its line in the old file.
     fn removed(old: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineRemoved {
         LineRemoved::new(
-            "src/main.rs".to_string(),
+            Scope::file("src/main.rs"),
             old,
             old,
             text.to_string(),
@@ -1534,16 +1515,16 @@ mod tests {
             )],
             listed([
                 LineRemoved::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     1,
                     "def dropped():\n    return 1".to_string(),
                     false,
                     false,
                 ),
-                LineRemoved::new("calc.py".to_string(), 3, 1, "".to_string(), false, true),
+                LineRemoved::new(Scope::file("calc.py"), 3, 1, "".to_string(), false, true),
                 LineRemoved::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     4,
                     1,
                     "    return 2".to_string(),
@@ -1594,16 +1575,16 @@ mod tests {
             &[],
             listed([
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     1,
                     "def added():\n    return 1".to_string(),
                     false,
                     false,
                 ),
-                LineAdded::new("calc.py".to_string(), 1, 3, "".to_string(), false, true),
+                LineAdded::new(Scope::file("calc.py"), 1, 3, "".to_string(), false, true),
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     4,
                     "    return 2".to_string(),
@@ -1634,7 +1615,7 @@ mod tests {
             &[],
             listed([
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     1,
                     "def added():\n    return 1".to_string(),
@@ -1642,7 +1623,7 @@ mod tests {
                     false,
                 ),
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     3,
                     "    # note".to_string(),
@@ -1714,7 +1695,7 @@ mod tests {
             )],
             listed([
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     1,
                     1,
                     "fn dropped() {".to_string(),
@@ -1722,16 +1703,23 @@ mod tests {
                     false,
                 ),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     2,
                     1,
                     "    let value = 1;".to_string(),
                     false,
                     false,
                 ),
-                LineRemoved::new("src/main.rs".to_string(), 3, 1, "".to_string(), false, true),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
+                    3,
+                    1,
+                    "".to_string(),
+                    false,
+                    true,
+                ),
+                LineRemoved::new(
+                    Scope::file("src/main.rs"),
                     4,
                     1,
                     "    let more = 2;".to_string(),
@@ -1739,7 +1727,7 @@ mod tests {
                     false,
                 ),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     5,
                     1,
                     "}".to_string(),
@@ -1780,7 +1768,7 @@ mod tests {
             )],
             listed([
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     2,
                     2,
                     "fn dropped() {".to_string(),
@@ -1788,7 +1776,7 @@ mod tests {
                     false,
                 ),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     3,
                     2,
                     "    let value = 1;".to_string(),
@@ -1796,7 +1784,7 @@ mod tests {
                     false,
                 ),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     5,
                     3,
                     "}".to_string(),
@@ -1804,7 +1792,7 @@ mod tests {
                     false,
                 ),
                 LineRemoved::new(
-                    "src/main.rs".to_string(),
+                    Scope::file("src/main.rs"),
                     6,
                     3,
                     "UNIQUE".to_string(),
@@ -1897,16 +1885,16 @@ mod tests {
             &[],
             listed([
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     1,
                     "def one():\n    return 1".to_string(),
                     false,
                     false,
                 ),
-                LineAdded::new("calc.py".to_string(), 1, 3, "".to_string(), false, true),
+                LineAdded::new(Scope::file("calc.py"), 1, 3, "".to_string(), false, true),
                 LineAdded::new(
-                    "calc.py".to_string(),
+                    Scope::file("calc.py"),
                     1,
                     4,
                     "def two():\n    return 2".to_string(),
@@ -1966,7 +1954,7 @@ mod tests {
         let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 2,
                 "fn added() {".to_string(),
@@ -1974,7 +1962,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 3,
                 "    // note".to_string(),
@@ -1982,7 +1970,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 5,
                 "    let value = 1;".to_string(),
@@ -1990,14 +1978,21 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 6,
                 "}".to_string(),
                 false,
                 false,
             ),
-            LineAdded::new("src/main.rs".to_string(), 3, 7, "".to_string(), false, true),
+            LineAdded::new(
+                Scope::file("src/main.rs"),
+                3,
+                7,
+                "".to_string(),
+                false,
+                true,
+            ),
         ]);
 
         whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
@@ -2038,7 +2033,7 @@ mod tests {
         let new_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineRemoved::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 2,
                 "fn dropped() {".to_string(),
@@ -2046,7 +2041,7 @@ mod tests {
                 false,
             ),
             LineRemoved::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 2,
                 "    // note".to_string(),
@@ -2054,7 +2049,7 @@ mod tests {
                 false,
             ),
             LineRemoved::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 5,
                 3,
                 "    let value = 1;".to_string(),
@@ -2062,14 +2057,21 @@ mod tests {
                 false,
             ),
             LineRemoved::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 6,
                 3,
                 "}".to_string(),
                 false,
                 false,
             ),
-            LineRemoved::new("src/main.rs".to_string(), 7, 3, "".to_string(), false, true),
+            LineRemoved::new(
+                Scope::file("src/main.rs"),
+                7,
+                3,
+                "".to_string(),
+                false,
+                true,
+            ),
         ]);
 
         whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
@@ -2098,9 +2100,16 @@ mod tests {
         )];
         let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
-            LineAdded::new("src/main.rs".to_string(), 2, 2, "".to_string(), false, true),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
+                2,
+                2,
+                "".to_string(),
+                false,
+                true,
+            ),
+            LineAdded::new(
+                Scope::file("src/main.rs"),
                 2,
                 3,
                 "fn one() {".to_string(),
@@ -2108,7 +2117,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 4,
                 "}".to_string(),
@@ -2116,7 +2125,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 6,
                 "fn two() {".to_string(),
@@ -2124,7 +2133,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 7,
                 "}".to_string(),
@@ -2171,9 +2180,16 @@ mod tests {
         )];
         let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
-            LineAdded::new("src/main.rs".to_string(), 2, 2, "".to_string(), false, true),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
+                2,
+                2,
+                "".to_string(),
+                false,
+                true,
+            ),
+            LineAdded::new(
+                Scope::file("src/main.rs"),
                 2,
                 3,
                 "fn one() {".to_string(),
@@ -2181,7 +2197,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 4,
                 "}".to_string(),
@@ -2189,7 +2205,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 6,
                 "fn two() {".to_string(),
@@ -2197,14 +2213,21 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 7,
                 "}".to_string(),
                 false,
                 false,
             ),
-            LineAdded::new("src/main.rs".to_string(), 3, 8, "".to_string(), false, true),
+            LineAdded::new(
+                Scope::file("src/main.rs"),
+                3,
+                8,
+                "".to_string(),
+                false,
+                true,
+            ),
         ]);
 
         whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
@@ -2236,7 +2259,7 @@ mod tests {
         let old_sources = [source("src/main.rs", &["// kept", "}", "// after"])];
         let mut changes = listed([
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 2,
                 "fn added() {".to_string(),
@@ -2244,7 +2267,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 2,
                 3,
                 "    // note".to_string(),
@@ -2252,7 +2275,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 5,
                 "    let value = 1;".to_string(),
@@ -2260,7 +2283,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 6,
                 "fn tail() {".to_string(),
@@ -2268,7 +2291,7 @@ mod tests {
                 false,
             ),
             LineAdded::new(
-                "src/main.rs".to_string(),
+                Scope::file("src/main.rs"),
                 3,
                 7,
                 "}".to_string(),

@@ -54,7 +54,7 @@ impl ChangeList {
     pub(crate) fn sort_scoped_line_edits(&mut self, path: &str) {
         let mut slots = Vec::new();
         for (index, change) in self.changes.iter().enumerate() {
-            if change.line_edit().is_some() && edited_file(change.scope()) == path {
+            if change.line_edit().is_some() && change.scope().path() == path {
                 slots.push(index);
             }
         }
@@ -206,15 +206,6 @@ impl ChangeList {
         paths.sort();
         paths
     }
-}
-
-/// The file a scope names.
-///
-/// A line change names the file. A span change names `path:line` or
-/// `path:start-end`. A method names `path[Block]`.
-fn edited_file(scope: &str) -> &str {
-    let scope = scope.split('[').next().unwrap_or(scope);
-    scope.split(':').next().unwrap_or(scope)
 }
 
 impl std::ops::Index<usize> for ChangeList {

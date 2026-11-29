@@ -6,9 +6,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use super::line_changes::{common_lengths, split_text, text_line_changes};
-use crate::change::{
-    ChangeList, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, TREE_SCOPE,
-};
+use crate::change::{ChangeList, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed};
 use crate::filesystem::FileSystem;
 
 /// Renames, moves, deletions, and additions among the files that exist on only
@@ -58,7 +56,6 @@ pub(crate) fn file_changes(
             renamed_from.insert(from_paths[0].as_str());
             renamed_to.insert(to_paths[0].as_str());
             changes.add(FileRenamed {
-                scope: TREE_SCOPE.to_string(),
                 from: from_paths[0].clone(),
                 to: to_paths[0].clone(),
                 hash: digest_hex(&hash),
@@ -98,7 +95,6 @@ pub(crate) fn file_changes(
         moved_from.insert(from.as_str());
         moved_to.insert(to.as_str());
         changes.add(FileMoved {
-            scope: TREE_SCOPE.to_string(),
             from: (*from).clone(),
             to: (*to).clone(),
             hash: digest_hex(&left_by_path[from.as_str()]),
@@ -107,7 +103,6 @@ pub(crate) fn file_changes(
     for path in left_only {
         if !renamed_from.contains(path.as_str()) && !moved_from.contains(path.as_str()) {
             changes.add(FileDeleted {
-                scope: TREE_SCOPE.to_string(),
                 path: path.clone(),
                 hash: digest_hex(&left_by_path[path.as_str()]),
             });
@@ -116,7 +111,6 @@ pub(crate) fn file_changes(
     for path in right_only {
         if !renamed_to.contains(path.as_str()) && !moved_to.contains(path.as_str()) {
             changes.add(FileAdded {
-                scope: TREE_SCOPE.to_string(),
                 path: path.clone(),
                 hash: digest_hex(&right_by_path[path.as_str()]),
                 contents: read_file(fs, right_root, path)?,
@@ -164,16 +158,13 @@ fn paired_change(
     }
     let mut changes = ChangeList::new();
     changes.add(FileChanged::hashes(
-        path.to_string(),
+        path,
         sha256_hex(&before),
         sha256_hex(&after),
     ));
     match text_line_changes(path, &before, &after) {
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
-        _ => changes.add(FileChanged::contents(
-            path.to_string(),
-            after,
-        )),
+        _ => changes.add(FileChanged::contents(path, after)),
     }
     Ok(changes)
 }

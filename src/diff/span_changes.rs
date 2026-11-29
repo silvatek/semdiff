@@ -12,7 +12,7 @@
 pub(crate) mod constant;
 pub(crate) mod identifier;
 
-use crate::change::{ChangeList, ConstantChanged, IdentifierRenamed, SpanScope};
+use crate::change::{ChangeList, ConstantChanged, IdentifierRenamed, Scope};
 use crate::dialect::{dialect_for_path, Dialect, StringDelimiter};
 use constant::IntegerToken;
 
@@ -86,7 +86,7 @@ pub(crate) fn record(
             occurrence,
         }) => {
             changes.add(ConstantChanged::new(
-                SpanScope::new(path, old),
+                Scope::line(path, old),
                 new,
                 old_value,
                 new_value,
@@ -96,7 +96,7 @@ pub(crate) fn record(
         }
         Some(Classification::Rename { oldname, newname }) => {
             changes.add(IdentifierRenamed::new(
-                SpanScope::new(path, old),
+                Scope::line(path, old),
                 new,
                 oldname,
                 newname,

@@ -2,13 +2,12 @@
 
 use std::path::Path;
 
-use super::{Change, RemovedDirectory};
+use super::{Change, RemovedDirectory, Scope, GLOBAL};
 
 use crate::filesystem::FileSystem;
 use crate::semdif::write_detail;
 
 pub(crate) struct DirectoryAdded {
-    pub(crate) scope: String,
     pub(crate) path: String,
 }
 
@@ -17,8 +16,8 @@ impl Change for DirectoryAdded {
         "directory-added"
     }
 
-    fn scope(&self) -> &str {
-        &self.scope
+    fn scope(&self) -> &Scope {
+        &GLOBAL
     }
 
     fn sort_key(&self) -> (&str, &str) {
@@ -35,7 +34,6 @@ impl Change for DirectoryAdded {
 }
 
 pub(crate) struct DirectoryDeleted {
-    pub(crate) scope: String,
     pub(crate) path: String,
 }
 
@@ -44,8 +42,8 @@ impl Change for DirectoryDeleted {
         "directory-deleted"
     }
 
-    fn scope(&self) -> &str {
-        &self.scope
+    fn scope(&self) -> &Scope {
+        &GLOBAL
     }
 
     fn sort_key(&self) -> (&str, &str) {

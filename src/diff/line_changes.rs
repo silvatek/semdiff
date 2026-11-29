@@ -4,7 +4,7 @@ use super::import_line::import_move;
 use super::span_changes::{find_spans, record};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
-    LineRemoved, SpanScope,
+    LineRemoved, Scope,
 };
 use crate::dialect::{dialect_for_path, Dialect, Family};
 use crate::Strings;
@@ -290,7 +290,7 @@ fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
     }
     for line in &hunk.old_lines[paired..] {
         changes.add(LineRemoved::new(
-            path.to_string(),
+            Scope::file(path),
             line.index + 1,
             hunk.next_new_line,
             line.text.clone(),
@@ -300,7 +300,7 @@ fn changes_in_hunk(path: &str, hunk: &Hunk) -> ChangeList {
     }
     for line in &hunk.new_lines[paired..] {
         changes.add(LineAdded::new(
-            path.to_string(),
+            Scope::file(path),
             hunk.next_old_line,
             line.index + 1,
             line.text.clone(),
@@ -335,7 +335,7 @@ fn modified_line(
     }
     if let Some((oldname, newname)) = import_move(path, old_text, new_text) {
         changes.add(ImportMoved::new(
-            SpanScope::new(path, old),
+            Scope::line(path, old),
             new,
             oldname,
             newname,
@@ -343,7 +343,7 @@ fn modified_line(
         return;
     }
     changes.add(LineModified::new(
-        path.to_string(),
+        Scope::file(path),
         old,
         new,
         new_text.to_string(),

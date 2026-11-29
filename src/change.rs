@@ -9,9 +9,10 @@
 //! [`Change`].
 //!
 //! Directory changes, file changes, line changes, and span changes live in
-//! their own modules. The list that holds them does too. A span is a portion
-//! of one line. Its scope is `path:line` or `path:start-end`. A rename or an
-//! import move that covers several files names the directory instead.
+//! their own modules. The list that holds them does too. Every change names
+//! its scope with [`Scope`]. A span is a portion of one line. Its scope is
+//! `path:line` or `path:start-end`. A rename or an import move that covers
+//! several files names the directory instead.
 
 mod changelist;
 mod directory;
@@ -28,8 +29,7 @@ pub(crate) use line::{
 };
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-    parse_rename_scope, parse_span_scope, ConstantChanged, IdentifierRenamed, ImportMoved,
-    RenameScope, SourceText, SpanScope,
+    ConstantChanged, IdentifierRenamed, ImportMoved, SourceText,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,15 +38,274 @@ use std::path::Path;
 use crate::filesystem::FileSystem;
 use crate::Strings;
 
-/// Scope written for a change that is not the contents of one file.
+/// How widely a change applies.
 ///
-/// A rename, a move, an added or deleted file, and an added or deleted directory
-/// use this scope. A change to the lines or bytes of one file is scoped to that
-/// file. A span change is scoped to one old line of that file, written
-/// `path:line`, or to a run of old lines, written `path:start-end`. An
-/// identifier rename that covers several files names the directory that
-/// contains them, or this scope when that directory is the whole tree.
-pub(crate) const TREE_SCOPE: &str = ".";
+/// The written form is what a semdif stores as `scope`. [`GLOBAL`] is the
+/// whole tree, written `.`. A directory is its path. A file is its path. A
+/// method also names the enclosing block, as `path[Name]`. A span is one old
+/// line, written `path:line`, or a run of old lines, written `path:start-end`.
+/// The written text of a method or a span is stored so a semdif and a sort
+/// can borrow it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// The whole tree, written `.`.
+    Global,
+    /// A directory that holds the files a change covers.
+    Directory(String),
+    /// One file.
+    File(String),
+    /// A method inside an enclosing block, written `path[Name]`.
+    Block {
+        file: String,
+        name: String,
+        written: String,
+    },
+    /// Old lines of one file, written `path:line` or `path:start-end`.
+    Lines {
+        file: String,
+        start: usize,
+        end: usize,
+        written: String,
+    },
+}
+
+/// The scope of a change that applies to the whole tree.
+///
+/// File and directory adds, deletes, renames, and moves return this. A rename
+/// or an import move that covers every file does too. The semdif writes it
+/// as `.`.
+pub(crate) static GLOBAL: Scope = Scope::Global;
+
+impl Scope {
+    /// A directory scope.
+    ///
+    /// `.` is [`Scope::Global`], the whole tree.
+    pub(crate) fn directory(path: &str) -> Self {
+        if path == "." {
+            Scope::Global
+        } else {
+            Scope::Directory(path.to_string())
+        }
+    }
+
+    /// A change that applies to one file.
+    pub(crate) fn file(path: &str) -> Self {
+        Scope::File(path.to_string())
+    }
+
+    /// A method scope, written `path[Name]`.
+    ///
+    /// `name` is the enclosing block.
+    pub(crate) fn block(file: &str, name: &str) -> Self {
+        Scope::Block {
+            written: format!("{file}[{name}]"),
+            file: file.to_string(),
+            name: name.to_string(),
+        }
+    }
+
+    /// A span on the old `line` of `path`.
+    pub(crate) fn line(path: &str, line: usize) -> Self {
+        Self::lines(path, line, line)
+    }
+
+    /// A span on the old lines `start` through `end` of `path`.
+    ///
+    /// One line is written `path:line`. A run is written `path:start-end`.
+    pub(crate) fn lines(path: &str, start: usize, end: usize) -> Self {
+        let written = if start == end {
+            format!("{path}:{start}")
+        } else {
+            format!("{path}:{start}-{end}")
+        };
+        Scope::Lines {
+            written,
+            file: path.to_string(),
+            start,
+            end,
+        }
+    }
+
+    /// The text written as `scope` in a semdif.
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Scope::Global => ".",
+            Scope::Directory(path) | Scope::File(path) => path,
+            Scope::Block { written, .. } | Scope::Lines { written, .. } => written,
+        }
+    }
+
+    /// The path this scope names.
+    ///
+    /// A file, a method, and a line span name the file. A directory names
+    /// itself. [`GLOBAL`] is `.`.
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Scope::Global => ".",
+            Scope::Directory(path) | Scope::File(path) => path,
+            Scope::Block { file, .. } | Scope::Lines { file, .. } => file,
+        }
+    }
+
+    /// The directory this scope covers, when it is not limited to one file.
+    ///
+    /// [`Scope::Global`] covers the whole tree and is written `.`.
+    pub(crate) fn directory_path(&self) -> Option<&str> {
+        match self {
+            Scope::Global => Some("."),
+            Scope::Directory(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// The first old line, when this scope names lines.
+    ///
+    /// A scope with no lines reports 0. A directory-scoped rename uses that
+    /// same position.
+    pub(crate) fn start(&self) -> usize {
+        match self {
+            Scope::Lines { start, .. } => *start,
+            _ => 0,
+        }
+    }
+
+    /// The last old line, when this scope names lines.
+    ///
+    /// A scope with no lines reports 0. A single line has the same start and end.
+    pub(crate) fn end(&self) -> usize {
+        match self {
+            Scope::Lines { end, .. } => *end,
+            _ => 0,
+        }
+    }
+
+    /// Whether this scope names exactly one old line.
+    pub(crate) fn is_single(&self) -> bool {
+        match self {
+            Scope::Lines { start, end, .. } => start == end,
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Display for Scope {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl PartialEq<str> for Scope {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+/// The file and old lines named by a span scope.
+///
+/// The scope is `path:line` or `path:start-end`. The lines are 1-based lines
+/// in the old file, and the end is not before the start. The last `:` separates
+/// the path from the lines, so a colon in the path stays in the path.
+pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
+    let Some((path, lines)) = scope.rsplit_once(':') else {
+        return Err(span_scope_error(scope));
+    };
+    if path.is_empty() {
+        return Err(span_scope_error(scope));
+    }
+    let (start, end) = parse_line_span(lines).ok_or_else(|| span_scope_error(scope))?;
+    Ok(Scope::lines(path, start, end))
+}
+
+/// Reads an identifier-rename or import-moved scope.
+///
+/// `path:line` and `path:start-end` are line spans. A scope with no line
+/// numbers is the directory those files share. `.` is [`Scope::Global`], the
+/// whole tree. A line number that is not a real line is an error.
+pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
+    if scope.is_empty() {
+        return Err(span_scope_error(scope));
+    }
+    if let Some((_, lines)) = scope.rsplit_once(':') {
+        if is_line_shaped(lines) {
+            return parse_span_scope(scope);
+        }
+    }
+    Ok(Scope::directory(scope))
+}
+
+/// A file scope, or a method scope written `path[Name]`.
+///
+/// A method names the enclosing block in brackets. Any other text is the file
+/// path, kept as it was written.
+pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
+    if scope.is_empty() {
+        return Err("scope is empty".to_string());
+    }
+    if let Some(parsed) = parse_block_scope(scope) {
+        return Ok(parsed);
+    }
+    Ok(Scope::file(scope))
+}
+
+/// Rejects a tree-level change whose scope is not [`GLOBAL`].
+pub(crate) fn require_global(scope: &str, kind: &str) -> Result<(), String> {
+    if scope == GLOBAL.as_str() {
+        Ok(())
+    } else {
+        Err(format!("{kind} scope must be ., not {scope}"))
+    }
+}
+
+fn parse_block_scope(scope: &str) -> Option<Scope> {
+    let open = scope.rfind('[')?;
+    let inside = scope[open + 1..].strip_suffix(']')?;
+    if open == 0 || inside.is_empty() || inside.contains('[') {
+        return None;
+    }
+    Some(Scope::block(&scope[..open], inside))
+}
+
+fn parse_line_span(lines: &str) -> Option<(usize, usize)> {
+    let (start, end) = if let Some((start, end)) = lines.split_once('-') {
+        (line_number(start)?, line_number(end)?)
+    } else {
+        let line = line_number(lines)?;
+        (line, line)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+fn line_number(text: &str) -> Option<usize> {
+    match text.parse::<usize>() {
+        Ok(number) if number >= 1 => Some(number),
+        _ => None,
+    }
+}
+
+fn is_line_shaped(lines: &str) -> bool {
+    let mut parts = lines.split('-');
+    let Some(start) = parts.next() else {
+        return false;
+    };
+    if !is_digits(start) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(end) => parts.next().is_none() && is_digits(end),
+    }
+}
+
+fn is_digits(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|character| character.is_ascii_digit())
+}
+
+fn span_scope_error(scope: &str) -> String {
+    format!("span scope must be path:line or path:start-end, not {scope}")
+}
 
 /// What every change has.
 ///
@@ -59,18 +318,17 @@ pub(crate) trait Change {
 
     /// How widely this change applies.
     ///
-    /// The value is stored on the change. A change to one file returns that
-    /// file. A change that spans several files returns the scope that limits
-    /// where it is applied, such as the directory a regular-expression rename
-    /// covers. A change of the tree itself returns [`TREE_SCOPE`].
-    fn scope(&self) -> &str;
+    /// A change to one file returns that file. A change that covers several
+    /// files returns the directory that limits where it is applied. A change
+    /// of the tree itself returns [`GLOBAL`].
+    fn scope(&self) -> &Scope;
 
     /// The pair used to order changes before they are written.
     ///
     /// A content edit is ordered by its file. A tree change overrides this
     /// when it is ordered by a path in its details.
     fn sort_key(&self) -> (&str, &str) {
-        (self.scope(), "")
+        (self.scope().as_str(), "")
     }
 
     /// Writes the detail lines, under a `details` key the driver already opened.
@@ -459,4 +717,33 @@ impl LinePlan {
 
 pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
     Err(format!("{kind} is applied with its file"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_file_scope, Scope};
+
+    #[test]
+    fn a_method_scope_names_the_file_and_the_block() {
+        match parse_file_scope("src/main.rs[Count]").unwrap() {
+            Scope::Block {
+                file,
+                name,
+                written,
+            } => {
+                assert_eq!(written, "src/main.rs[Count]");
+                assert_eq!(file, "src/main.rs");
+                assert_eq!(name, "Count");
+            }
+            other => panic!("method scope parsed as {other}"),
+        }
+        assert_eq!(
+            parse_file_scope("src/main.rs").unwrap(),
+            Scope::file("src/main.rs")
+        );
+        assert_eq!(
+            parse_file_scope("src/main.rs[Count").unwrap().as_str(),
+            "src/main.rs[Count"
+        );
+    }
 }
