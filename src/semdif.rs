@@ -7,10 +7,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    is_lines, parse_block, parse_directory, parse_file, parse_lines, Change, ChangeList,
-    ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged, FileDeleted,
-    FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved,
-    NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
+    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged,
+    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
+    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -332,39 +331,19 @@ impl PartialChange {
 
 type Parser = fn(&mut ChangeList, String, BTreeMap<String, String>) -> Result<(), String>;
 
-/// The scope of a file or directory add, delete, rename, or move.
-///
-/// Those records accept old lines, a named block, or a directory. A path that
-/// is neither lines nor a block is a directory.
-fn scope_for_tree_change(scope: &str) -> Result<Scope, String> {
-    if is_lines(scope) {
-        return parse_lines(scope);
-    }
-    if let Some(block) = parse_block(scope) {
-        return Ok(block);
-    }
-    parse_directory(scope)
-}
-
 /// The scope of a named-block record.
 ///
-/// The record accepts a named block or the file that holds it.
+/// [`Scope::parse`] reads the text. A line span is rejected.
 fn scope_for_named_block(scope: &str) -> Result<Scope, String> {
-    if let Some(block) = parse_block(scope) {
-        return Ok(block);
+    let parsed = Scope::parse(scope)?;
+    match parsed.kind() {
+        ScopeKind::Global | ScopeKind::Directory | ScopeKind::File | ScopeKind::Block { .. } => {
+            Ok(parsed)
+        }
+        ScopeKind::Lines { .. } => Err(format!(
+            "named-block scope must be a path or a named block, not {parsed}"
+        )),
     }
-    parse_file(scope)
-}
-
-/// The scope of an identifier rename or an import move.
-///
-/// The record accepts old lines or a directory. A path that is not lines is a
-/// directory.
-fn scope_for_name_move(scope: &str) -> Result<Scope, String> {
-    if is_lines(scope) {
-        return parse_lines(scope);
-    }
-    parse_directory(scope)
 }
 
 fn parse_file_renamed(
@@ -373,7 +352,7 @@ fn parse_file_renamed(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileRenamed {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         from: required(&fields, "from", "file-renamed")?,
         to: required(&fields, "to", "file-renamed")?,
         hash: required_hash(&fields, "hash", "file-renamed")?,
@@ -387,7 +366,7 @@ fn parse_file_moved(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileMoved {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         from: required(&fields, "from", "file-moved")?,
         to: required(&fields, "to", "file-moved")?,
         hash: required_hash(&fields, "hash", "file-moved")?,
@@ -401,7 +380,7 @@ fn parse_file_deleted(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileDeleted {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "file-deleted")?,
         hash: required_hash(&fields, "hash", "file-deleted")?,
     });
@@ -414,7 +393,7 @@ fn parse_file_added(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(FileAdded {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "file-added")?,
         hash: required_hash(&fields, "hash", "file-added")?,
         contents: stored_bytes(&fields, "file-added")?,
@@ -533,7 +512,7 @@ fn parse_identifier_renamed(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "identifier-renamed")?;
     let newname = required(&fields, "newname", "identifier-renamed")?;
-    let parsed = scope_for_name_move(&scope)?;
+    let parsed = Scope::parse(&scope)?;
     if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
         let new = if parsed.is_single() {
             Some(required_line(&fields, "new", "identifier-renamed")?)
@@ -558,7 +537,7 @@ fn parse_import_moved(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "import-moved")?;
     let newname = required(&fields, "newname", "import-moved")?;
-    let parsed = scope_for_name_move(&scope)?;
+    let parsed = Scope::parse(&scope)?;
     if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
         let new = if parsed.is_single() {
             Some(required_line(&fields, "new", "import-moved")?)
@@ -581,7 +560,10 @@ fn parse_constant_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let span = parse_lines(&scope)?;
+    let span = Scope::parse(&scope)?;
+    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
+        return Err(format!("constant-changed scope must be lines, not {span}"));
+    }
     if !span.is_single() {
         return Err(format!("constant-changed covers one line, not {scope}"));
     }
@@ -622,7 +604,7 @@ fn parse_directory_added(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(DirectoryAdded {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "directory-added")?,
     });
     Ok(())
@@ -634,7 +616,7 @@ fn parse_directory_deleted(
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
     changes.add(DirectoryDeleted {
-        scope: scope_for_tree_change(&scope)?,
+        scope: Scope::parse(&scope)?,
         path: required(&fields, "path", "directory-deleted")?,
     });
     Ok(())
@@ -877,61 +859,38 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        header_document, parse_changes, scope_for_name_move, scope_for_named_block,
-        scope_for_tree_change,
-    };
+    use super::{header_document, parse_changes, scope_for_named_block};
     use crate::change::{Scope, ScopeKind};
 
     #[test]
-    fn a_tree_change_accepts_lines_a_block_or_a_directory() {
-        assert!(matches!(
-            scope_for_tree_change("src/main.rs:4").unwrap().kind(),
-            ScopeKind::Lines { .. }
-        ));
-        assert!(matches!(
-            scope_for_tree_change("src/main.rs[Count]").unwrap().kind(),
-            ScopeKind::Block { .. }
-        ));
-        assert_eq!(
-            scope_for_tree_change("src").unwrap(),
-            Scope::directory("src")
-        );
-        assert_eq!(scope_for_tree_change(".").unwrap(), Scope::global());
-        assert!(scope_for_tree_change("src/main.rs:0").is_err());
-        assert!(scope_for_tree_change("").is_err());
-    }
-
-    #[test]
-    fn a_named_block_accepts_a_block_or_its_file() {
+    fn a_named_block_rejects_a_line_span() {
         assert!(matches!(
             scope_for_named_block("src/main.rs[Count]").unwrap().kind(),
             ScopeKind::Block { .. }
         ));
         assert_eq!(
             scope_for_named_block("src/main.rs").unwrap(),
-            Scope::file("src/main.rs")
+            Scope::directory("src/main.rs")
         );
-        assert_eq!(
-            scope_for_named_block("src/main.rs[Count").unwrap().as_str(),
-            "src/main.rs[Count"
-        );
-        assert!(scope_for_named_block("").is_err());
+        let message = scope_for_named_block("src/main.rs:4").unwrap_err();
+        assert!(message.contains("named block"), "{message}");
     }
 
     #[test]
-    fn a_name_move_accepts_lines_or_a_directory() {
-        assert_eq!(scope_for_name_move("src").unwrap(), Scope::directory("src"));
-        assert_eq!(scope_for_name_move(".").unwrap(), Scope::global());
-        assert!(scope_for_name_move("src/main.rs:0").is_err());
-        assert!(matches!(
-            scope_for_name_move("src/main.rs:4").unwrap().kind(),
-            ScopeKind::Lines { .. }
-        ));
-        assert_eq!(
-            scope_for_name_move("src/main.rs[Count]").unwrap(),
-            Scope::directory("src/main.rs[Count]")
-        );
+    fn a_rename_rejects_a_named_block_scope() {
+        let document = "\
+changes:
+  - scope: \"src/main.rs[Count]\"
+    type: identifier-renamed
+    details:
+      oldname: \"foo\"
+      newname: \"bar\"
+";
+        let message = match parse_changes(document) {
+            Err(message) => message,
+            Ok(_) => panic!("a named-block scope was accepted"),
+        };
+        assert!(message.contains("directory or lines"), "{message}");
     }
 
     #[test]

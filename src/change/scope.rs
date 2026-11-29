@@ -182,6 +182,20 @@ impl Scope {
         format!("cannot {operation}: scope {self} is a {kind}")
     }
 
+    /// The scope written as `text`.
+    ///
+    /// A line span is old lines. A bracketed name is a named block. Any other
+    /// path is a directory, and `.` is the whole tree. An empty path is an error.
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+        if is_lines(text) {
+            return parse_lines(text);
+        }
+        if let Some(block) = parse_block(text) {
+            return Ok(block);
+        }
+        parse_directory(text)
+    }
+
     /// The next wider scope.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn parent(&self) -> Scope {
@@ -256,6 +270,7 @@ pub(crate) fn parse_block(scope: &str) -> Option<Scope> {
 ///
 /// An empty path is an error. Text that also has the form of another kind is
 /// still a file path. The caller decides which kind it reads.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn parse_file(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
@@ -377,6 +392,22 @@ mod tests {
         assert_eq!(parse_directory("src").unwrap(), Scope::directory("src"));
         assert_eq!(parse_directory(".").unwrap(), Scope::global());
         assert!(parse_directory("").is_err());
+    }
+
+    #[test]
+    fn parse_reads_each_scope_kind_from_its_text() {
+        assert!(matches!(
+            Scope::parse("src/main.rs:4").unwrap().kind(),
+            ScopeKind::Lines { .. }
+        ));
+        assert!(matches!(
+            Scope::parse("src/main.rs[Count]").unwrap().kind(),
+            ScopeKind::Block { .. }
+        ));
+        assert_eq!(Scope::parse("src").unwrap(), Scope::directory("src"));
+        assert_eq!(Scope::parse(".").unwrap(), Scope::global());
+        assert!(Scope::parse("src/main.rs:0").is_err());
+        assert!(Scope::parse("").is_err());
     }
 
     #[test]
