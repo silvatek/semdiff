@@ -12,6 +12,10 @@ Design and implementation are collaborative, so the work draws on the different 
 
 See `docs/coding-guidelines.md`
 
+## Help text
+
+`--help` describes how to run the command: the arguments, the errors, and what a comparison records. It does not describe the HTML page. The page carries its own description, including the highlight colors and what each row shows.
+
 ## Semdiff round trip
 
 Before you open a pull request, and again after any later commit, check that semdiff can replay your change onto its parent.

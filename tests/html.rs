@@ -650,10 +650,9 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("old source directory"));
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
-    assert!(stdout.contains("left column"));
-    assert!(stdout.contains("expression change"));
-    assert!(stdout.contains("line modification"));
-    assert!(!stdout.contains("left out of these columns"));
+    assert!(!stdout.contains("left column"));
+    assert!(!stdout.contains("right column"));
+    assert!(!stdout.contains("line modification"));
     assert!(!stdout.contains("light green"));
     assert!(!stdout.contains("light blue"));
 }
