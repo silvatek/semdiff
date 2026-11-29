@@ -203,10 +203,13 @@ fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("\n        </tr>\n");
 }
 
-/// One column of a row. An empty column is the side the record does not carry.
+/// One column of a row.
+///
+/// An empty column is the side the record does not carry. A non-breaking
+/// space keeps that cell from collapsing, so the row keeps its height.
 fn write_cell(page: &mut String, text: Option<&str>) {
     match text {
-        None => page.push_str("<td></td>"),
+        None => page.push_str("<td>&nbsp;</td>"),
         Some(text) => {
             page.push_str("<td><pre>");
             page.push_str(&escape(text));
