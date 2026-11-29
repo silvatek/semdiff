@@ -2,8 +2,9 @@
 //!
 //! The page is a single file so it can be opened on its own. It shows the
 //! header, the summary when the semdif has one, the highlight colors, and
-//! the added, removed, and replaced text of each file.
+//! the added, removed, modified, and replaced text of each file.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -20,8 +21,9 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// Names sit beside their values. The page does not load anything else.
 /// An added line is a light green and a removed line is a light red. A
 /// named block uses a stronger shade of the same color, so a block is
-/// distinct from a single line. A replaced span is a light blue, so the
-/// surrounding line stays readable.
+/// distinct from a single line. A modified line and a replaced span are a
+/// light blue. The span marks only the changed piece, so the surrounding
+/// line stays readable.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -72,6 +74,9 @@ const PAGE_START: &str = "\
       background: #e89090;
     }
     .span-changed {
+      background: #d0e4f8;
+    }
+    .line-modified {
       background: #d0e4f8;
     }
   </style>
@@ -213,6 +218,7 @@ fn write_highlights(page: &mut String) {
         Some("named-block-removed"),
         "stronger red",
     );
+    write_highlight(page, "line modified", Some("line-modified"), "light blue");
     write_highlight(
         page,
         "identifier renamed",
@@ -268,8 +274,10 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
 /// A named block uses the same columns, and its recorded text stays in one
-/// cell. A directory-scoped identifier rename is shown in each file under
-/// that directory when the old source is set, and as the two names under the
+/// cell. A modified line puts the new text on the right. When the old source
+/// is set, the left cell is the old line; otherwise that cell stays blank.
+/// A directory-scoped identifier rename is shown in each file under that
+/// directory when the old source is set, and as the two names under the
 /// directory when it is not. When `old` is set, a replaced span is drawn
 /// inside the old line, and only the changed piece is marked.
 fn write_files(
@@ -417,8 +425,8 @@ fn name_row<'a>(directory: &str, old_name: &'a str, new_name: &'a str) -> (Strin
     (
         directory.to_string(),
         LineRow {
-            old: Some(Side::Whole(old_name)),
-            new: Some(Side::Whole(new_name)),
+            old: Some(Side::Whole(Cow::Borrowed(old_name))),
+            new: Some(Side::Whole(Cow::Borrowed(new_name))),
             class: "span-changed",
         },
     )
@@ -486,16 +494,84 @@ fn rename_row<'a>(
 /// A row the page shows for this change.
 ///
 /// A span that records both pieces fills both columns. When the old source is
-/// set, that span is placed in the old line. An added or removed line fills
-/// the side it carries. Anything else is left out.
+/// set, that span is placed in the old line. A modified line puts the new
+/// text on the right, and the old line on the left when that source is set.
+/// An added or removed line fills the side it carries. Anything else is left out.
 fn shown_row<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OldTree<'_>>,
+    mut old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if let Some(row) = replaced_row(change, old)? {
+    if let Some(row) = replaced_row(change, old.as_deref_mut())? {
+        return Ok(Some(row));
+    }
+    if let Some(row) = modified_row(change, old)? {
         return Ok(Some(row));
     }
     Ok(added_or_removed(change))
+}
+
+/// A line whose new text replaced the old line.
+///
+/// The record stores the new text only. With an old source, the left cell is
+/// each old line the new text replaces. Without that source, the left cell
+/// stays blank. Both filled cells take the modified-line color.
+fn modified_row<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
+    if change.kind() != "line-modified" {
+        return Ok(None);
+    }
+    let Some(edit) = change.line_edit() else {
+        return Err(format!("{} is missing text", change.kind()));
+    };
+    let Some(text) = edit.text() else {
+        return Err(format!("{} is missing text", change.kind()));
+    };
+    let Some(file) = change.changed_file() else {
+        return Err(format!("{} names no file", change.kind()));
+    };
+    let (start, _) = edit.position();
+    let Some(old) = old else {
+        return Ok(Some((
+            file,
+            LineRow {
+                old: None,
+                new: Some(Side::Whole(Cow::Borrowed(text))),
+                class: "line-modified",
+            },
+        )));
+    };
+    let old_text = joined_old_lines(old, file, start, text)?;
+    Ok(Some((
+        file,
+        LineRow {
+            old: Some(Side::Whole(Cow::Owned(old_text))),
+            new: Some(Side::Whole(Cow::Borrowed(text))),
+            class: "line-modified",
+        },
+    )))
+}
+
+/// The old lines a modification replaces, joined the way the new text is stored.
+fn joined_old_lines(
+    old: &mut OldTree<'_>,
+    file: &str,
+    start: usize,
+    new_text: &str,
+) -> Result<String, String> {
+    let count = new_text.split('\n').count();
+    if start == 0 {
+        return Err(format!("line {start} is outside {file}"));
+    }
+    let mut lines = Vec::with_capacity(count);
+    for offset in 0..count {
+        let line_no = start
+            .checked_add(offset)
+            .ok_or_else(|| format!("line {start} is outside {file}"))?;
+        lines.push(old.line(file, line_no)?);
+    }
+    Ok(lines.join("\n"))
 }
 
 /// One span that replaces an old piece with a new piece.
@@ -517,8 +593,8 @@ fn replaced_row<'a>(
         return Ok(Some((
             file,
             LineRow {
-                old: Some(Side::Whole(old_text)),
-                new: Some(Side::Whole(new_text)),
+                old: Some(Side::Whole(Cow::Borrowed(old_text))),
+                new: Some(Side::Whole(Cow::Borrowed(new_text))),
                 class: "span-changed",
             },
         )));
@@ -693,8 +769,8 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     Some((
         file,
         LineRow {
-            old: old.map(Side::Whole),
-            new: new.map(Side::Whole),
+            old: old.map(|text| Side::Whole(Cow::Borrowed(text))),
+            new: new.map(|text| Side::Whole(Cow::Borrowed(text))),
             class,
         },
     ))
@@ -710,10 +786,11 @@ struct LineRow<'a> {
 
 /// One side of a row.
 ///
-/// `Whole` is a cell of one color. `Parts` is a line whose changed piece is
-/// marked and whose surrounding text is plain.
+/// `Whole` is a cell of one color. The text is borrowed from the semdif, or
+/// owned when it was read from the old source. `Parts` is a line whose
+/// changed piece is marked and whose surrounding text is plain.
 enum Side<'a> {
-    Whole(&'a str),
+    Whole(Cow<'a, str>),
     Parts(Vec<Part>),
 }
 

@@ -78,6 +78,9 @@ const PAGE_WITH_SUMMARY: &str = "\
     .span-changed {
       background: #d0e4f8;
     }
+    .line-modified {
+      background: #d0e4f8;
+    }
   </style>
 </head>
 <body>
@@ -121,6 +124,8 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>line modified</dt>
+      <dd class=\"line-modified\">light blue</dd>
       <dt>identifier renamed</dt>
       <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
@@ -187,6 +192,9 @@ const PAGE_HEADER_ONLY: &str = "\
     .span-changed {
       background: #d0e4f8;
     }
+    .line-modified {
+      background: #d0e4f8;
+    }
   </style>
 </head>
 <body>
@@ -217,6 +225,8 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>line modified</dt>
+      <dd class=\"line-modified\">light blue</dd>
       <dt>identifier renamed</dt>
       <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
@@ -466,6 +476,9 @@ const PAGE_WITH_LINES: &str = "\
     .span-changed {
       background: #d0e4f8;
     }
+    .line-modified {
+      background: #d0e4f8;
+    }
   </style>
 </head>
 <body>
@@ -509,6 +522,8 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"named-block-added\">stronger green</dd>
       <dt>named block removed</dt>
       <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>line modified</dt>
+      <dd class=\"line-modified\">light blue</dd>
       <dt>identifier renamed</dt>
       <dd class=\"span-changed\">light blue</dd>
       <dt>constant changed</dt>
@@ -563,6 +578,10 @@ const PAGE_WITH_LINES: &str = "\
         <tr>
           <td class=\"line-removed\"><pre>gone</pre></td>
           <td>&nbsp;</td>
+        </tr>
+        <tr>
+          <td>&nbsp;</td>
+          <td class=\"line-modified\"><pre>kept secret</pre></td>
         </tr>
         <tr>
           <td>&nbsp;</td>
@@ -633,6 +652,8 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
     assert!(stdout.contains("expression change"));
+    assert!(stdout.contains("line modification"));
+    assert!(!stdout.contains("left out of these columns"));
     assert!(!stdout.contains("light green"));
     assert!(!stdout.contains("light blue"));
 }
@@ -985,6 +1006,100 @@ changes:
         "<td><pre>    let path = <span class=\"span-changed\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td><pre>    let path = <span class=\"span-changed\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
     ), "{page}");
     assert!(!page.contains("span-changed\"> = "), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shows_a_modified_line_from_the_old_source() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-mod-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "let value = 1;\n    let trailing = 1;\nfirst\nsecond\n",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: line-modified
+    scope: \"src/main.rs\"
+    details:
+      old: 1
+      lines: +0
+      new: 1
+      text: \"    let value = 1;\"
+      isWhitespace: true
+  - type: line-modified
+    scope: \"src/main.rs\"
+    details:
+      old: 2
+      lines: +0
+      new: 2
+      text: \"    let trailing = 1; \"
+      isWhitespace: true
+  - type: line-modified
+    scope: \"src/main.rs\"
+    details:
+      old: 3
+      lines: +0
+      new: 3
+      text: \"alpha\\nbeta\"
+",
+    )
+    .unwrap();
+
+    let with_old = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td class=\"line-modified\"><pre>let value = 1;</pre></td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td class=\"line-modified\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-modified\"><pre>    let trailing = 1; </pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td class=\"line-modified\"><pre>first\nsecond</pre></td>\n          <td class=\"line-modified\"><pre>alpha\nbeta</pre></td>"
+    ), "{page}");
+
+    let new_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(new_only.stderr).expect("stderr was not utf-8");
+    assert!(new_only.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains(
+        "<td>&nbsp;</td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
+    ), "{page}");
+    assert!(
+        !page.contains("<td class=\"line-modified\"><pre>let value = 1;</pre></td>"),
+        "{page}"
+    );
+
+    fs::write(old.join("src/main.rs"), "only one\n").unwrap();
+    let missing = run(&[
+        "--html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(missing.stderr).expect("stderr was not utf-8");
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr.contains("outside src/main.rs"), "{stderr}");
 
     let _ = fs::remove_dir_all(root);
 }

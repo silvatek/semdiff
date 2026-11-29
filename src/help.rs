@@ -64,7 +64,10 @@ Arguments
       relative to it. It must be a directory. A file is reported as \"not a
       directory\". When it is given, an identifier rename, a constant change,
       and an expression change include the rest of the old line. Only the
-      changed piece is marked. Without it, the cell shows that piece alone.
+      changed piece is marked. A line modification shows the old line on the
+      left and the new text on the right. Without the old source, a span
+      shows that piece alone, and a line modification leaves the left column
+      blank.
 
   <semdif>
       The semdif to apply, or the semdif --html shows. A path of - reads it
@@ -114,7 +117,9 @@ Arguments
       in the same columns, and its recorded text stays in one cell. An
       identifier rename, a constant change, and an expression change put
       the old text in the left column and the new text in the right. A
-      line modification is left out of these columns. A directory-scoped
+      line modification puts the new text in the right column. With an old
+      source, the left column is the old line. Without an old source, that
+      column stays blank. A directory-scoped
       identifier rename has no line of its own. With an old source, each
       line under that directory that uses the old name is shown in that
       file, and only the name is marked. Without an old source, the two
