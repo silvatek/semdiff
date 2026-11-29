@@ -1,10 +1,6 @@
 //! How widely a change applies, and how a semdif scope string is read back.
 
 /// How widely a change applies.
-///
-/// `scope_str` is the text a semdif writes as `scope`. Every kind stores that
-/// text here, so a semdif and a sort can borrow it without asking which kind
-/// this is. [`ScopeKind`] holds what differs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
     scope_str: String,
@@ -12,9 +8,6 @@ pub(crate) struct Scope {
 }
 
 /// What distinguishes one scope from another.
-///
-/// The semdif text lives on [`Scope`]. A directory and a file use that text
-/// as their path. A named block and a line span also name the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ScopeKind {
     /// The whole tree.
@@ -43,8 +36,6 @@ impl Scope {
     }
 
     /// A directory scope.
-    ///
-    /// The path of the whole tree is [`ScopeKind::Global`].
     pub(crate) fn directory(path: &str) -> Self {
         if path == "." {
             Self::global()
@@ -108,9 +99,6 @@ impl Scope {
     }
 
     /// The path this scope names.
-    ///
-    /// A file, a named block, and a line span name the file. A directory and
-    /// the whole tree name themselves.
     pub(crate) fn path(&self) -> &str {
         match &self.kind {
             ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => file,
@@ -130,8 +118,7 @@ impl Scope {
 
     /// The first old line, when this scope names lines.
     ///
-    /// A scope with no lines reports 0. A directory-scoped rename uses that
-    /// same position.
+    /// A scope with no lines reports 0.
     pub(crate) fn start(&self) -> usize {
         match &self.kind {
             ScopeKind::Lines { start, .. } => *start,
@@ -160,7 +147,6 @@ impl Scope {
     /// This file tightened to the named block `name`.
     ///
     /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
-    /// A line span widens with [`Scope::parent`] before it can name a block.
     pub(crate) fn at_block(&self, name: &str) -> Result<Scope, &Scope> {
         match &self.kind {
             ScopeKind::File => Ok(Scope::block(self.path(), name)),
@@ -171,9 +157,6 @@ impl Scope {
     /// This file tightened to the old lines `start` through `end`.
     ///
     /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
-    ///
-    /// The diff still builds the first line scope from a path, so a caller
-    /// that already holds a file scope is what tightens through this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn at_lines(&self, start: usize, end: usize) -> Result<Scope, &Scope> {
         match &self.kind {
@@ -197,14 +180,6 @@ impl Scope {
     }
 
     /// The next wider scope.
-    ///
-    /// A named block and a line span widen to their file. A file widens to
-    /// the directory that contains it, and a directory widens to its parent.
-    /// A file or directory at the top of the tree widens to the whole tree.
-    /// The whole tree stays as it is.
-    ///
-    /// The diff still builds the first scope from a path, so a caller that
-    /// already holds a scope is what widens through this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn parent(&self) -> Scope {
         match &self.kind {
@@ -241,7 +216,7 @@ impl PartialEq<str> for Scope {
 /// The file and old lines named by a span scope.
 ///
 /// The lines are 1-based lines in the old file, and the end is not before the
-/// start. A colon that belongs to the path stays part of the path.
+/// start.
 pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
     let Some((path, lines)) = scope.rsplit_once(':') else {
         return Err(span_scope_error(scope));
@@ -254,10 +229,6 @@ pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
 }
 
 /// Reads an identifier-rename or import-moved scope.
-///
-/// A scope that names old lines is a line span. A scope with no line numbers
-/// is the directory those files share. The whole tree is [`ScopeKind::Global`].
-/// A line number that is not a real line is an error.
 pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err(span_scope_error(scope));
@@ -271,8 +242,6 @@ pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
 }
 
 /// A file, or a named block in that file.
-///
-/// A named block records the block's name. Any other text is the file path.
 pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
@@ -284,10 +253,6 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
 }
 
 /// Reads the scope of a file or directory change.
-///
-/// The usual scope is the whole tree. A path with no line numbers is a
-/// directory, so the change can be limited to the directory that contains
-/// its path. A span names old lines. A named block names that block.
 pub(crate) fn parse_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
