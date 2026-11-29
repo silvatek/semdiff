@@ -57,6 +57,14 @@ const PAGE_START: &str = "\
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
     }
+    .line-number {
+      width: 1%;
+      color: #666;
+      white-space: nowrap;
+    }
+    .line-number pre {
+      text-align: right;
+    }
     pre {
       margin: 0;
       white-space: pre-wrap;
@@ -279,7 +287,8 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// A directory-scoped identifier rename is shown in each file under that
 /// directory when the old source is set, and as the two names under the
 /// directory when it is not. When `old` is set, a replaced span is drawn
-/// inside the old line, and only the changed piece is marked.
+/// inside the old line, and only the changed piece is marked. A narrow
+/// column before each text column numbers the lines on that side.
 fn write_files(
     page: &mut String,
     changes: &ChangeList,
@@ -296,7 +305,7 @@ fn write_file(page: &mut String, file: &str, rows: &[LineRow<'_>]) {
     page.push_str("  <section>\n    <h2>");
     page.push_str(&escape(file));
     page.push_str(
-        "</h2>\n    <table>\n      <thead>\n        <tr>\n          <th>old</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
+        "</h2>\n    <table>\n      <thead>\n        <tr>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>old</th>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
     );
     write_rows(page, rows);
     page.push_str("      </tbody>\n    </table>\n  </section>\n");
@@ -312,10 +321,46 @@ fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
 /// One added, removed, or replaced run.
 fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("        <tr>\n          ");
+    write_number(page, row.old.as_ref(), row.old_line);
+    page.push_str("\n          ");
     write_side(page, row.old.as_ref(), row.class);
+    page.push_str("\n          ");
+    write_number(page, row.new.as_ref(), row.new_line);
     page.push_str("\n          ");
     write_side(page, row.new.as_ref(), row.class);
     page.push_str("\n        </tr>\n");
+}
+
+/// The line numbers beside one side.
+///
+/// A run of lines numbers each line from `start`. A blank side, and a side
+/// whose record has no line number, keeps an empty cell so the row holds
+/// its height.
+fn write_number(page: &mut String, side: Option<&Side<'_>>, start: Option<usize>) {
+    let lines = side_lines(side);
+    let Some(start) = start.filter(|line| *line > 0 && lines > 0) else {
+        page.push_str("<td class=\"line-number\">&nbsp;</td>");
+        return;
+    };
+    page.push_str("<td class=\"line-number\"><pre>");
+    for offset in 0..lines {
+        if offset > 0 {
+            page.push('\n');
+        }
+        page.push_str(&start.saturating_add(offset).to_string());
+    }
+    page.push_str("</pre></td>");
+}
+
+/// How many lines this side shows.
+fn side_lines(side: Option<&Side<'_>>) -> usize {
+    match side {
+        None => 0,
+        Some(Side::Whole(text)) => text.split('\n').count(),
+        Some(Side::Parts(parts)) => {
+            1 + parts.iter().filter(|part| part.text.contains('\n')).count()
+        }
+    }
 }
 
 /// One column of a row.
@@ -427,6 +472,8 @@ fn name_row<'a>(directory: &str, old_name: &'a str, new_name: &'a str) -> (Strin
         LineRow {
             old: Some(Side::Whole(Cow::Borrowed(old_name))),
             new: Some(Side::Whole(Cow::Borrowed(new_name))),
+            old_line: None,
+            new_line: None,
             class: "span-changed",
         },
     )
@@ -462,8 +509,8 @@ fn rename_rows<'a>(
         return Ok(Vec::new());
     };
     let mut rows = Vec::new();
-    for line in lines {
-        rows.extend(rename_row(file, &line, old_name, new_name)?);
+    for (index, line) in lines.iter().enumerate() {
+        rows.extend(rename_row(file, index + 1, line, old_name, new_name)?);
     }
     Ok(rows)
 }
@@ -471,6 +518,7 @@ fn rename_rows<'a>(
 /// The row for one line that uses `old_name`, when it does.
 fn rename_row<'a>(
     file: &str,
+    line_no: usize,
     line: &str,
     old_name: &'a str,
     new_name: &'a str,
@@ -486,6 +534,8 @@ fn rename_row<'a>(
         LineRow {
             old: Some(Side::Parts(old_parts)),
             new: Some(Side::Parts(new_parts)),
+            old_line: Some(line_no),
+            new_line: None,
             class: "span-changed",
         },
     )))
@@ -531,13 +581,18 @@ fn modified_row<'a>(
     let Some(file) = change.changed_file() else {
         return Err(format!("{} names no file", change.kind()));
     };
-    let (start, _) = edit.position();
+    let (old_line, new_line) = recorded_lines(change);
+    let Some(start) = old_line else {
+        return Err(format!("line 0 is outside {file}"));
+    };
     let Some(old) = old else {
         return Ok(Some((
             file,
             LineRow {
                 old: None,
                 new: Some(Side::Whole(Cow::Borrowed(text))),
+                old_line,
+                new_line,
                 class: "line-modified",
             },
         )));
@@ -548,6 +603,8 @@ fn modified_row<'a>(
         LineRow {
             old: Some(Side::Whole(Cow::Owned(old_text))),
             new: Some(Side::Whole(Cow::Borrowed(text))),
+            old_line,
+            new_line,
             class: "line-modified",
         },
     )))
@@ -589,12 +646,15 @@ fn replaced_row<'a>(
     let Some(file) = change.changed_file() else {
         return Ok(None);
     };
+    let (old_line, new_line) = recorded_lines(change);
     let Some(old) = old else {
         return Ok(Some((
             file,
             LineRow {
                 old: Some(Side::Whole(Cow::Borrowed(old_text))),
                 new: Some(Side::Whole(Cow::Borrowed(new_text))),
+                old_line,
+                new_line,
                 class: "span-changed",
             },
         )));
@@ -605,6 +665,8 @@ fn replaced_row<'a>(
         LineRow {
             old: Some(Side::Parts(old_parts)),
             new: Some(Side::Parts(new_parts)),
+            old_line,
+            new_line,
             class: "span-changed",
         },
     )))
@@ -766,21 +828,62 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
         _ => return None,
     };
     let file = change.changed_file()?;
+    let (old_line, new_line) = recorded_lines(change);
     Some((
         file,
         LineRow {
             old: old.map(|text| Side::Whole(Cow::Borrowed(text))),
             new: new.map(|text| Side::Whole(Cow::Borrowed(text))),
+            old_line,
+            new_line,
             class,
         },
     ))
 }
 
+/// The first old line and the first new line a row can number.
+///
+/// An added line has a new number only. A removed line has an old number
+/// only. A modification has both. A span of one line has both. A span of
+/// several lines has the old number, because the record does not name one
+/// new line. Zero means the record has no such number.
+fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
+    let Some(edit) = change.line_edit() else {
+        return (None, None);
+    };
+    let (old, new) = edit.position();
+    let old = nonzero(old);
+    let new = nonzero(new);
+    match change.kind() {
+        "line-added" | "named-block-added" => (None, new),
+        "line-removed" | "named-block-removed" => (old, None),
+        "line-modified" => (old, new),
+        "identifier-renamed" | "constant-changed" | "expression-changed" => {
+            if change.scope().is_single() {
+                (old, new)
+            } else {
+                (old, None)
+            }
+        }
+        _ => (None, None),
+    }
+}
+
+/// A line number the record actually stored.
+fn nonzero(line: usize) -> Option<usize> {
+    (line > 0).then_some(line)
+}
+
 /// The text of one run, the side or sides that carry it, and the color of
 /// those cells.
+///
+/// `old_line` and `new_line` are the first line on that side. A run numbers
+/// each following line from there. `None` means that side has no number.
 struct LineRow<'a> {
     old: Option<Side<'a>>,
     new: Option<Side<'a>>,
+    old_line: Option<usize>,
+    new_line: Option<usize>,
     class: &'static str,
 }
 
