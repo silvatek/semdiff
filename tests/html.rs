@@ -615,7 +615,7 @@ const PAGE_WITH_LINES: &str = "\
         <tr>
           <td class=\"line-number\"><pre>4
 5</pre></td>
-          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;fn old() {&#10;}\"><pre>fn old() {
+          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old&#10;fn old() {&#10;}\"><pre>fn old() {
 }</pre></td>
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
@@ -625,7 +625,7 @@ const PAGE_WITH_LINES: &str = "\
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>6
 7</pre></td>
-          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;fn step(&amp;self) {&#10;}\"><pre>fn step(&amp;self) {
+          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step&#10;fn step(&amp;self) {&#10;}\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
       </tbody>
@@ -1025,6 +1025,12 @@ changes:
     let call = page.rfind("fibonacci</span>()").expect("later call");
     assert!(first < added, "{page}");
     assert!(added < call, "{page}");
+    assert!(
+        page.contains(
+            "title=\"line-added&#10;scope: src/main.rs&#10;is comment&#10;// Print Fibonacci numbers.\""
+        ),
+        "{page}"
+    );
 
     let _ = fs::remove_dir_all(root);
 }
@@ -1317,10 +1323,10 @@ changes:
     assert!(with_old.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;    let value = 1;\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;    let value = 1;\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace&#10;    let value = 1;\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace&#10;    let value = 1;\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;    let trailing = 1; \"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;    let trailing = 1; \"><pre>    let trailing = 1; </pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace&#10;    let trailing = 1; \"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace&#10;    let trailing = 1; \"><pre>    let trailing = 1; </pre></td>"
     ), "{page}");
     assert!(page.contains(
         "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;alpha&#10;beta\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;alpha&#10;beta\"><pre>alpha\nbeta</pre></td>"
@@ -1331,7 +1337,7 @@ changes:
     assert!(new_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;    let value = 1;\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace&#10;    let value = 1;\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(!page.contains("<pre>let value = 1;</pre>"), "{page}");
 

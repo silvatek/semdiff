@@ -13,7 +13,9 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, Scope};
+use super::{
+    applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope,
+};
 
 use crate::dialect::BlockCategory;
 use crate::filesystem::FileSystem;
@@ -885,6 +887,13 @@ impl Change for NamedBlockAdded {
     fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
+
+    fn named_block(&self) -> Option<NamedBlock<'_>> {
+        Some(NamedBlock {
+            category: self.category.as_str(),
+            name: &self.name,
+        })
+    }
 }
 
 impl Content for NamedBlockAdded {
@@ -996,6 +1005,13 @@ impl Change for NamedBlockRemoved {
 
     fn lines_removed(&self) -> usize {
         line_count(&self.body.text)
+    }
+
+    fn named_block(&self) -> Option<NamedBlock<'_>> {
+        Some(NamedBlock {
+            category: self.category.as_str(),
+            name: &self.name,
+        })
     }
 }
 
