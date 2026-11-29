@@ -1152,7 +1152,7 @@ mod tests {
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
         IdentifierRenamed, ImportMoved, SourceText,
     };
-    use crate::change::{parse_rename_scope, parse_span_scope, ChangeList, Scope};
+    use crate::change::{parse_rename_scope, parse_span_scope, ChangeList, Scope, ScopeKind};
 
     /// The list after renames in one file have been merged.
     fn spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
@@ -1297,8 +1297,8 @@ mod tests {
         assert_eq!(parse_rename_scope(".").unwrap(), Scope::global());
         assert!(parse_rename_scope("src/main.rs:0").is_err());
         assert!(matches!(
-            parse_rename_scope("src/main.rs:4").unwrap(),
-            Scope::Lines { .. }
+            parse_rename_scope("src/main.rs:4").unwrap().kind(),
+            ScopeKind::Lines { .. }
         ));
     }
 

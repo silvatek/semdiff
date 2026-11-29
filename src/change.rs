@@ -40,29 +40,34 @@ use crate::Strings;
 
 /// How widely a change applies.
 ///
-/// The written form is what a semdif stores as `scope`. Every variant stores
-/// that text in `scope_str`, so a semdif and a sort can borrow it.
-/// [`Scope::Global`] is the whole tree, written `.`. A directory is its path.
-/// A file is its path. A change inside a named block is written `path[Name]`.
-/// A span is one old line, written `path:line`, or a run of old lines, written
-/// `path:start-end`.
+/// `scope_str` is the text a semdif writes as `scope`. Every kind of scope
+/// stores that text here, so a semdif and a sort can borrow it without asking
+/// which kind this is. [`ScopeKind`] holds what differs. The whole tree is
+/// written `.`. A directory is its path. A file is its path. A change inside
+/// a named block is written `path[Name]`. A span is one old line, written
+/// `path:line`, or a run of old lines, written `path:start-end`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Scope {
-    /// The whole tree. `scope_str` is `.`.
-    Global { scope_str: String },
-    /// A directory that holds the files a change covers. `scope_str` is that path.
-    Directory { scope_str: String },
-    /// One file. `scope_str` is that path.
-    File { scope_str: String },
-    /// A change inside a named block. `scope_str` is `path[Name]`.
-    Block {
-        scope_str: String,
-        file: String,
-        name: String,
-    },
-    /// Old lines of one file. `scope_str` is `path:line` or `path:start-end`.
+pub(crate) struct Scope {
+    scope_str: String,
+    kind: ScopeKind,
+}
+
+/// What distinguishes one scope from another.
+///
+/// The semdif text lives on [`Scope`]. A directory and a file use that text
+/// as their path. A named block and a line span also name the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ScopeKind {
+    /// The whole tree. The scope text is `.`.
+    Global,
+    /// A directory that holds the files a change covers.
+    Directory,
+    /// One file.
+    File,
+    /// A change inside a named block. `name` is that block.
+    Block { file: String, name: String },
+    /// Old lines of one file. `start` and `end` are 1-based lines in the old file.
     Lines {
-        scope_str: String,
         file: String,
         start: usize,
         end: usize,
@@ -72,28 +77,31 @@ pub(crate) enum Scope {
 impl Scope {
     /// The whole tree, written `.`.
     pub(crate) fn global() -> Self {
-        Scope::Global {
+        Scope {
             scope_str: ".".to_string(),
+            kind: ScopeKind::Global,
         }
     }
 
     /// A directory scope.
     ///
-    /// `.` is [`Scope::Global`], the whole tree.
+    /// `.` is [`ScopeKind::Global`], the whole tree.
     pub(crate) fn directory(path: &str) -> Self {
         if path == "." {
             Self::global()
         } else {
-            Scope::Directory {
+            Scope {
                 scope_str: path.to_string(),
+                kind: ScopeKind::Directory,
             }
         }
     }
 
     /// A change that applies to one file.
     pub(crate) fn file(path: &str) -> Self {
-        Scope::File {
+        Scope {
             scope_str: path.to_string(),
+            kind: ScopeKind::File,
         }
     }
 
@@ -101,10 +109,12 @@ impl Scope {
     ///
     /// `name` is that block.
     pub(crate) fn block(file: &str, name: &str) -> Self {
-        Scope::Block {
+        Scope {
             scope_str: format!("{file}[{name}]"),
-            file: file.to_string(),
-            name: name.to_string(),
+            kind: ScopeKind::Block {
+                file: file.to_string(),
+                name: name.to_string(),
+            },
         }
     }
 
@@ -122,44 +132,43 @@ impl Scope {
         } else {
             format!("{path}:{start}-{end}")
         };
-        Scope::Lines {
+        Scope {
             scope_str,
-            file: path.to_string(),
-            start,
-            end,
+            kind: ScopeKind::Lines {
+                file: path.to_string(),
+                start,
+                end,
+            },
         }
     }
 
     /// The text written as `scope` in a semdif.
     pub(crate) fn as_str(&self) -> &str {
-        match self {
-            Scope::Global { scope_str }
-            | Scope::Directory { scope_str }
-            | Scope::File { scope_str }
-            | Scope::Block { scope_str, .. }
-            | Scope::Lines { scope_str, .. } => scope_str,
-        }
+        &self.scope_str
+    }
+
+    /// What distinguishes this scope from the others.
+    pub(crate) fn kind(&self) -> &ScopeKind {
+        &self.kind
     }
 
     /// The path this scope names.
     ///
     /// A file, a named block, and a line span name the file. A directory names
-    /// itself. [`Scope::Global`] is `.`.
+    /// itself. [`ScopeKind::Global`] is `.`.
     pub(crate) fn path(&self) -> &str {
-        match self {
-            Scope::Global { scope_str }
-            | Scope::Directory { scope_str }
-            | Scope::File { scope_str } => scope_str,
-            Scope::Block { file, .. } | Scope::Lines { file, .. } => file,
+        match &self.kind {
+            ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => file,
+            ScopeKind::Global | ScopeKind::Directory | ScopeKind::File => &self.scope_str,
         }
     }
 
     /// The directory this scope covers, when it is not limited to one file.
     ///
-    /// [`Scope::Global`] covers the whole tree and is written `.`.
+    /// [`ScopeKind::Global`] covers the whole tree and is written `.`.
     pub(crate) fn directory_path(&self) -> Option<&str> {
-        match self {
-            Scope::Global { scope_str } | Scope::Directory { scope_str } => Some(scope_str),
+        match &self.kind {
+            ScopeKind::Global | ScopeKind::Directory => Some(&self.scope_str),
             _ => None,
         }
     }
@@ -169,8 +178,8 @@ impl Scope {
     /// A scope with no lines reports 0. A directory-scoped rename uses that
     /// same position.
     pub(crate) fn start(&self) -> usize {
-        match self {
-            Scope::Lines { start, .. } => *start,
+        match &self.kind {
+            ScopeKind::Lines { start, .. } => *start,
             _ => 0,
         }
     }
@@ -179,16 +188,16 @@ impl Scope {
     ///
     /// A scope with no lines reports 0. A single line has the same start and end.
     pub(crate) fn end(&self) -> usize {
-        match self {
-            Scope::Lines { end, .. } => *end,
+        match &self.kind {
+            ScopeKind::Lines { end, .. } => *end,
             _ => 0,
         }
     }
 
     /// Whether this scope names exactly one old line.
     pub(crate) fn is_single(&self) -> bool {
-        match self {
-            Scope::Lines { start, end, .. } => start == end,
+        match &self.kind {
+            ScopeKind::Lines { start, end, .. } => start == end,
             _ => false,
         }
     }
@@ -225,7 +234,7 @@ pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
 /// Reads an identifier-rename or import-moved scope.
 ///
 /// `path:line` and `path:start-end` are line spans. A scope with no line
-/// numbers is the directory those files share. `.` is [`Scope::Global`], the
+/// numbers is the directory those files share. `.` is [`ScopeKind::Global`], the
 /// whole tree. A line number that is not a real line is an error.
 pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
@@ -255,7 +264,7 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
 
 /// Reads a scope written on a file or directory change.
 ///
-/// [`Scope::Global`] is the usual scope, written `.`. A path with no line numbers is
+/// [`ScopeKind::Global`] is the usual scope, written `.`. A path with no line numbers is
 /// a directory, so the change can be limited to the directory that contains
 /// its path. A line span is `path:line` or `path:start-end`. A named block is
 /// `path[Name]`.
@@ -338,7 +347,7 @@ pub(crate) trait Change {
     ///
     /// A change to one file returns that file. A change that covers several
     /// files returns the directory that limits where it is applied. A change
-    /// of the tree itself returns [`Scope::Global`] unless a narrower scope was stored.
+    /// of the tree itself returns [`ScopeKind::Global`] unless a narrower scope was stored.
     fn scope(&self) -> &Scope;
 
     /// The pair used to order changes before they are written.
@@ -739,21 +748,16 @@ pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_file_scope, Scope};
+    use super::{parse_file_scope, Scope, ScopeKind};
 
     #[test]
     fn a_method_scope_names_the_file_and_the_block() {
-        match parse_file_scope("src/main.rs[Count]").unwrap() {
-            Scope::Block {
-                file,
-                name,
-                scope_str,
-            } => {
-                assert_eq!(scope_str, "src/main.rs[Count]");
-                assert_eq!(file, "src/main.rs");
-                assert_eq!(name, "Count");
-            }
-            other => panic!("method scope parsed as {other}"),
+        let scope = parse_file_scope("src/main.rs[Count]").unwrap();
+        assert_eq!(scope.as_str(), "src/main.rs[Count]");
+        assert_eq!(scope.path(), "src/main.rs");
+        match scope.kind() {
+            ScopeKind::Block { name, .. } => assert_eq!(name, "Count"),
+            other => panic!("named block parsed as {other:?}"),
         }
         assert_eq!(
             parse_file_scope("src/main.rs").unwrap(),

@@ -10,7 +10,7 @@ use crate::change::{
     parse_file_scope, parse_rename_scope, parse_scope, parse_span_scope, Change, ChangeList,
     ConstantChanged, DirectoryAdded, DirectoryDeleted, FileAdded, FileChanged, FileDeleted,
     FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved,
-    NamedBlockAdded, NamedBlockRemoved, Scope,
+    NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -498,23 +498,20 @@ fn parse_identifier_renamed(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "identifier-renamed")?;
     let newname = required(&fields, "newname", "identifier-renamed")?;
-    match parse_rename_scope(&scope)? {
-        parsed @ Scope::Lines { .. } => {
-            let new = if parsed.is_single() {
-                Some(required_line(&fields, "new", "identifier-renamed")?)
-            } else {
-                None
-            };
-            changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
-        }
-        parsed @ (Scope::Global { .. } | Scope::Directory { .. }) => {
-            changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
-        }
-        parsed => {
-            return Err(format!(
-                "identifier-renamed scope must be a directory or lines, not {parsed}"
-            ));
-        }
+    let parsed = parse_rename_scope(&scope)?;
+    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
+        let new = if parsed.is_single() {
+            Some(required_line(&fields, "new", "identifier-renamed")?)
+        } else {
+            None
+        };
+        changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
+    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
+        changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
+    } else {
+        return Err(format!(
+            "identifier-renamed scope must be a directory or lines, not {parsed}"
+        ));
     }
     Ok(())
 }
@@ -526,23 +523,20 @@ fn parse_import_moved(
 ) -> Result<(), String> {
     let oldname = required(&fields, "oldname", "import-moved")?;
     let newname = required(&fields, "newname", "import-moved")?;
-    match parse_rename_scope(&scope)? {
-        parsed @ Scope::Lines { .. } => {
-            let new = if parsed.is_single() {
-                Some(required_line(&fields, "new", "import-moved")?)
-            } else {
-                None
-            };
-            changes.add(ImportMoved::recorded(parsed, new, oldname, newname));
-        }
-        parsed @ (Scope::Global { .. } | Scope::Directory { .. }) => {
-            changes.add(ImportMoved::directory(parsed, oldname, newname));
-        }
-        parsed => {
-            return Err(format!(
-                "import-moved scope must be a directory or lines, not {parsed}"
-            ));
-        }
+    let parsed = parse_rename_scope(&scope)?;
+    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
+        let new = if parsed.is_single() {
+            Some(required_line(&fields, "new", "import-moved")?)
+        } else {
+            None
+        };
+        changes.add(ImportMoved::recorded(parsed, new, oldname, newname));
+    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
+        changes.add(ImportMoved::directory(parsed, oldname, newname));
+    } else {
+        return Err(format!(
+            "import-moved scope must be a directory or lines, not {parsed}"
+        ));
     }
     Ok(())
 }
