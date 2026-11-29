@@ -46,6 +46,7 @@ use crate::Strings;
 /// written `.`. A directory is its path. A file is its path. A change inside
 /// a named block is written `path[Name]`. A span is one old line, written
 /// `path:line`, or a run of old lines, written `path:start-end`.
+/// [`Scope::parent`] widens a scope. A file can be tightened through [`FileScope`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
     scope_str: String,
@@ -200,6 +201,69 @@ impl Scope {
             ScopeKind::Lines { start, end, .. } => start == end,
             _ => false,
         }
+    }
+
+    /// This scope when it names one file.
+    pub(crate) fn as_file(&self) -> Option<FileScope<'_>> {
+        match self.kind {
+            ScopeKind::File => Some(FileScope { scope: self }),
+            _ => None,
+        }
+    }
+
+    /// The next wider scope.
+    ///
+    /// A named block and a line span widen to their file. A file widens to
+    /// the directory that contains it, and a directory widens to its parent.
+    /// A file or directory at the top of the tree widens to the whole tree.
+    /// The whole tree stays as it is.
+    ///
+    /// The diff still builds the first scope from a path, so a caller that
+    /// already holds a scope is what widens through this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn parent(&self) -> Scope {
+        match &self.kind {
+            ScopeKind::Global => Scope::global(),
+            ScopeKind::Directory | ScopeKind::File => containing_directory(&self.scope_str),
+            ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => Scope::file(file),
+        }
+    }
+}
+
+/// A [`Scope`] that names one file.
+///
+/// Tightening starts here. [`FileScope::at_block`] names a block in the file,
+/// and [`FileScope::at_lines`] names old lines of it.
+pub(crate) struct FileScope<'a> {
+    scope: &'a Scope,
+}
+
+impl FileScope<'_> {
+    /// This file tightened to the named block `name`, written `path[Name]`.
+    pub(crate) fn at_block(&self, name: &str) -> Scope {
+        Scope::block(self.scope.path(), name)
+    }
+
+    /// This file tightened to the old lines `start` through `end`.
+    ///
+    /// One line is written `path:line`. A run is written `path:start-end`.
+    ///
+    /// The diff still builds the first line scope from a path, so a caller
+    /// that already holds a file scope is what tightens through this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn at_lines(&self, start: usize, end: usize) -> Scope {
+        Scope::lines(self.scope.path(), start, end)
+    }
+}
+
+/// The directory that contains `path`, or the whole tree when `path` is at the top.
+#[cfg_attr(not(test), allow(dead_code))]
+fn containing_directory(path: &str) -> Scope {
+    match path.rsplit_once('/') {
+        Some((directory, name)) if !directory.is_empty() && !name.is_empty() => {
+            Scope::directory(directory)
+        }
+        _ => Scope::global(),
     }
 }
 
@@ -767,5 +831,33 @@ mod tests {
             parse_file_scope("src/main.rs[Count").unwrap().as_str(),
             "src/main.rs[Count"
         );
+    }
+
+    #[test]
+    fn a_scope_widens_to_its_parent_and_a_file_can_tighten() {
+        let file = Scope::file("src/main.rs");
+        let file_scope = file.as_file().expect("file");
+        assert_eq!(file.parent(), Scope::directory("src"));
+        assert_eq!(
+            Scope::file("src/pkg/main.rs").parent(),
+            Scope::directory("src/pkg")
+        );
+        assert_eq!(
+            Scope::directory("src/pkg").parent(),
+            Scope::directory("src")
+        );
+        assert_eq!(Scope::file("main.rs").parent(), Scope::global());
+        assert_eq!(Scope::directory("src").parent(), Scope::global());
+        assert_eq!(Scope::global().parent(), Scope::global());
+
+        let lines = file_scope.at_lines(4, 6);
+        assert_eq!(lines, Scope::lines("src/main.rs", 4, 6));
+        assert_eq!(lines.parent(), file);
+        assert_eq!(file_scope.at_lines(4, 4), Scope::line("src/main.rs", 4));
+
+        let block = file_scope.at_block("Count");
+        assert_eq!(block, Scope::block("src/main.rs", "Count"));
+        assert_eq!(block.parent(), file);
+        assert!(Scope::global().as_file().is_none());
     }
 }

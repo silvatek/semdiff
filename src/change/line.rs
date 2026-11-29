@@ -541,10 +541,8 @@ fn named_block_replacing(
     let lines = file_lines(sources, change.scope().path())?;
     let block = file_block(change.scope().path(), lines, at)?;
     let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
-    // The file scope stays when the block is at the top of the file. A block
-    // inside another named block records that block, as `path[Name]`.
     let scope = match block.named.enclosing.as_deref() {
-        Some(name) => Scope::block(change.scope().path(), name),
+        Some(name) => change.scope().as_file()?.at_block(name),
         None => change.scope().clone(),
     };
     let record: Box<dyn Change> = if removal {
