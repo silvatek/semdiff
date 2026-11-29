@@ -59,6 +59,14 @@ const PAGE_WITH_SUMMARY: &str = "\
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
     }
+    .line-number {
+      width: 1%;
+      color: #666;
+      white-space: nowrap;
+    }
+    .line-number pre {
+      text-align: right;
+    }
     pre {
       margin: 0;
       white-space: pre-wrap;
@@ -172,6 +180,14 @@ const PAGE_HEADER_ONLY: &str = "\
       width: 50%;
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
+    }
+    .line-number {
+      width: 1%;
+      color: #666;
+      white-space: nowrap;
+    }
+    .line-number pre {
+      text-align: right;
     }
     pre {
       margin: 0;
@@ -457,6 +473,14 @@ const PAGE_WITH_LINES: &str = "\
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
     }
+    .line-number {
+      width: 1%;
+      color: #666;
+      white-space: nowrap;
+    }
+    .line-number pre {
+      text-align: right;
+    }
     pre {
       margin: 0;
       white-space: pre-wrap;
@@ -539,27 +563,39 @@ const PAGE_WITH_LINES: &str = "\
     <table>
       <thead>
         <tr>
+          <th class=\"line-number\">&nbsp;</th>
           <th>old</th>
+          <th class=\"line-number\">&nbsp;</th>
           <th>new</th>
         </tr>
       </thead>
       <tbody>
         <tr>
+          <td class=\"line-number\"><pre>1</pre></td>
           <td class=\"span-changed\"><pre>alpha</pre></td>
+          <td class=\"line-number\"><pre>1</pre></td>
           <td class=\"span-changed\"><pre>beta</pre></td>
         </tr>
         <tr>
+          <td class=\"line-number\"><pre>4
+5</pre></td>
           <td class=\"named-block-removed\"><pre>fn old() {
 }</pre></td>
+          <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
         </tr>
         <tr>
+          <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
+          <td class=\"line-number\"><pre>6
+7</pre></td>
           <td class=\"named-block-added\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
         <tr>
+          <td class=\"line-number\"><pre>2</pre></td>
           <td class=\"span-changed\"><pre>1</pre></td>
+          <td class=\"line-number\"><pre>2</pre></td>
           <td class=\"span-changed\"><pre>42</pre></td>
         </tr>
       </tbody>
@@ -570,25 +606,35 @@ const PAGE_WITH_LINES: &str = "\
     <table>
       <thead>
         <tr>
+          <th class=\"line-number\">&nbsp;</th>
           <th>old</th>
+          <th class=\"line-number\">&nbsp;</th>
           <th>new</th>
         </tr>
       </thead>
       <tbody>
         <tr>
+          <td class=\"line-number\"><pre>2</pre></td>
           <td class=\"line-removed\"><pre>gone</pre></td>
+          <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
         </tr>
         <tr>
+          <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
+          <td class=\"line-number\"><pre>1</pre></td>
           <td class=\"line-modified\"><pre>kept secret</pre></td>
         </tr>
         <tr>
+          <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
+          <td class=\"line-number\"><pre>2</pre></td>
           <td class=\"line-added\"><pre>a &lt; b</pre></td>
         </tr>
         <tr>
+          <td class=\"line-number\"><pre>3</pre></td>
           <td class=\"span-changed\"><pre>x &amp; y</pre></td>
+          <td class=\"line-number\"><pre>3</pre></td>
           <td class=\"span-changed\"><pre>x + y</pre></td>
         </tr>
       </tbody>
@@ -599,13 +645,17 @@ const PAGE_WITH_LINES: &str = "\
     <table>
       <thead>
         <tr>
+          <th class=\"line-number\">&nbsp;</th>
           <th>old</th>
+          <th class=\"line-number\">&nbsp;</th>
           <th>new</th>
         </tr>
       </thead>
       <tbody>
         <tr>
+          <td class=\"line-number\">&nbsp;</td>
           <td class=\"span-changed\"><pre>wide</pre></td>
+          <td class=\"line-number\">&nbsp;</td>
           <td class=\"span-changed\"><pre>broad</pre></td>
         </tr>
       </tbody>
@@ -791,13 +841,13 @@ fn reads_the_old_line_around_a_replaced_span() {
     assert!(with_old.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td><pre>    let <span class=\"span-changed\">alpha</span> = 1;</pre></td>\n          <td><pre>    let <span class=\"span-changed\">beta</span> = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\">alpha</span> = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\">beta</span> = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td><pre>    let alpha = <span class=\"span-changed\">1</span>;</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\">42</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\">1</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\">42</span>;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td><pre>    <span class=\"span-changed\">let</span> alpha = 1;</pre></td>\n          <td><pre>    <span class=\"span-changed\">let mut</span> alpha = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"span-changed\">let</span> alpha = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"span-changed\">let mut</span> alpha = 1;</pre></td>"
     ), "{page}");
     assert!(
         !page.contains("<td class=\"span-changed\"><pre>alpha</pre></td>"),
@@ -865,14 +915,14 @@ changes:
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>src/main.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td><pre>fn <span class=\"span-changed\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>fn <span class=\"span-changed\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td><pre>    <span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td><pre>    <span class=\"span-changed\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>    <span class=\"span-changed\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(page.contains("<h2>src/report.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td><pre>super::<span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\">&nbsp;</td>\n          <td><pre>super::<span class=\"span-changed\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(!page.contains("<h2>src</h2>"), "{page}");
     assert!(!page.contains("note.txt"), "{page}");
@@ -946,10 +996,10 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td><pre>let ready = <span class=\"span-changed\">true</span>;</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\">false</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\">true</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\">false</span>;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td><pre>const LIMIT: usize = <span class=\"span-changed\">10</span>;</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\">20</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\">10</span>;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\">20</span>;</pre></td>"
     ), "{page}");
     assert!(!page.contains(">1</span>0;"), "{page}");
     assert!(!page.contains(">20</span>0;"), "{page}");
@@ -1002,7 +1052,7 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td><pre>    let path = <span class=\"span-changed\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td><pre>    let path = <span class=\"span-changed\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"span-changed\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"span-changed\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
     ), "{page}");
     assert!(!page.contains("span-changed\"> = "), "{page}");
 
@@ -1068,13 +1118,13 @@ changes:
     assert!(with_old.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-modified\"><pre>let value = 1;</pre></td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-modified\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-modified\"><pre>    let trailing = 1; </pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\"><pre>    let trailing = 1; </pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-modified\"><pre>first\nsecond</pre></td>\n          <td class=\"line-modified\"><pre>alpha\nbeta</pre></td>"
+        "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\"><pre>alpha\nbeta</pre></td>"
     ), "{page}");
 
     let new_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
@@ -1082,7 +1132,7 @@ changes:
     assert!(new_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td>&nbsp;</td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(
         !page.contains("<td class=\"line-modified\"><pre>let value = 1;</pre></td>"),
@@ -1140,10 +1190,10 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td><pre><span class=\"span-changed\">alpha</span>\nkeep\n<span class=\"span-changed\">alpha</span></pre></td>"
+        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"span-changed\">alpha</span>\nkeep\n<span class=\"span-changed\">alpha</span></pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td><pre><span class=\"span-changed\">beta</span>\nkeep\n<span class=\"span-changed\">beta</span></pre></td>"
+        "<td class=\"line-number\">&nbsp;</td>\n          <td><pre><span class=\"span-changed\">beta</span>\nkeep\n<span class=\"span-changed\">beta</span></pre></td>"
     ), "{page}");
 
     let _ = fs::remove_dir_all(root);
