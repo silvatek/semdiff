@@ -29,7 +29,7 @@ pub(crate) use line::{
     LineRemoved, NamedBlockAdded, NamedBlockRemoved,
 };
 pub(crate) use scope::{
-    parse_file_scope, parse_rename_scope, parse_scope, parse_span_scope, Scope, ScopeKind,
+    is_lines, parse_block, parse_directory, parse_file, parse_lines, Scope, ScopeKind,
 };
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,

@@ -216,68 +216,63 @@ impl PartialEq<str> for Scope {
     }
 }
 
-/// The file and old lines named by a span scope.
+/// Old lines of one file.
 ///
-/// The lines are 1-based lines in the old file, and the end is not before the
-/// start.
-pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
+/// The lines are 1-based, and the end is not before the start.
+pub(crate) fn parse_lines(scope: &str) -> Result<Scope, String> {
     let Some((path, lines)) = scope.rsplit_once(':') else {
-        return Err(span_scope_error(scope));
+        return Err(lines_scope_error(scope));
     };
     if path.is_empty() {
-        return Err(span_scope_error(scope));
+        return Err(lines_scope_error(scope));
     }
-    let (start, end) = parse_line_span(lines).ok_or_else(|| span_scope_error(scope))?;
+    let (start, end) = parse_line_span(lines).ok_or_else(|| lines_scope_error(scope))?;
     Ok(Scope::lines(path, start, end))
 }
 
-/// Reads an identifier-rename or import-moved scope.
-pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
-    if scope.is_empty() {
-        return Err(span_scope_error(scope));
+/// Whether `scope` is written as old lines of a file.
+///
+/// A zero, or a range whose end comes first, still has this form. A caller
+/// that also accepts another kind uses this so that text stays an error from
+/// [`parse_lines`].
+pub(crate) fn is_lines(scope: &str) -> bool {
+    match scope.rsplit_once(':') {
+        Some((_, lines)) => is_line_shaped(lines),
+        None => false,
     }
-    if let Some((_, lines)) = scope.rsplit_once(':') {
-        if is_line_shaped(lines) {
-            return parse_span_scope(scope);
-        }
-    }
-    Ok(Scope::directory(scope))
 }
 
-/// A file, or a named block in that file.
-pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
-    if scope.is_empty() {
-        return Err("scope is empty".to_string());
-    }
-    if let Some(parsed) = parse_block_scope(scope) {
-        return Ok(parsed);
-    }
-    Ok(Scope::file(scope))
-}
-
-/// Reads the scope of a file or directory change.
-pub(crate) fn parse_scope(scope: &str) -> Result<Scope, String> {
-    if scope.is_empty() {
-        return Err("scope is empty".to_string());
-    }
-    if let Some((_, lines)) = scope.rsplit_once(':') {
-        if is_line_shaped(lines) {
-            return parse_span_scope(scope);
-        }
-    }
-    if let Some(parsed) = parse_block_scope(scope) {
-        return Ok(parsed);
-    }
-    Ok(Scope::directory(scope))
-}
-
-fn parse_block_scope(scope: &str) -> Option<Scope> {
+/// A named block, when `scope` is written as one.
+pub(crate) fn parse_block(scope: &str) -> Option<Scope> {
     let open = scope.rfind('[')?;
     let inside = scope[open + 1..].strip_suffix(']')?;
     if open == 0 || inside.is_empty() || inside.contains('[') {
         return None;
     }
     Some(Scope::block(&scope[..open], inside))
+}
+
+/// One file.
+///
+/// An empty path is an error. Text that also has the form of another kind is
+/// still a file path. The caller decides which kind it reads.
+pub(crate) fn parse_file(scope: &str) -> Result<Scope, String> {
+    if scope.is_empty() {
+        return Err("scope is empty".to_string());
+    }
+    Ok(Scope::file(scope))
+}
+
+/// A directory.
+///
+/// `.` is the whole tree. An empty path is an error. Text that also has the
+/// form of another kind is still a directory path. The caller decides which
+/// kind it reads.
+pub(crate) fn parse_directory(scope: &str) -> Result<Scope, String> {
+    if scope.is_empty() {
+        return Err("scope is empty".to_string());
+    }
+    Ok(Scope::directory(scope))
 }
 
 fn parse_line_span(lines: &str) -> Option<(usize, usize)> {
@@ -318,31 +313,70 @@ fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|character| character.is_ascii_digit())
 }
 
-fn span_scope_error(scope: &str) -> String {
+fn lines_scope_error(scope: &str) -> String {
     format!("span scope must be path:line or path:start-end, not {scope}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_file_scope, Scope, ScopeKind};
+    use super::{
+        is_lines, parse_block, parse_directory, parse_file, parse_lines, Scope, ScopeKind,
+    };
 
     #[test]
-    fn a_method_scope_names_the_file_and_the_block() {
-        let scope = parse_file_scope("src/main.rs[Count]").unwrap();
+    fn a_line_scope_names_the_file_and_the_old_lines() {
+        let scope = parse_lines("src/main.rs:37").unwrap();
+        assert_eq!(scope.as_str(), "src/main.rs:37");
+        assert_eq!(scope.path(), "src/main.rs");
+        assert_eq!(scope.start(), 37);
+        assert_eq!(scope.end(), 37);
+
+        let range = parse_lines("src/main.rs:35-38").unwrap();
+        assert_eq!(range.as_str(), "src/main.rs:35-38");
+        assert_eq!(range.start(), 35);
+        assert_eq!(range.end(), 38);
+
+        let colon = parse_lines("weird:name.rs:4").unwrap();
+        assert_eq!(colon.path(), "weird:name.rs");
+        assert_eq!(colon.start(), 4);
+
+        assert!(parse_lines("src/main.rs").is_err());
+        assert!(parse_lines("src/main.rs:0").is_err());
+        assert!(parse_lines("src/main.rs:46-37").is_err());
+        assert!(parse_lines(":1").is_err());
+        assert!(is_lines("src/main.rs:0"));
+        assert!(is_lines("src/main.rs:46-37"));
+        assert!(!is_lines("src/main.rs"));
+        assert!(!is_lines("src/main.rs:abc"));
+    }
+
+    #[test]
+    fn a_block_scope_names_the_file_and_the_block() {
+        let scope = parse_block("src/main.rs[Count]").unwrap();
         assert_eq!(scope.as_str(), "src/main.rs[Count]");
         assert_eq!(scope.path(), "src/main.rs");
         match scope.kind() {
             ScopeKind::Block { name, .. } => assert_eq!(name, "Count"),
             other => panic!("named block parsed as {other:?}"),
         }
+        assert!(parse_block("src/main.rs").is_none());
+        assert!(parse_block("src/main.rs[Count").is_none());
+    }
+
+    #[test]
+    fn a_file_scope_is_the_path_and_a_directory_scope_is_the_path() {
         assert_eq!(
-            parse_file_scope("src/main.rs").unwrap(),
+            parse_file("src/main.rs").unwrap(),
             Scope::file("src/main.rs")
         );
         assert_eq!(
-            parse_file_scope("src/main.rs[Count").unwrap().as_str(),
+            parse_file("src/main.rs[Count").unwrap().as_str(),
             "src/main.rs[Count"
         );
+        assert!(parse_file("").is_err());
+        assert_eq!(parse_directory("src").unwrap(), Scope::directory("src"));
+        assert_eq!(parse_directory(".").unwrap(), Scope::global());
+        assert!(parse_directory("").is_err());
     }
 
     #[test]

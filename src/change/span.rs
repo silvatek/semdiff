@@ -1155,7 +1155,7 @@ mod tests {
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
         IdentifierRenamed, ImportMoved, SourceText,
     };
-    use crate::change::{parse_rename_scope, parse_span_scope, ChangeList, Scope, ScopeKind};
+    use crate::change::{ChangeList, Scope};
 
     /// The list after renames in one file have been merged.
     fn spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
@@ -1202,29 +1202,6 @@ mod tests {
                 .map(str::to_string)
                 .collect(),
         }
-    }
-
-    #[test]
-    fn a_span_scope_names_the_file_and_the_old_lines() {
-        let scope = parse_span_scope("src/main.rs:37").unwrap();
-        assert_eq!(scope.as_str(), "src/main.rs:37");
-        assert_eq!(scope.path(), "src/main.rs");
-        assert_eq!(scope.start(), 37);
-        assert_eq!(scope.end(), 37);
-
-        let range = parse_span_scope("src/main.rs:35-38").unwrap();
-        assert_eq!(range.as_str(), "src/main.rs:35-38");
-        assert_eq!(range.start(), 35);
-        assert_eq!(range.end(), 38);
-
-        let colon = parse_span_scope("weird:name.rs:4").unwrap();
-        assert_eq!(colon.path(), "weird:name.rs");
-        assert_eq!(colon.start(), 4);
-
-        assert!(parse_span_scope("src/main.rs").is_err());
-        assert!(parse_span_scope("src/main.rs:0").is_err());
-        assert!(parse_span_scope("src/main.rs:46-37").is_err());
-        assert!(parse_span_scope(":1").is_err());
     }
 
     #[test]
@@ -1293,17 +1270,6 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].scope(), "src/main.rs:1");
         assert_eq!(merged[1].scope(), "src/main.rs:2");
-    }
-
-    #[test]
-    fn a_directory_scope_has_no_line_numbers() {
-        assert_eq!(parse_rename_scope("src").unwrap(), Scope::directory("src"));
-        assert_eq!(parse_rename_scope(".").unwrap(), Scope::global());
-        assert!(parse_rename_scope("src/main.rs:0").is_err());
-        assert!(matches!(
-            parse_rename_scope("src/main.rs:4").unwrap().kind(),
-            ScopeKind::Lines { .. }
-        ));
     }
 
     #[test]
