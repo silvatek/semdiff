@@ -1,8 +1,8 @@
 //! An HTML view of a semdif file.
 //!
 //! The page is a single file so it can be opened on its own. It shows the
-//! header, the summary when the semdif has one, and the added and removed
-//! lines of each file.
+//! header, the summary when the semdif has one, the highlight colors, and
+//! the added and removed lines of each file.
 
 use std::io::Write;
 use std::path::Path;
@@ -15,6 +15,9 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// The markup around the header and summary.
 ///
 /// Names sit beside their values. The page does not load anything else.
+/// An added line is a light green and a removed line is a light red. A
+/// named block uses a stronger shade of the same color, so a block is
+/// distinct from a single line.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -51,6 +54,18 @@ const PAGE_START: &str = "\
     pre {
       margin: 0;
       white-space: pre-wrap;
+    }
+    .line-added {
+      background: #d8f5d0;
+    }
+    .line-removed {
+      background: #f8d0d0;
+    }
+    .named-block-added {
+      background: #7dce78;
+    }
+    .named-block-removed {
+      background: #e89090;
     }
   </style>
 </head>
@@ -107,6 +122,7 @@ fn page(preamble: &Preamble, changes: &ChangeList) -> String {
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
+    write_highlights(&mut page);
     write_files(&mut page, changes);
     page.push_str(PAGE_END);
     page
@@ -143,6 +159,46 @@ fn write_summary(page: &mut String, summary: &Summary) {
             ("lines-removed", lines_removed.as_str()),
         ],
     );
+}
+
+/// The key to the highlight colors.
+///
+/// The page states what each shade means. That key stays with the view.
+fn write_highlights(page: &mut String) {
+    page.push_str("  <section>\n    <h2>Highlights</h2>\n    <dl>\n");
+    write_highlight(page, "line added", Some("line-added"), "light green");
+    write_highlight(page, "line removed", Some("line-removed"), "light red");
+    write_highlight(
+        page,
+        "named block added",
+        Some("named-block-added"),
+        "stronger green",
+    );
+    write_highlight(
+        page,
+        "named block removed",
+        Some("named-block-removed"),
+        "stronger red",
+    );
+    write_highlight(page, "blank cell", None, "plain");
+    page.push_str("    </dl>\n  </section>\n");
+}
+
+/// One highlight and the shade that marks it.
+///
+/// A blank cell has no class, so its row in the key stays plain.
+fn write_highlight(page: &mut String, name: &str, class: Option<&str>, shade: &str) {
+    page.push_str("      <dt>");
+    page.push_str(&escape(name));
+    page.push_str("</dt>\n      <dd");
+    if let Some(class) = class {
+        page.push_str(" class=\"");
+        page.push_str(class);
+        page.push('"');
+    }
+    page.push('>');
+    page.push_str(&escape(shade));
+    page.push_str("</dd>\n");
 }
 
 /// One titled group of names and values.
@@ -192,9 +248,13 @@ fn write_rows(page: &mut String, rows: &[LineRow<'_>]) {
 
 /// One added or removed run.
 fn write_row(page: &mut String, row: &LineRow<'_>) {
+    let filled = Some(FilledCell {
+        class: row.class,
+        text: row.text,
+    });
     let (old, new) = match row.column {
-        Column::Old => (Some(row.text), None),
-        Column::New => (None, Some(row.text)),
+        Column::Old => (filled, None),
+        Column::New => (None, filled),
     };
     page.push_str("        <tr>\n          ");
     write_cell(page, old);
@@ -206,16 +266,26 @@ fn write_row(page: &mut String, row: &LineRow<'_>) {
 /// One column of a row.
 ///
 /// An empty column is the side the record does not carry. A non-breaking
-/// space keeps that cell from collapsing, so the row keeps its height.
-fn write_cell(page: &mut String, text: Option<&str>) {
-    match text {
+/// space keeps that cell from collapsing, so the row keeps its height. The
+/// cell that holds the text takes the record's color. The blank cell stays
+/// plain.
+fn write_cell(page: &mut String, cell: Option<FilledCell<'_>>) {
+    match cell {
         None => page.push_str("<td>&nbsp;</td>"),
-        Some(text) => {
-            page.push_str("<td><pre>");
-            page.push_str(&escape(text));
+        Some(cell) => {
+            page.push_str("<td class=\"");
+            page.push_str(cell.class);
+            page.push_str("\"><pre>");
+            page.push_str(&escape(cell.text));
             page.push_str("</pre></td>");
         }
     }
+}
+
+/// The recorded text and the color class of one filled cell.
+struct FilledCell<'a> {
+    class: &'a str,
+    text: &'a str,
 }
 
 /// The files that have an added or removed line, in the order they first appear.
@@ -239,14 +309,23 @@ fn rows_by_file<'a>(changes: &'a ChangeList) -> Vec<(&'a str, Vec<LineRow<'a>>)>
 /// The file is the path the record names. A method's scope still names that
 /// file, so the method stays in the file's section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
-    let column = match change.kind() {
-        "line-added" | "named-block-added" => Column::New,
-        "line-removed" | "named-block-removed" => Column::Old,
+    let (column, class) = match change.kind() {
+        "line-added" => (Column::New, "line-added"),
+        "named-block-added" => (Column::New, "named-block-added"),
+        "line-removed" => (Column::Old, "line-removed"),
+        "named-block-removed" => (Column::Old, "named-block-removed"),
         _ => return None,
     };
     let text = change.line_edit()?.text()?;
     let file = change.changed_file()?;
-    Some((file, LineRow { column, text }))
+    Some((
+        file,
+        LineRow {
+            column,
+            class,
+            text,
+        },
+    ))
 }
 
 /// Which column holds the recorded text.
@@ -255,9 +334,11 @@ enum Column {
     New,
 }
 
-/// The text of one added or removed run, and the column it belongs in.
+/// The text of one added or removed run, the column it belongs in, and the
+/// color of that cell.
 struct LineRow<'a> {
     column: Column,
+    class: &'static str,
     text: &'a str,
 }
 

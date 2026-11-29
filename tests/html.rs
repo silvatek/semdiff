@@ -63,6 +63,18 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
+    .line-added {
+      background: #d8f5d0;
+    }
+    .line-removed {
+      background: #f8d0d0;
+    }
+    .named-block-added {
+      background: #7dce78;
+    }
+    .named-block-removed {
+      background: #e89090;
+    }
   </style>
 </head>
 <body>
@@ -93,6 +105,21 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd>3</dd>
       <dt>lines-removed</dt>
       <dd>1</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
     </dl>
   </section>
 </body>
@@ -136,6 +163,18 @@ const PAGE_HEADER_ONLY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
+    .line-added {
+      background: #d8f5d0;
+    }
+    .line-removed {
+      background: #f8d0d0;
+    }
+    .named-block-added {
+      background: #7dce78;
+    }
+    .named-block-removed {
+      background: #e89090;
+    }
   </style>
 </head>
 <body>
@@ -153,6 +192,21 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd>utf-8</dd>
       <dt>binary-encoding</dt>
       <dd>base64</dd>
+    </dl>
+  </section>
+  <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
     </dl>
   </section>
 </body>
@@ -367,6 +421,18 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
+    .line-added {
+      background: #d8f5d0;
+    }
+    .line-removed {
+      background: #f8d0d0;
+    }
+    .named-block-added {
+      background: #7dce78;
+    }
+    .named-block-removed {
+      background: #e89090;
+    }
   </style>
 </head>
 <body>
@@ -400,6 +466,21 @@ const PAGE_WITH_LINES: &str = "\
     </dl>
   </section>
   <section>
+    <h2>Highlights</h2>
+    <dl>
+      <dt>line added</dt>
+      <dd class=\"line-added\">light green</dd>
+      <dt>line removed</dt>
+      <dd class=\"line-removed\">light red</dd>
+      <dt>named block added</dt>
+      <dd class=\"named-block-added\">stronger green</dd>
+      <dt>named block removed</dt>
+      <dd class=\"named-block-removed\">stronger red</dd>
+      <dt>blank cell</dt>
+      <dd>plain</dd>
+    </dl>
+  </section>
+  <section>
     <h2>note.txt</h2>
     <table>
       <thead>
@@ -410,12 +491,12 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td><pre>gone</pre></td>
+          <td class=\"line-removed\"><pre>gone</pre></td>
           <td>&nbsp;</td>
         </tr>
         <tr>
           <td>&nbsp;</td>
-          <td><pre>a &lt; b</pre></td>
+          <td class=\"line-added\"><pre>a &lt; b</pre></td>
         </tr>
       </tbody>
     </table>
@@ -431,13 +512,13 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td><pre>fn old() {
+          <td class=\"named-block-removed\"><pre>fn old() {
 }</pre></td>
           <td>&nbsp;</td>
         </tr>
         <tr>
           <td>&nbsp;</td>
-          <td><pre>fn step(&amp;self) {
+          <td class=\"named-block-added\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
       </tbody>
@@ -482,6 +563,7 @@ fn help_describes_the_html_option() {
     assert!(stdout.contains("\n  --html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(stdout.contains("left column"));
+    assert!(!stdout.contains("light green"));
 }
 
 #[test]
