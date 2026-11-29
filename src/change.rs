@@ -11,8 +11,8 @@
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
 //! too. Every change names its scope with [`Scope`]. A span is a portion of
-//! one line. Its scope is `path:line` or `path:start-end`. A rename or an
-//! import move that covers several files names the directory instead.
+//! one line, so its scope names that line. A rename or an import move that
+//! covers several files names the directory instead.
 
 mod changelist;
 mod directory;
@@ -209,9 +209,9 @@ pub(crate) struct ImportMove<'a> {
 ///
 /// Apply groups these by [`Content::file`], checks the old hash, builds the
 /// new bytes, checks the new hash, and writes the file once. For a line
-/// change, that file is the change's scope. For a span change, the scope is
-/// `path:line` or `path:start-end` and the file is the path. A rename whose
-/// scope is a directory joins the batch of each file it covers.
+/// change, that file is the change's scope. For a span change, the scope names
+/// the old lines and the file is their path. A rename whose scope is a
+/// directory joins the batch of each file it covers.
 pub(crate) trait Content {
     /// The file those edits share.
     fn file(&self) -> &str;

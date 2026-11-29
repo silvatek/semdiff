@@ -19,7 +19,7 @@ pub(crate) struct Scope {
 /// as their path. A named block and a line span also name the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ScopeKind {
-    /// The whole tree. The scope text is `.`.
+    /// The whole tree.
     Global,
     /// A directory that holds the files a change covers.
     Directory,
@@ -36,7 +36,7 @@ pub(crate) enum ScopeKind {
 }
 
 impl Scope {
-    /// The whole tree, written `.`.
+    /// The whole tree.
     pub(crate) fn global() -> Self {
         Scope {
             scope_str: ".".to_string(),
@@ -46,7 +46,7 @@ impl Scope {
 
     /// A directory scope.
     ///
-    /// `.` is [`ScopeKind::Global`], the whole tree.
+    /// The path of the whole tree is [`ScopeKind::Global`].
     pub(crate) fn directory(path: &str) -> Self {
         if path == "." {
             Self::global()
@@ -66,9 +66,7 @@ impl Scope {
         }
     }
 
-    /// A change inside a named block, written `path[Name]`.
-    ///
-    /// `name` is that block.
+    /// A change inside the named block `name`.
     pub(crate) fn block(file: &str, name: &str) -> Self {
         Scope {
             scope_str: format!("{file}[{name}]"),
@@ -85,8 +83,6 @@ impl Scope {
     }
 
     /// A span on the old lines `start` through `end` of `path`.
-    ///
-    /// One line is written `path:line`. A run is written `path:start-end`.
     pub(crate) fn lines(path: &str, start: usize, end: usize) -> Self {
         let scope_str = if start == end {
             format!("{path}:{start}")
@@ -103,7 +99,7 @@ impl Scope {
         }
     }
 
-    /// The text written as `scope` in a semdif.
+    /// The semdif text for this scope.
     pub(crate) fn as_str(&self) -> &str {
         &self.scope_str
     }
@@ -115,8 +111,8 @@ impl Scope {
 
     /// The path this scope names.
     ///
-    /// A file, a named block, and a line span name the file. A directory names
-    /// itself. [`ScopeKind::Global`] is `.`.
+    /// A file, a named block, and a line span name the file. A directory and
+    /// the whole tree name themselves.
     pub(crate) fn path(&self) -> &str {
         match &self.kind {
             ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => file,
@@ -126,7 +122,7 @@ impl Scope {
 
     /// The directory this scope covers, when it is not limited to one file.
     ///
-    /// [`ScopeKind::Global`] covers the whole tree and is written `.`.
+    /// [`ScopeKind::Global`] covers the whole tree.
     pub(crate) fn directory_path(&self) -> Option<&str> {
         match &self.kind {
             ScopeKind::Global | ScopeKind::Directory => Some(&self.scope_str),
@@ -163,7 +159,7 @@ impl Scope {
         }
     }
 
-    /// This file tightened to the named block `name`, written `path[Name]`.
+    /// This file tightened to the named block `name`.
     ///
     /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
     /// A line span widens with [`Scope::parent`] before it can name a block.
@@ -176,7 +172,6 @@ impl Scope {
 
     /// This file tightened to the old lines `start` through `end`.
     ///
-    /// One line is written `path:line`. A run is written `path:start-end`.
     /// Any other kind is returned unchanged. Its [`ScopeKind`] is the reason.
     ///
     /// The diff still builds the first line scope from a path, so a caller
@@ -247,9 +242,8 @@ impl PartialEq<str> for Scope {
 
 /// The file and old lines named by a span scope.
 ///
-/// The scope is `path:line` or `path:start-end`. The lines are 1-based lines
-/// in the old file, and the end is not before the start. The last `:` separates
-/// the path from the lines, so a colon in the path stays in the path.
+/// The lines are 1-based lines in the old file, and the end is not before the
+/// start. A colon that belongs to the path stays part of the path.
 pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
     let Some((path, lines)) = scope.rsplit_once(':') else {
         return Err(span_scope_error(scope));
@@ -263,9 +257,9 @@ pub(crate) fn parse_span_scope(scope: &str) -> Result<Scope, String> {
 
 /// Reads an identifier-rename or import-moved scope.
 ///
-/// `path:line` and `path:start-end` are line spans. A scope with no line
-/// numbers is the directory those files share. `.` is [`ScopeKind::Global`], the
-/// whole tree. A line number that is not a real line is an error.
+/// A scope that names old lines is a line span. A scope with no line numbers
+/// is the directory those files share. The whole tree is [`ScopeKind::Global`].
+/// A line number that is not a real line is an error.
 pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err(span_scope_error(scope));
@@ -278,10 +272,9 @@ pub(crate) fn parse_rename_scope(scope: &str) -> Result<Scope, String> {
     Ok(Scope::directory(scope))
 }
 
-/// A file scope, or a named block written `path[Name]`.
+/// A file, or a named block in that file.
 ///
-/// The name in brackets is the block. Any other text is the file path, kept
-/// as it was written.
+/// A named block records the block's name. Any other text is the file path.
 pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
@@ -292,12 +285,11 @@ pub(crate) fn parse_file_scope(scope: &str) -> Result<Scope, String> {
     Ok(Scope::file(scope))
 }
 
-/// Reads a scope written on a file or directory change.
+/// Reads the scope of a file or directory change.
 ///
-/// [`ScopeKind::Global`] is the usual scope, written `.`. A path with no line numbers is
-/// a directory, so the change can be limited to the directory that contains
-/// its path. A line span is `path:line` or `path:start-end`. A named block is
-/// `path[Name]`.
+/// The usual scope is the whole tree. A path with no line numbers is a
+/// directory, so the change can be limited to the directory that contains
+/// its path. A span names old lines. A named block names that block.
 pub(crate) fn parse_scope(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());
