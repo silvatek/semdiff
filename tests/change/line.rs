@@ -17,7 +17,7 @@ fn replays_a_modification_a_removal_and_an_addition() {
 
     assert_eq!(
         document.split_once("changes:\n").expect("changes list").1,
-        "  - scope: \"edit.txt\"\n    type: file-changed\n    details:\n      old: \"38a0e71cdc417583a6f82094581552227c96aaa4dbb897edece3f69a71d31464\"\n      new: \"21f14a6d40bb2fcf5c54176224f1ae9cfb50dad1e6561d62c2cadff3bd848ca2\"\n  - scope: \"edit.txt\"\n    type: line-modified\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new\"\n  - scope: \"edit.txt\"\n    type: line-removed\n    details:\n      old: 3\n      lines: -1\n      new: 3\n      text: \"gone\"\n  - scope: \"edit.txt\"\n    type: line-added\n    details:\n      old: 5\n      lines: +1\n      new: 4\n      text: \"extra\"\n"
+        "  - type: file-changed\n    scope: \"edit.txt\"\n    details:\n      old: \"38a0e71cdc417583a6f82094581552227c96aaa4dbb897edece3f69a71d31464\"\n      new: \"21f14a6d40bb2fcf5c54176224f1ae9cfb50dad1e6561d62c2cadff3bd848ca2\"\n  - type: line-modified\n    scope: \"edit.txt\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new\"\n  - type: line-removed\n    scope: \"edit.txt\"\n    details:\n      old: 3\n      lines: -1\n      new: 3\n      text: \"gone\"\n  - type: line-added\n    scope: \"edit.txt\"\n    details:\n      old: 5\n      lines: +1\n      new: 4\n      text: \"extra\"\n"
     );
 
     tree.apply("edited", &document).unwrap();
@@ -37,13 +37,13 @@ fn merges_adjacent_removed_lines_into_one_span() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"span.txt\"\n    type: line-removed\n    details:\n      old: 2\n      lines: -3\n      new: 2\n      text: \"one\\ntwo\\nthree\"\n"
+        "  - type: line-removed\n    scope: \"span.txt\"\n    details:\n      old: 2\n      lines: -3\n      new: 2\n      text: \"one\\ntwo\\nthree\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"gap.txt\"\n    type: line-removed\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"one\"\n"
+        "  - type: line-removed\n    scope: \"gap.txt\"\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"one\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"gap.txt\"\n    type: line-removed\n    details:\n      old: 4\n      lines: -1\n      new: 3\n      text: \"two\"\n"
+        "  - type: line-removed\n    scope: \"gap.txt\"\n    details:\n      old: 4\n      lines: -1\n      new: 3\n      text: \"two\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -70,22 +70,22 @@ fn merges_adjacent_additions_and_modifications() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"added.txt\"\n    type: line-added\n    details:\n      old: 2\n      lines: +3\n      new: 2\n      text: \"one\\ntwo\\nthree\"\n"
+        "  - type: line-added\n    scope: \"added.txt\"\n    details:\n      old: 2\n      lines: +3\n      new: 2\n      text: \"one\\ntwo\\nthree\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"changed.txt\"\n    type: line-modified\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new1\\nnew2\"\n"
+        "  - type: line-modified\n    scope: \"changed.txt\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new1\\nnew2\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"split-added.txt\"\n    type: line-added\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"one\"\n"
+        "  - type: line-added\n    scope: \"split-added.txt\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"one\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"split-added.txt\"\n    type: line-added\n    details:\n      old: 3\n      lines: +1\n      new: 4\n      text: \"two\"\n"
+        "  - type: line-added\n    scope: \"split-added.txt\"\n    details:\n      old: 3\n      lines: +1\n      new: 4\n      text: \"two\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"split-changed.txt\"\n    type: line-modified\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new1\"\n"
+        "  - type: line-modified\n    scope: \"split-changed.txt\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"new1\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"split-changed.txt\"\n    type: line-modified\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"new2\"\n"
+        "  - type: line-modified\n    scope: \"split-changed.txt\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"new2\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -116,19 +116,19 @@ fn merges_the_adjacent_removals_in_the_rust_sample() {
     .unwrap();
 
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-removed\n    details:\n      old: 43\n      lines: -1\n      new: 44\n      text: \"// This single line is deleted.\"\n      isComment: true\n"
+        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 43\n      lines: -1\n      new: 44\n      text: \"// This single line is deleted.\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-removed\n    details:\n      old: 49\n      lines: -2\n      new: 49\n      text: \"// This deleted line is first.\\n// This deleted line is second.\"\n      isComment: true\n"
+        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 49\n      lines: -2\n      new: 49\n      text: \"// This deleted line is first.\\n// This deleted line is second.\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-added\n    details:\n      old: 18\n      lines: +1\n      new: 18\n      text: \"// Print Fibonacci numbers.\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 18\n      lines: +1\n      new: 18\n      text: \"// Print Fibonacci numbers.\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-added\n    details:\n      old: 53\n      lines: +2\n      new: 51\n      text: \"// This added line is first.\\n// This added line is second.\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 53\n      lines: +2\n      new: 51\n      text: \"// This added line is first.\\n// This added line is second.\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src\"\n    type: identifier-renamed\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
+        "  - type: identifier-renamed\n    scope: \"src\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
     ));
     assert!(
         !document.contains("scope: \"src/main.rs:1-38\""),
@@ -136,10 +136,10 @@ fn merges_the_adjacent_removals_in_the_rust_sample() {
     );
     assert!(!document.contains("scope: \"src/report.rs:"), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.rs:46\"\n    type: identifier-renamed\n    details:\n      new: 46\n      oldname: \"zero\"\n      newname: \"one\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:46\"\n    details:\n      new: 46\n      oldname: \"zero\"\n      newname: \"one\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs:55-56\"\n    type: identifier-renamed\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:55-56\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
     ));
     assert!(
         !document.contains("scope: \"src/main.rs:25\""),
@@ -169,8 +169,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs\"
-    type: line-added
+  - type: line-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -197,16 +197,16 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs\"
-    type: line-added
+  - type: line-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
       new: 1
       text: \"    \"
       isWhitespace: true
-  - scope: \"src/lib.rs\"
-    type: line-added
+  - type: line-added
+    scope: \"src/lib.rs\"
     details:
       old: 1
       lines: +1
@@ -234,20 +234,20 @@ fn a_comment_does_not_merge_with_an_adjacent_code_edit() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/merge.rs\"\n    type: line-added\n    details:\n      old: 1\n      lines: +2\n      new: 1\n      text: \"// one\\n// two\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"src/merge.rs\"\n    details:\n      old: 1\n      lines: +2\n      new: 1\n      text: \"// one\\n// two\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/merge.rs\"\n    type: line-modified\n    details:\n      old: 2\n      lines: +0\n      new: 4\n      text: \"// new comment here\"\n      isComment: true\n"
+        "  - type: line-modified\n    scope: \"src/merge.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 4\n      text: \"// new comment here\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/merge.rs\"\n    type: line-modified\n    details:\n      old: 3\n      lines: +0\n      new: 5\n      text: \"let total = 2;\"\n"
+        "  - type: line-modified\n    scope: \"src/merge.rs\"\n    details:\n      old: 3\n      lines: +0\n      new: 5\n      text: \"let total = 2;\"\n"
     ));
     assert!(!document.contains("let total = 2;\"\n      isComment:"));
     assert!(document.contains(
-        "  - scope: \"src/merge.rs\"\n    type: line-removed\n    details:\n      old: 4\n      lines: -1\n      new: 6\n      text: \"// gone\"\n      isComment: true\n"
+        "  - type: line-removed\n    scope: \"src/merge.rs\"\n    details:\n      old: 4\n      lines: -1\n      new: 6\n      text: \"// gone\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/merge.rs\"\n    type: line-removed\n    details:\n      old: 5\n      lines: -1\n      new: 6\n      text: \"let removed = 1;\"\n"
+        "  - type: line-removed\n    scope: \"src/merge.rs\"\n    details:\n      old: 5\n      lines: -1\n      new: 6\n      text: \"let removed = 1;\"\n"
     ));
     assert!(!document.contains("let removed = 1;\"\n      isComment:"));
 
@@ -273,7 +273,7 @@ def added():
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"calc.py\"\n    type: named-block-added\n    details:\n      old: 2\n      lines: +4\n      new: 2\n      text: \"def added():\\n    return 1\\n\\n    return 2\"\n      category: \"function\"\n      name: \"added\"\n"
+        "  - type: named-block-added\n    scope: \"calc.py\"\n    details:\n      old: 2\n      lines: +4\n      new: 2\n      text: \"def added():\\n    return 1\\n\\n    return 2\"\n      category: \"function\"\n      name: \"added\"\n"
     ), "{document}");
 
     tree.apply("edited", &document).unwrap();

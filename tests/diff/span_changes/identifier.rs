@@ -29,19 +29,19 @@ fn records_an_identifier_rename_when_one_name_changes() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \".\"\n    type: identifier-renamed\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
+        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
     ));
     assert!(!document.contains("scope: \"src/main.rs:1\""), "{document}");
     assert!(!document.contains("scope: \"calc.py:1\""), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-modified\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let total = fox + baz;\"\n"
+        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let total = fox + baz;\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/twice.rs\"\n    type: line-modified\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"foo(bar)\"\n"
+        "  - type: line-modified\n    scope: \"src/twice.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"foo(bar)\"\n"
     ));
-    assert!(!document.contains("scope: \"src/twice.rs\"\n    type: identifier-renamed"));
+    assert!(!document.contains("type: identifier-renamed\n    scope: \"src/twice.rs\""));
     assert!(document.contains(
-        "  - scope: \"note.txt\"\n    type: line-modified\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"hallo\"\n"
+        "  - type: line-modified\n    scope: \"note.txt\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"hallo\"\n"
     ));
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/src/main.rs"), after.as_bytes());
@@ -70,10 +70,10 @@ fn apply(&self) -> Result<(), String> {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/rename.rs:2\"\n    type: identifier-renamed\n    details:\n      new: 2\n      oldname: \"to\"\n      newname: \"dest\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/rename.rs:2\"\n    details:\n      new: 2\n      oldname: \"to\"\n      newname: \"dest\"\n"
     ), "{document}");
     assert!(
-        !document.contains("scope: \"src/rename.rs\"\n    type: named-block"),
+        !document.contains("type: named-block\n    scope: \"src/rename.rs\""),
         "{document}"
     );
 

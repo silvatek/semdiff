@@ -145,19 +145,19 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \".\"
-    type: file-deleted
+  - type: file-deleted
+    scope: \".\"
     details:
       path: \"notes.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
-  - scope: \".\"
-    type: file-renamed
+  - type: file-renamed
+    scope: \".\"
     details:
       from: \"quote.txt\"
       to: \"quotation.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
-  - scope: \".\"
-    type: file-added
+  - type: file-added
+    scope: \".\"
     details:
       path: \"other.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
