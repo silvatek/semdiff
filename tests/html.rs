@@ -1119,18 +1119,18 @@ changes:
             "{line}\n{page}"
         );
     }
-    assert!(page.contains("1 line skipped"), "{page}");
-    assert!(page.contains("2 lines skipped"), "{page}");
+    assert!(page.contains("1 unchanged line skipped"), "{page}");
+    assert!(page.contains("2 unchanged lines skipped"), "{page}");
     assert!(!page.contains("<pre>seven</pre>"), "{page}");
     assert!(!page.contains("<pre>charlie</pre>"), "{page}");
     assert!(!page.contains("<pre>delta</pre>"), "{page}");
     let one = page.find("<pre>one</pre>").unwrap();
     let four = page.find("<pre>four</pre>").unwrap();
     let five = page.find("<pre>five</pre>").unwrap();
-    let skipped = page.find("1 line skipped").unwrap();
+    let skipped = page.find("1 unchanged line skipped").unwrap();
     let nine = page.find("<pre>nine</pre>").unwrap();
     let alpha = page.find("<pre>alpha</pre>").unwrap();
-    let skipped_two = page.find("2 lines skipped").unwrap();
+    let skipped_two = page.find("2 unchanged lines skipped").unwrap();
     let foxtrot = page.find("<pre>foxtrot</pre>").unwrap();
     assert!(
         one < four && four < five && five < skipped && skipped < nine,
@@ -1145,7 +1145,7 @@ changes:
     let stderr = String::from_utf8(names_only.stderr).expect("stderr was not utf-8");
     assert!(names_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
-    assert!(!page.contains("line skipped"), "{page}");
+    assert!(!page.contains("unchanged line"), "{page}");
     assert!(!page.contains("<pre>one</pre>"), "{page}");
 
     let _ = fs::remove_dir_all(root);
