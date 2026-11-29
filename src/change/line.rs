@@ -540,14 +540,7 @@ fn named_block_replacing(
     let sources = if removal { old_sources } else { new_sources };
     let lines = file_lines(sources, change.scope().path())?;
     let block = file_block(change.scope().path(), lines, at)?;
-    let drop = incorporated_changes(
-        changes,
-        index,
-        lines,
-        &block,
-        removal,
-        change.scope().as_str(),
-    )?;
+    let drop = incorporated_changes(changes, index, lines, &block, removal, change.scope())?;
     let scope = block_scope(change.scope().path(), block.named.enclosing.as_deref());
     let record: Box<dyn Change> = if removal {
         Box::new(NamedBlockRemoved::new(
@@ -641,7 +634,7 @@ fn incorporated_changes(
     lines: &[String],
     block: &FileBlock,
     removal: bool,
-    scope: &str,
+    scope: &Scope,
 ) -> Option<Vec<usize>> {
     let mut covered = vec![false; block.end - block.start + 1];
     let mut drop = Vec::new();
@@ -685,7 +678,7 @@ fn kind_name(removal: bool) -> &'static str {
 /// The first line and text of one addition or removal in `scope`.
 ///
 /// An addition is measured in the new file. A removal is measured in the old file.
-fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &str) -> Option<(usize, &'a str)> {
+fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option<(usize, &'a str)> {
     if change.kind() != kind_name(removal) || change.scope() != scope {
         return None;
     }
