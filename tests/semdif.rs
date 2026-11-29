@@ -101,8 +101,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \".\"
-    type: line-comment-added
+  - type: line-comment-added
+    scope: \".\"
     details:
       line: 1
       text: \"/// note\"
@@ -125,8 +125,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"note.txt\"
-    type: line-removed
+  - type: line-removed
+    scope: \"note.txt\"
     details:
       old: 2
       lines: 2
@@ -152,8 +152,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs:0\"
-    type: identifier-renamed
+  - type: identifier-renamed
+    scope: \"src/main.rs:0\"
     details:
       new: 1
       oldname: \"fibonacci\"\n      newname: \"fib\"
@@ -177,8 +177,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs:0\"
-    type: import-moved
+  - type: import-moved
+    scope: \"src/main.rs:0\"
     details:
       new: 1
       oldname: \"old::path::Item\"
@@ -203,8 +203,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs:1\"
-    type: import-moved
+  - type: import-moved
+    scope: \"src/main.rs:1\"
     details:
       new: 1
       newname: \"new::place::Item\"
@@ -229,8 +229,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs\"
-    type: line-added
+  - type: line-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -258,8 +258,8 @@ header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
 changes:
-  - scope: \"src/main.rs\"
-    type: line-added
+  - type: line-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -280,10 +280,7 @@ fn summary_of(document: &str) -> &str {
         .split_once("binary-encoding: \"base64\"\n")
         .expect("header")
         .1;
-    after_header
-        .split_once("changes:\n")
-        .expect("changes")
-        .0
+    after_header.split_once("changes:\n").expect("changes").0
 }
 
 #[test]
@@ -384,10 +381,7 @@ summary:
 fn sums_the_lines_a_named_block_record_stores() {
     let tree = Tree::new();
     tree.write("left/src/types.rs", "impl Foo {\n}\n");
-    tree.write(
-        "right/src/types.rs",
-        "impl Foo {\n    fn added() {}\n}\n",
-    );
+    tree.write("right/src/types.rs", "impl Foo {\n    fn added() {}\n}\n");
     tree.write("left/types.py", "class Foo:\n    x = 1\n");
     tree.write(
         "right/types.py",
@@ -399,11 +393,11 @@ fn sums_the_lines_a_named_block_record_stores() {
     let document = tree.compare("left", "right");
 
     assert!(
-        document.contains("scope: \"src/types.rs[Foo]\"\n    type: named-block-added\n"),
+        document.contains("type: named-block-added\n    scope: \"src/types.rs[Foo]\"\n"),
         "{document}"
     );
     assert!(
-        document.contains("scope: \"types.py[Foo]\"\n    type: named-block-added\n"),
+        document.contains("type: named-block-added\n    scope: \"types.py[Foo]\"\n"),
         "{document}"
     );
     assert!(

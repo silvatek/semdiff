@@ -128,11 +128,11 @@ fn write_summary(document: &mut String, summary: &Summary) {
 }
 
 fn write_change(document: &mut String, change: &dyn Change) {
+    document.push_str(&format!("  - type: {}\n", change.kind()));
     document.push_str(&format!(
-        "  - scope: {}\n",
+        "    scope: {}\n",
         yaml_string(change.scope().as_str())
     ));
-    document.push_str(&format!("    type: {}\n", change.kind()));
     document.push_str("    details:\n");
     change.write_details(document);
 }
@@ -880,8 +880,8 @@ mod tests {
     fn a_rename_rejects_a_named_block_scope() {
         let document = "\
 changes:
-  - scope: \"src/main.rs[Count]\"
-    type: identifier-renamed
+  - type: identifier-renamed
+    scope: \"src/main.rs[Count]\"
     details:
       oldname: \"foo\"
       newname: \"bar\"
@@ -920,8 +920,8 @@ header:
         format!(
             "\
 changes:
-  - scope: \"src/main.rs\"
-    type: {kind}
+  - type: {kind}
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: {lines}
@@ -1008,8 +1008,8 @@ changes:
     fn a_constant_change_records_the_digits() {
         let document = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"1\"
@@ -1026,8 +1026,8 @@ changes:
 
         let invalid = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"1a\"
@@ -1042,8 +1042,8 @@ changes:
 
         let negative = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"-1\"
@@ -1057,8 +1057,8 @@ changes:
 
         let operator = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"--1\"
@@ -1073,8 +1073,8 @@ changes:
 
         let boolean = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"true\"
@@ -1089,8 +1089,8 @@ changes:
 
         let python = "\
 changes:
-  - scope: \"calc.py:1\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"calc.py:1\"
     details:
       new: 1
       oldvalue: \"True\"
@@ -1101,8 +1101,8 @@ changes:
 
         let c_name = "\
 changes:
-  - scope: \"src/main.c:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.c:2\"
     details:
       new: 2
       oldvalue: \"true\"
@@ -1117,8 +1117,8 @@ changes:
 
         let rust_python = "\
 changes:
-  - scope: \"src/main.rs:2\"
-    type: constant-changed
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"True\"
@@ -1136,8 +1136,8 @@ changes:
     fn a_named_block_records_its_category_and_name() {
         let document = "\
 changes:
-  - scope: \"src/main.rs\"
-    type: named-block-added
+  - type: named-block-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -1154,8 +1154,8 @@ changes:
 
         let missing_category = "\
 changes:
-  - scope: \"src/main.rs\"
-    type: named-block-added
+  - type: named-block-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -1171,8 +1171,8 @@ changes:
 
         let unknown = "\
 changes:
-  - scope: \"src/main.rs\"
-    type: named-block-added
+  - type: named-block-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -1189,8 +1189,8 @@ changes:
 
         let missing_name = "\
 changes:
-  - scope: \"src/main.rs\"
-    type: named-block-added
+  - type: named-block-added
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -1209,8 +1209,8 @@ changes:
     fn a_named_block_removal_records_its_category_and_name() {
         let document = "\
 changes:
-  - scope: \"src/main.rs[Count]\"
-    type: named-block-removed
+  - type: named-block-removed
+    scope: \"src/main.rs[Count]\"
     details:
       old: 2
       lines: -1
@@ -1231,8 +1231,8 @@ changes:
 
         let positive = "\
 changes:
-  - scope: \"src/main.rs\"
-    type: named-block-removed
+  - type: named-block-removed
+    scope: \"src/main.rs\"
     details:
       old: 1
       lines: +1
@@ -1255,8 +1255,8 @@ changes:
     fn a_file_addition_can_be_scoped_to_its_directory() {
         let document = "\
 changes:
-  - scope: \"src\"
-    type: file-added
+  - type: file-added
+    scope: \"src\"
     details:
       path: \"src/new.txt\"
       hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
@@ -1267,8 +1267,8 @@ changes:
 
         let whole_tree = "\
 changes:
-  - scope: \".\"
-    type: file-added
+  - type: file-added
+    scope: \".\"
     details:
       path: \"new.txt\"
       hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"

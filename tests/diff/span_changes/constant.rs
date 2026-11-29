@@ -14,13 +14,13 @@ fn records_an_integer_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/main.rs:2\"\n    type: constant-changed\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-modified\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"    let s = \\\"2\\\";\"\n"
+        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"    let s = \\\"2\\\";\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs\"\n    type: line-modified\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"    // 2\"\n      isComment: true\n"
+        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"    // 2\"\n      isComment: true\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -49,16 +49,16 @@ fn records_a_boolean_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/main.rs:2\"\n    type: constant-changed\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n      occurrence: 1\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.rs:3-4\"\n    type: identifier-renamed\n    details:\n      oldname: \"true\"\n      newname: \"false\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:3-4\"\n    details:\n      oldname: \"true\"\n      newname: \"false\"\n"
     ));
     assert!(document.contains(
-        "  - scope: \"calc.py:1\"\n    type: constant-changed\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"calc.py:1\"\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n      occurrence: 1\n"
     ));
     assert!(document.contains(
-        "  - scope: \"src/main.c:1\"\n    type: identifier-renamed\n    details:\n      new: 1\n      oldname: \"true\"\n      newname: \"false\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.c:1\"\n    details:\n      new: 1\n      oldname: \"true\"\n      newname: \"false\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();

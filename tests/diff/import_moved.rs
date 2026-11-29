@@ -68,47 +68,47 @@ import old.pkg
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/lib.rs:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/lib.rs:1\"\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/lib.rs:2\"\n    type: identifier-renamed\n    details:\n      new: 2\n      oldname: \"old\"\n      newname: \"new\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:2\"\n    details:\n      new: 2\n      oldname: \"old\"\n      newname: \"new\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/lib.rs\"\n    type: line-modified\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"pub use new::place::Item;\"\n"
+        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"pub use new::place::Item;\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/lib.rs\"\n    type: line-modified\n    details:\n      old: 6\n      lines: +0\n      new: 6\n      text: \"use new::place::Item; // changed\"\n"
+        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 6\n      lines: +0\n      new: 6\n      text: \"use new::place::Item; // changed\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/lib.rs\"\n    type: line-modified\n    details:\n      old: 8\n      lines: +0\n      new: 8\n      text: \"use  new::place::Item;\"\n"
+        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 8\n      lines: +0\n      new: 8\n      text: \"use  new::place::Item;\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"pkg/app.py:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"old.pkg.name\"\n      newname: \"new.mod.name\"\n"
+        "  - type: import-moved\n    scope: \"pkg/app.py:1\"\n    details:\n      new: 1\n      oldname: \"old.pkg.name\"\n      newname: \"new.mod.name\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"pkg/app.py:2\"\n    type: import-moved\n    details:\n      new: 2\n      oldname: \"old.pkg import name\"\n      newname: \"new.mod import name\"\n"
+        "  - type: import-moved\n    scope: \"pkg/app.py:2\"\n    details:\n      new: 2\n      oldname: \"old.pkg import name\"\n      newname: \"new.mod import name\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"pkg/app.py\"\n    type: line-modified\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"import old.pkg\"\n"
+        "  - type: line-modified\n    scope: \"pkg/app.py\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"import old.pkg\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/app.js:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"{ read } from \\\"./old/path.js\\\"\"\n      newname: \"{ read } from \\\"./new/place.js\\\"\"\n"
+        "  - type: import-moved\n    scope: \"src/app.js:1\"\n    details:\n      new: 1\n      oldname: \"{ read } from \\\"./old/path.js\\\"\"\n      newname: \"{ read } from \\\"./new/place.js\\\"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.c:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"\\\"old/path.h\\\"\"\n      newname: \"\\\"new/place.h\\\"\"\n"
+        "  - type: import-moved\n    scope: \"src/main.c:1\"\n    details:\n      new: 1\n      oldname: \"\\\"old/path.h\\\"\"\n      newname: \"\\\"new/place.h\\\"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.c:2\"\n    type: identifier-renamed\n    details:\n      new: 2\n      oldname: \"stdio\"\n      newname: \"stdlib\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.c:2\"\n    details:\n      new: 2\n      oldname: \"stdio\"\n      newname: \"stdlib\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.c:3\"\n    type: import-moved\n    details:\n      new: 3\n      oldname: \"\\\"http://old/a.h\\\"\"\n      newname: \"\\\"http://new/b.h\\\"\"\n"
+        "  - type: import-moved\n    scope: \"src/main.c:3\"\n    details:\n      new: 3\n      oldname: \"\\\"http://old/a.h\\\"\"\n      newname: \"\\\"http://new/b.h\\\"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"notes.txt\"\n    type: line-modified\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"use new::place::Item;\"\n"
+        "  - type: line-modified\n    scope: \"notes.txt\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"use new::place::Item;\"\n"
     ), "{document}");
     assert!(
         !document
-            .contains("type: import-moved\n    details:\n      new: 2\n      oldname: \"stdio\""),
+            .contains("type: import-moved\n    scope: \"src/main.c:2\"\n    details:\n      new: 2\n      oldname: \"stdio\""),
         "{document}"
     );
 
@@ -140,7 +140,7 @@ use new::place::Item;
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/main.rs:1-3\"\n    type: import-moved\n    details:\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:1-3\"\n    details:\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src/main.rs:1\""), "{document}");
     assert!(!document.contains("scope: \"src/main.rs:3\""), "{document}");
@@ -169,10 +169,10 @@ use new::place::Item; // three
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/main.rs:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:1\"\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/main.rs:3\"\n    type: import-moved\n    details:\n      new: 3\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(
         !document.contains("scope: \"src/main.rs:1-3\""),
@@ -199,7 +199,7 @@ fn merges_import_moves_of_one_import_across_files_in_one_directory() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src\"\n    type: import-moved\n    details:\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src\"\n    details:\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src/a.rs:"), "{document}");
     assert!(!document.contains("scope: \"src/b.rs:"), "{document}");
@@ -226,10 +226,10 @@ fn keeps_file_import_moves_when_the_directory_still_imports_that_name() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - scope: \"src/a.rs:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/a.rs:1\"\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - scope: \"src/b.rs:1\"\n    type: import-moved\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/b.rs:1\"\n    details:\n      new: 1\n      oldname: \"old::path::Item\"\n      newname: \"new::place::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src\""), "{document}");
 
