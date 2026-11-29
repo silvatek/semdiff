@@ -17,6 +17,12 @@ pub(crate) use args::Sources;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// An owned list of strings.
+///
+/// The list is built or stored as this type. A function that only reads it
+/// borrows the list as `&[String]`.
+pub type Strings = Vec<String>;
+
 /// Compares two sources, or applies a semdif file to one directory.
 ///
 /// Argument errors stop the command before a comparison or edit starts.

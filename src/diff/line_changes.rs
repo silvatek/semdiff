@@ -7,6 +7,7 @@ use crate::change::{
     LineRemoved, SpanScope,
 };
 use crate::dialect::{dialect_for_path, Dialect, Family};
+use crate::Strings;
 
 /// Line records for two copies of one file, when both copies are text.
 ///
@@ -77,7 +78,7 @@ pub(crate) fn line_changes(path: &str, before: &str, after: &str) -> ChangeList 
 /// A trailing newline is remembered so the file can be written back unchanged.
 /// It is not itself a line. A carriage return stays on the line it follows.
 pub(crate) struct Text {
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: Strings,
     pub(crate) trailing_newline: bool,
 }
 
@@ -89,7 +90,7 @@ pub(crate) fn split_text(text: &str) -> Text {
         };
     }
     let trailing_newline = text.ends_with('\n');
-    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let mut lines: Strings = text.split('\n').map(str::to_string).collect();
     if trailing_newline {
         lines.pop();
     }
