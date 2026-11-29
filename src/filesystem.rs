@@ -11,6 +11,8 @@ use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::Strings;
+
 /// A file or a directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
@@ -111,7 +113,7 @@ pub trait FileSystem {
     ///
     /// A directory contributes the files under it, and a file contributes itself.
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
-    fn collect_files(&self, root: &Path) -> Result<Vec<String>, String> {
+    fn collect_files(&self, root: &Path) -> Result<Strings, String> {
         if self.is_file(root) {
             let name = root
                 .file_name()
@@ -127,7 +129,7 @@ pub trait FileSystem {
     ///
     /// Empty directories are part of the tree even though they contain no files.
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
-    fn collect_directories(&self, root: &Path) -> Result<Vec<String>, String> {
+    fn collect_directories(&self, root: &Path) -> Result<Strings, String> {
         if self.is_file(root) {
             return Ok(Vec::new());
         }
@@ -209,7 +211,7 @@ const HASH_BUFFER_SIZE: usize = 8 * 1024;
 /// A new filesystem ignores nothing. [`StdFileSystem::with_ignores`] sets the paths a
 /// source walk leaves out.
 pub struct StdFileSystem {
-    ignores: Vec<String>,
+    ignores: Strings,
 }
 
 impl StdFileSystem {
@@ -281,7 +283,7 @@ impl FileSystem for StdFileSystem {
 /// Paths are a sequence of names. A leading slash does not start a second tree.
 pub struct MemoryFileSystem {
     root: std::cell::RefCell<Node>,
-    ignores: Vec<String>,
+    ignores: Strings,
 }
 
 enum Node {
@@ -442,7 +444,7 @@ impl Node {
 ///
 /// Each line is one relative path. A blank line is skipped. The caller passes
 /// the result to [`StdFileSystem::with_ignores`] or [`MemoryFileSystem::with_ignores`].
-pub(crate) fn ignore_entries(text: &str) -> Vec<String> {
+pub(crate) fn ignore_entries(text: &str) -> Strings {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -450,7 +452,7 @@ pub(crate) fn ignore_entries(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn ignore_list(ignores: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {
+fn ignore_list(ignores: impl IntoIterator<Item = impl Into<String>>) -> Strings {
     ignores
         .into_iter()
         .map(|entry| entry.into().replace('\\', "/"))
@@ -461,7 +463,7 @@ fn visit_files(
     fs: &(impl FileSystem + ?Sized),
     root: &Path,
     dir: &Path,
-    files: &mut Vec<String>,
+    files: &mut Strings,
 ) -> Result<(), String> {
     let entries = fs
         .read_dir(dir)
@@ -484,7 +486,7 @@ fn visit_directories(
     fs: &(impl FileSystem + ?Sized),
     root: &Path,
     dir: &Path,
-    directories: &mut Vec<String>,
+    directories: &mut Strings,
 ) -> Result<(), String> {
     let entries = fs
         .read_dir(dir)
@@ -539,7 +541,7 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, String
     Ok(root.join(path))
 }
 
-fn components(path: &Path) -> Vec<String> {
+fn components(path: &Path) -> Strings {
     let mut parts = Vec::new();
     for component in path.components() {
         match component {

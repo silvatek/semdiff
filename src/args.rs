@@ -4,6 +4,7 @@ use std::env;
 use std::path::Path;
 
 use crate::filesystem::{FileSystem, StdFileSystem};
+use crate::Strings;
 
 /// The path that means the standard stream.
 ///
@@ -94,7 +95,7 @@ fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
 {
-    let args: Vec<String> = args.into_iter().collect();
+    let args: Strings = args.into_iter().collect();
     if args.iter().any(|arg| arg == "--help") {
         return Ok(Command::Help);
     }
@@ -158,7 +159,7 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
 /// comparison, and a second copy of either flag is rejected. A semdif path of
 /// [`STANDARD_STREAM`] is read from standard input, so that path need not exist.
 /// `--ignore=<file>` is the same list a comparison uses.
-fn parse_apply(args: Vec<String>) -> Result<Command, CliError> {
+fn parse_apply(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
     let mut ignore_hash = false;
     let mut saw_apply = false;

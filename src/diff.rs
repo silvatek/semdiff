@@ -29,13 +29,14 @@ use crate::change::{
     whitespace_match_adjustment, ChangeList, SourceText,
 };
 use crate::filesystem::FileSystem;
+use crate::Strings;
 
 /// The shared paths and the change records for one comparison.
 ///
 /// `paths` are the files whose contents were compared. A moved file is listed
 /// at its new path. `changes` are written into the semdif.
 pub(crate) struct Differences {
-    pub(crate) paths: Vec<String>,
+    pub(crate) paths: Strings,
     pub(crate) changes: ChangeList,
 }
 
@@ -161,10 +162,7 @@ fn source_texts(
 ///
 /// A paired path is the same file in both sources. The other two lists are the candidates
 /// for a rename.
-fn partition_files(
-    left_files: &[String],
-    right_files: &[String],
-) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn partition_files(left_files: &[String], right_files: &[String]) -> (Strings, Strings, Strings) {
     let left_names: BTreeSet<_> = left_files.iter().cloned().collect();
     let right_names: BTreeSet<_> = right_files.iter().cloned().collect();
     let mut left_only: Vec<_> = left_files

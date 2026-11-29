@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{Change, FileMoved};
+use crate::Strings;
 
 /// The changes gathered while one comparison runs, or parsed from a semdif.
 ///
@@ -174,7 +175,7 @@ impl ChangeList {
     ///
     /// A move is compared with the files that share a path. The path in that
     /// list is the new path, and the changes to its contents are scoped to it.
-    pub(crate) fn moved_destinations(&self) -> Vec<String> {
+    pub(crate) fn moved_destinations(&self) -> Strings {
         let mut paths = Vec::new();
         for change in self {
             if let Some(moved) = change.file_move() {
@@ -188,7 +189,7 @@ impl ChangeList {
     ///
     /// Each left-hand file is stored under its own path. A moved file is
     /// stored under its new path. The bytes are still read from the old path.
-    pub(crate) fn old_text_paths(&self, left_files: &[String]) -> Vec<String> {
+    pub(crate) fn old_text_paths(&self, left_files: &[String]) -> Strings {
         let mut moved_from = BTreeSet::new();
         for change in self {
             if let Some(moved) = change.file_move() {

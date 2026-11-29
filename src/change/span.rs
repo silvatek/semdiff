@@ -22,6 +22,7 @@ use crate::diff::span_changes::constant::{is_integer, replace_boolean, replace_i
 use crate::diff::span_changes::identifier::{occurrence_count, replace_every, replace_name};
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
+use crate::Strings;
 
 /// The old lines a span change names.
 ///
@@ -1018,7 +1019,7 @@ fn occurrences_covered(
 /// holds no identifiers and no imports.
 pub(crate) struct SourceText {
     pub(crate) path: String,
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: Strings,
 }
 
 /// Merges identifier renames of one name across files.
@@ -1196,7 +1197,7 @@ struct FileCandidate {
 struct FileRun {
     first: usize,
     directory: String,
-    files: Vec<String>,
+    files: Strings,
     rest: Vec<usize>,
 }
 

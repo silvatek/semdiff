@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::filesystem::FileSystem;
+use crate::Strings;
 
 /// Scope written for a change that is not the contents of one file.
 ///
@@ -402,7 +403,7 @@ impl LinePlan {
     /// text file whose changes are line edits. The lines are hashed and
     /// written only when that new hash matches the semdif file. A mismatch
     /// leaves the file on disk unchanged, and this plan is dropped with it.
-    pub(crate) fn rebuild(self, file: &Path, lines: &[String]) -> Result<Vec<String>, String> {
+    pub(crate) fn rebuild(self, file: &Path, lines: &[String]) -> Result<Strings, String> {
         let Self {
             modified,
             removed,
