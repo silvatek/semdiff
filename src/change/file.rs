@@ -249,20 +249,20 @@ struct FileContents(Vec<u8>);
 impl FileChanged {
     /// The hashes written for every changed file.
     ///
-    /// `path` is the file. The scope is that file.
-    pub(crate) fn hashes(path: &str, old_hash: String, new_hash: String) -> Self {
+    /// `scope` is that file.
+    pub(crate) fn hashes(scope: Scope, old_hash: String, new_hash: String) -> Self {
         Self {
-            scope: Scope::file(path),
+            scope,
             body: FileChangedBody::Hashes(FileHashes { old_hash, new_hash }),
         }
     }
 
     /// The bytes that replace a file which has no line edits.
     ///
-    /// `path` is the file. The scope is that file.
-    pub(crate) fn contents(path: &str, contents: Vec<u8>) -> Self {
+    /// `scope` is that file.
+    pub(crate) fn contents(scope: Scope, contents: Vec<u8>) -> Self {
         Self {
-            scope: Scope::file(path),
+            scope,
             body: FileChangedBody::Contents(FileContents(contents)),
         }
     }

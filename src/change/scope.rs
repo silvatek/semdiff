@@ -67,6 +67,9 @@ impl Scope {
     }
 
     /// A span on the old `line` of `path`.
+    ///
+    /// A caller that already holds a file scope tightens it with [`Scope::at_lines`].
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn line(path: &str, line: usize) -> Self {
         Self::lines(path, line, line)
     }

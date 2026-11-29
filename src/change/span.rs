@@ -670,14 +670,14 @@ impl LineEdit for ConstantChanged {
 /// those candidates does not require the lines to be adjacent. A candidate
 /// merges with the next candidate of that name when every occurrence of the
 /// old name between them is already one of those renames. The merged scope is
-/// `path:start-end`.
+/// `file` tightened to the lines the run covers.
 pub(crate) fn merge_identifier_spans(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
-) {
+) -> Result<(), String> {
     merge_line_moves(
-        path,
+        file,
         old_lines,
         changes,
         |change| {
@@ -691,7 +691,7 @@ pub(crate) fn merge_identifier_spans(
         },
         occurrence_count,
         |span, oldname, newname| Box::new(IdentifierRenamed::merged(span, oldname, newname)),
-    );
+    )
 }
 
 /// Merges import moves of one import in one file.
@@ -700,14 +700,14 @@ pub(crate) fn merge_identifier_spans(
 /// old import name and new import name is a candidate. A candidate merges
 /// with the next candidate of that import when every line between them that
 /// imports the old name is already one of those moves. The merged scope is
-/// `path:start-end`.
+/// `file` tightened to the lines the run covers.
 pub(crate) fn merge_import_spans(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
-) {
+) -> Result<(), String> {
     merge_line_moves(
-        path,
+        file,
         old_lines,
         changes,
         |change| {
@@ -721,7 +721,7 @@ pub(crate) fn merge_import_spans(
         },
         import_occurrence,
         |span, oldname, newname| Box::new(ImportMoved::merged(span, oldname, newname)),
-    );
+    )
 }
 
 /// One rename or import move taken from the change list so it can be merged.
@@ -739,13 +739,14 @@ struct MoveKey {
 /// name and a new name join when every occurrence of the old name between
 /// them is already one of those moves.
 fn merge_line_moves(
-    path: &str,
+    file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
     select: impl Fn(&dyn Change) -> Option<MoveKey>,
     occurs: impl Fn(&str, &str, &str) -> Option<usize>,
     build: impl Fn(Scope, String, String) -> Box<dyn Change>,
-) {
+) -> Result<(), String> {
+    let path = file.path();
     let mut groups: BTreeMap<(String, String), Vec<Candidate>> = BTreeMap::new();
     for index in 0..changes.len() {
         let Some(moved) = select(&changes[index]) else {
@@ -800,7 +801,8 @@ fn merge_line_moves(
                 run.first,
                 run.rest,
                 build(
-                    Scope::lines(path, run.start, run.end),
+                    file.at_lines(run.start, run.end)
+                        .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
                     oldname.clone(),
                     newname.clone(),
                 ),
@@ -808,6 +810,7 @@ fn merge_line_moves(
         }
     }
     apply_merges(changes, pending);
+    Ok(())
 }
 
 /// One rename or import move already in the change list.
@@ -1156,7 +1159,8 @@ mod tests {
 
     /// The list after renames in one file have been merged.
     fn spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
-        merge_identifier_spans(path, lines, &mut changes);
+        let file = Scope::file(path);
+        merge_identifier_spans(&file, lines, &mut changes).expect("file");
         changes
     }
 
@@ -1356,7 +1360,8 @@ mod tests {
 
     /// The list after import moves in one file have been merged.
     fn import_spans(path: &str, lines: &[String], mut changes: ChangeList) -> ChangeList {
-        merge_import_spans(path, lines, &mut changes);
+        let file = Scope::file(path);
+        merge_import_spans(&file, lines, &mut changes).expect("file");
         changes
     }
 

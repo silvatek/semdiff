@@ -162,15 +162,16 @@ fn paired_change(
     if before == after {
         return Ok(ChangeList::new());
     }
+    let file = Scope::file(path);
     let mut changes = ChangeList::new();
     changes.add(FileChanged::hashes(
-        path,
+        file.clone(),
         sha256_hex(&before),
         sha256_hex(&after),
     ));
-    match text_line_changes(path, &before, &after) {
+    match text_line_changes(&file, &before, &after)? {
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
-        _ => changes.add(FileChanged::contents(path, after)),
+        _ => changes.add(FileChanged::contents(file, after)),
     }
     Ok(changes)
 }

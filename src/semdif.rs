@@ -616,13 +616,13 @@ fn file_changed(
 ) -> Result<(), String> {
     if fields.contains_key("contents") {
         changes.add(FileChanged::contents(
-            &scope,
+            Scope::file(&scope),
             stored_bytes(&fields, "file-changed")?,
         ));
         return Ok(());
     }
     changes.add(FileChanged::hashes(
-        &scope,
+        Scope::file(&scope),
         required_hash(&fields, "old", "file-changed")?,
         required_hash(&fields, "new", "file-changed")?,
     ));
