@@ -50,7 +50,12 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
     }
     dl.legend {
-      grid-template-columns: auto;
+      grid-template-columns: max-content;
+      width: max-content;
+    }
+    dl.legend dd {
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
     }
     table {
       border-collapse: collapse;
@@ -144,7 +149,6 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
-      <dd>blank cell</dd>
     </dl>
   </section>
 </body>
@@ -175,7 +179,12 @@ const PAGE_HEADER_ONLY: &str = "\
       margin: 0;
     }
     dl.legend {
-      grid-template-columns: auto;
+      grid-template-columns: max-content;
+      width: max-content;
+    }
+    dl.legend dd {
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
     }
     table {
       border-collapse: collapse;
@@ -256,7 +265,6 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
-      <dd>blank cell</dd>
     </dl>
   </section>
 </body>
@@ -470,7 +478,12 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
     }
     dl.legend {
-      grid-template-columns: auto;
+      grid-template-columns: max-content;
+      width: max-content;
+    }
+    dl.legend dd {
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
     }
     table {
       border-collapse: collapse;
@@ -564,7 +577,6 @@ const PAGE_WITH_LINES: &str = "\
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
-      <dd>blank cell</dd>
     </dl>
   </section>
   <section>
@@ -868,7 +880,10 @@ fn reads_the_old_line_around_a_replaced_span() {
         page.contains("<td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1&#10;alpha -&gt; beta\"><pre>alpha</pre></td>"),
         "{page}"
     );
-    assert!(!page.contains("<span class=\"span-changed\" title="), "{page}");
+    assert!(
+        !page.contains("<span class=\"span-changed\" title="),
+        "{page}"
+    );
 
     let _ = fs::remove_dir_all(root);
 }

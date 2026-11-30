@@ -48,7 +48,12 @@ const PAGE_START: &str = "\
       margin: 0;
     }
     dl.legend {
-      grid-template-columns: auto;
+      grid-template-columns: max-content;
+      width: max-content;
+    }
+    dl.legend dd {
+      padding: 0.25rem 0.5rem;
+      border: 1px solid #ccc;
     }
     table {
       border-collapse: collapse;
@@ -222,33 +227,27 @@ fn write_summary(page: &mut String, summary: &Summary) {
 ///
 /// Each entry is the meaning, drawn the way that change is drawn. A whole
 /// line paints the entry. A span paints only the words, so the entry stays
-/// white.
+/// white. The entries share the table's border and are only as wide as the
+/// longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
-    write_legend_line(page, "line added", Some("line-added"));
-    write_legend_line(page, "line removed", Some("line-removed"));
-    write_legend_line(page, "named block added", Some("named-block-added"));
-    write_legend_line(page, "named block removed", Some("named-block-removed"));
-    write_legend_line(page, "line modified", Some("line-modified"));
+    write_legend_line(page, "line added", "line-added");
+    write_legend_line(page, "line removed", "line-removed");
+    write_legend_line(page, "named block added", "named-block-added");
+    write_legend_line(page, "named block removed", "named-block-removed");
+    write_legend_line(page, "line modified", "line-modified");
     write_legend_span(page, "identifier renamed");
     write_legend_span(page, "constant changed");
     write_legend_span(page, "expression changed");
-    write_legend_line(page, "skipped lines", Some("line-skipped"));
-    write_legend_line(page, "blank cell", None);
+    write_legend_line(page, "skipped lines", "line-skipped");
     page.push_str("    </dl>\n  </section>\n");
 }
 
 /// One legend entry painted across the whole line.
-///
-/// No class leaves the entry white, which is how a blank cell looks.
-fn write_legend_line(page: &mut String, meaning: &str, class: Option<&str>) {
-    page.push_str("      <dd");
-    if let Some(class) = class {
-        page.push_str(" class=\"");
-        page.push_str(class);
-        page.push('"');
-    }
-    page.push('>');
+fn write_legend_line(page: &mut String, meaning: &str, class: &str) {
+    page.push_str("      <dd class=\"");
+    page.push_str(class);
+    page.push_str("\">");
     page.push_str(&escape(meaning));
     page.push_str("</dd>\n");
 }
