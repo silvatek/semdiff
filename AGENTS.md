@@ -52,6 +52,22 @@ semdiff-check: skip <why this change cannot be verified>
 
 The reason is the rest of the line, and it is required. A `semdiff-check: skip` line with nothing after it does not count. Leave the line in the body so a later CI check can recognize the same opt-out.
 
+## TestCode report
+
+Before you open a pull request, and again after any later commit, write the HTML page for the full TestCode comparison and attach that page to the pull request. This report is part of every pull request, including one that skips the replay check.
+
+Build semdiff from `HEAD`. Compare `TestCode/v1` with `TestCode/v2`. That pair is every dialect in one comparison. The HTML command reads the old lines from `TestCode/v1`.
+
+```bash
+cargo build
+./target/debug/semdiff TestCode/v1 TestCode/v2 /tmp/testcode.semdiff
+./target/debug/semdiff html TestCode/v1 /tmp/testcode.semdiff /tmp/testcode.html
+```
+
+Attach `/tmp/testcode.html` to the pull request. A reviewer opens that page to see the sample.
+
+Either command failing means the branch is not ready. Fix the branch and run both commands again.
+
 ## Scope of a change
 
 `docs/uncaptured-changes.md` records which gaps are fixed, still to do, deferred, or left as they are. Honor the status column. A `Leave` row stays as it is. A `Fix later` row waits.
