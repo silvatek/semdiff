@@ -114,10 +114,12 @@ const PAGE_WITH_SUMMARY: &str = "\
     .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .named-block-added {
+    .named-block-added,
+    .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed {
+    .named-block-removed,
+    .whitespace-removed {
       background: #f8d0d0;
     }
     .span-changed {
@@ -163,15 +165,15 @@ const PAGE_WITH_SUMMARY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
+      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -267,10 +269,12 @@ const PAGE_HEADER_ONLY: &str = "\
     .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .named-block-added {
+    .named-block-added,
+    .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed {
+    .named-block-removed,
+    .whitespace-removed {
       background: #f8d0d0;
     }
     .span-changed {
@@ -307,15 +311,15 @@ const PAGE_HEADER_ONLY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
+      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -594,10 +598,12 @@ const PAGE_WITH_LINES: &str = "\
     .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .named-block-added {
+    .named-block-added,
+    .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed {
+    .named-block-removed,
+    .whitespace-removed {
       background: #f8d0d0;
     }
     .span-changed {
@@ -657,15 +663,15 @@ const PAGE_WITH_LINES: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
+      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -1674,10 +1680,10 @@ changes:
     let added = "whitespace-added&#10;scope: src/main.rs:1&#10;start: 4&#10;text: &quot; &quot;";
     let removed = "whitespace-removed&#10;scope: src/main.rs:2&#10;start: 0&#10;count: 4";
     assert!(page.contains(&format!(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let <span class=\"span-changed\" title=\"{added}\"> </span>value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let <span class=\"whitespace-added\" title=\"{added}\"> </span>value = 1;</pre></td>"
     )), "{page}");
     assert!(page.contains(&format!(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"whitespace-removed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
     )), "{page}");
 
     let _ = fs::remove_dir_all(root);
