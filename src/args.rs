@@ -16,6 +16,8 @@ pub(crate) const STANDARD_STREAM: &str = "-";
 pub(crate) enum Command {
     /// Print the full help.
     Help,
+    /// Print the tool version.
+    Version,
     Compare(Args),
     Apply {
         semdif: String,
@@ -53,7 +55,7 @@ pub(crate) struct Sources {
 
 /// The requested command.
 ///
-/// `help`, `diff`, `apply`, and `html` are the first argument. `diff` may be
+/// `help`, `version`, `diff`, `apply`, and `html` are the first argument. `diff` may be
 /// left out: the three paths are still a comparison. A comparison source may
 /// be a file or a directory. Apply takes one directory, because a rename moves a file inside
 /// that tree. An unusable invocation stops the command: code 2 for the wrong
@@ -95,9 +97,10 @@ enum CliError {
 
 /// The command described by the arguments.
 ///
-/// `help` prints the full help. `diff` compares two sources, and so does
-/// leaving that command out. `apply` edits one directory from a semdif
-/// file. `--ignore-hash` still applies an added, deleted, or renamed file when
+/// `help` prints the full help. `version` prints the tool version. `diff`
+/// compares two sources, and so does leaving that command out. `apply` edits
+/// one directory from a semdif file. `--ignore-hash` still applies an added,
+/// deleted, or renamed file when
 /// its hash does not match. A missing source is rejected, and a file is not
 /// compared with a directory, so the command is not attempted. An output or
 /// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
@@ -110,6 +113,7 @@ where
     let args: Strings = args.into_iter().collect();
     match args.first().map(String::as_str) {
         Some("help") => Ok(Command::Help),
+        Some("version") => Ok(Command::Version),
         Some("html") => parse_html(args),
         Some("apply") => parse_apply(args),
         Some("diff") => parse_compare(args.into_iter().skip(1).collect()),

@@ -46,12 +46,14 @@ Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
+       semdiff version
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
 With html, an output path of - writes the HTML file to standard output.
 An optional <old> before the semdif is the old source directory.
 help writes a full description to standard output.
+version writes the tool version to standard output.
 "
     );
 }
@@ -80,6 +82,30 @@ fn the_command_is_the_first_argument() {
     let stderr = String::from_utf8(later_diff.stderr).expect("stderr was not utf-8");
     assert_eq!(later_diff.status.code(), Some(1));
     assert_eq!(stderr, "not a file or directory: left\n");
+
+    let later_version = run(&["left", "version", "out.yml"]);
+    let stderr = String::from_utf8(later_version.stderr).expect("stderr was not utf-8");
+    assert_eq!(later_version.status.code(), Some(1));
+    assert_eq!(stderr, "not a file or directory: left\n");
+}
+
+#[test]
+fn prints_the_version_and_exits() {
+    let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
+
+    let output = run(&["version"]);
+    let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success());
+    assert!(stderr.is_empty());
+    assert_eq!(stdout, version);
+
+    let unused = run(&["version", "extra"]);
+    let stdout = String::from_utf8(unused.stdout).expect("stdout was not utf-8");
+    let stderr = String::from_utf8(unused.stderr).expect("stderr was not utf-8");
+    assert!(unused.status.success());
+    assert!(stderr.is_empty());
+    assert_eq!(stdout, version);
 }
 
 #[test]
