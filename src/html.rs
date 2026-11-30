@@ -2,7 +2,9 @@
 //!
 //! The page is a single file so it can be opened on its own. It shows the
 //! header, the summary when the semdif has one, the highlight colors, and
-//! the added, removed, modified, and replaced text of each file.
+//! the added, removed, modified, and replaced text of each file. The files
+//! are ordered by their full relative path. Under each file's heading, a
+//! link jumps to the file before it and a link jumps to the file after it.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -368,11 +370,12 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 
 /// The added, removed, and replaced text of each file.
 ///
-/// Files stay in the order the semdif first mentions them. Rows within a
-/// file are ordered by line, so the right column reads downward. When the
-/// old source is set, unchanged lines fill the gaps. A run of fewer than
-/// five is shown whole. A longer run shows its first two lines and its last
-/// two, with a note of how many unchanged lines were skipped.
+/// Files are ordered by their full relative path. A line under each heading
+/// jumps to the previous file and the next one. Rows within a file are
+/// ordered by line, so the right column reads downward. When the old source
+/// is set, unchanged lines fill the gaps. A run of fewer than five is shown
+/// whole. A longer run shows its first two lines and its last two, with a
+/// note of how many unchanged lines were skipped.
 ///
 /// A file with none of these is left out. The old column holds a removal or
 /// the old piece of a span. The new column holds an addition or the new piece.
@@ -389,21 +392,68 @@ fn write_files(
     changes: &ChangeList,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<(), String> {
-    for (file, rows) in rows_by_file(changes, old)? {
-        write_file(page, &file, &rows);
+    let files = rows_by_file(changes, old)?;
+    for (index, (file, rows)) in files.iter().enumerate() {
+        write_file(page, file, rows, index, files.len());
     }
     Ok(())
 }
 
 /// One file's added and removed lines.
-fn write_file(page: &mut String, file: &str, rows: &[Row<'_>]) {
-    page.push_str("  <section>\n    <h2>");
+///
+/// `index` is this file's place among the `count` files, in path order.
+/// The section is the target of a neighbor link. The line under the
+/// heading jumps to the file before this one and the file after it.
+fn write_file(page: &mut String, file: &str, rows: &[Row<'_>], index: usize, count: usize) {
+    page.push_str("  <section id=\"");
+    page.push_str(&file_id(index));
+    page.push_str("\">\n    <h2>");
     page.push_str(&escape(file));
+    page.push_str("</h2>\n");
+    write_file_links(page, index, count);
     page.push_str(
-        "</h2>\n    <table>\n      <thead>\n        <tr>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>old</th>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
+        "    <table>\n      <thead>\n        <tr>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>old</th>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
     );
     write_rows(page, rows);
     page.push_str("      </tbody>\n    </table>\n  </section>\n");
+}
+
+/// The line under a file heading that jumps to the neighboring files.
+///
+/// The first file has no previous link, and the last file has no next link.
+/// A single file has neither, so the line is left out.
+fn write_file_links(page: &mut String, index: usize, count: usize) {
+    let previous = index.checked_sub(1);
+    let next = (index + 1 < count).then_some(index + 1);
+    if previous.is_none() && next.is_none() {
+        return;
+    }
+    page.push_str("    <p>");
+    write_file_link(page, previous, "[previous]");
+    if previous.is_some() && next.is_some() {
+        page.push(' ');
+    }
+    write_file_link(page, next, "[next]");
+    page.push_str("</p>\n");
+}
+
+/// One jump to a neighboring file, when that file exists.
+fn write_file_link(page: &mut String, index: Option<usize>, label: &str) {
+    let Some(index) = index else {
+        return;
+    };
+    page.push_str("<a href=\"#");
+    page.push_str(&file_id(index));
+    page.push_str("\">");
+    page.push_str(label);
+    page.push_str("</a>");
+}
+
+/// The fragment name of the file at `index`.
+///
+/// Neighbor links use it, so each file can be reached from the one beside it.
+fn file_id(index: usize) -> String {
+    format!("file-{index}")
 }
 
 /// Every row of one file.
@@ -561,7 +611,7 @@ fn change_summary(change: &dyn Change) -> String {
     summary
 }
 
-/// The files that have an added or removed line, in the order they first appear.
+/// The files that have an added or removed line, ordered by their full relative path.
 fn rows_by_file<'a>(
     changes: &'a ChangeList,
     mut old: Option<&mut OldTree<'_>>,
@@ -587,6 +637,7 @@ fn rows_by_file<'a>(
         };
         shown.push((file, rows));
     }
+    shown.sort_by(|(left, _), (right, _)| left.cmp(right));
     Ok(shown)
 }
 

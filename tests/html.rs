@@ -676,8 +676,9 @@ const PAGE_WITH_LINES: &str = "\
     </dl>
   </section>
   </div>
-  <section>
-    <h2>src/main.rs</h2>
+  <section id=\"file-0\">
+    <h2>.</h2>
+    <p><a href=\"#file-1\">[next]</a></p>
     <table>
       <thead>
         <tr>
@@ -689,38 +690,17 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
-          <td class=\"line-number\"><pre>1</pre></td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>
-          <td class=\"line-number\"><pre>1</pre></td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>beta</pre></td>
-        </tr>
-        <tr>
-          <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>1</pre></td>
-          <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>42</pre></td>
-        </tr>
-        <tr>
-          <td class=\"line-number\"><pre>4
-5</pre></td>
-          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old\"><pre>fn old() {
-}</pre></td>
           <td class=\"line-number\">&nbsp;</td>
-          <td>&nbsp;</td>
-        </tr>
-        <tr>
+          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>wide</pre></td>
           <td class=\"line-number\">&nbsp;</td>
-          <td>&nbsp;</td>
-          <td class=\"line-number\"><pre>6
-7</pre></td>
-          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step\"><pre>fn step(&amp;self) {
-}</pre></td>
+          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>broad</pre></td>
         </tr>
       </tbody>
     </table>
   </section>
-  <section>
+  <section id=\"file-1\">
     <h2>note.txt</h2>
+    <p><a href=\"#file-0\">[previous]</a> <a href=\"#file-2\">[next]</a></p>
     <table>
       <thead>
         <tr>
@@ -758,8 +738,9 @@ const PAGE_WITH_LINES: &str = "\
       </tbody>
     </table>
   </section>
-  <section>
-    <h2>.</h2>
+  <section id=\"file-2\">
+    <h2>src/main.rs</h2>
+    <p><a href=\"#file-1\">[previous]</a></p>
     <table>
       <thead>
         <tr>
@@ -771,10 +752,32 @@ const PAGE_WITH_LINES: &str = "\
       </thead>
       <tbody>
         <tr>
+          <td class=\"line-number\"><pre>1</pre></td>
+          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>
+          <td class=\"line-number\"><pre>1</pre></td>
+          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>beta</pre></td>
+        </tr>
+        <tr>
+          <td class=\"line-number\"><pre>2</pre></td>
+          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>1</pre></td>
+          <td class=\"line-number\"><pre>2</pre></td>
+          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>42</pre></td>
+        </tr>
+        <tr>
+          <td class=\"line-number\"><pre>4
+5</pre></td>
+          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old\"><pre>fn old() {
+}</pre></td>
           <td class=\"line-number\">&nbsp;</td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>wide</pre></td>
+          <td>&nbsp;</td>
+        </tr>
+        <tr>
           <td class=\"line-number\">&nbsp;</td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>broad</pre></td>
+          <td>&nbsp;</td>
+          <td class=\"line-number\"><pre>6
+7</pre></td>
+          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step\"><pre>fn step(&amp;self) {
+}</pre></td>
         </tr>
       </tbody>
     </table>
@@ -1430,6 +1433,8 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>moved-to/kept.txt</h2>"), "{page}");
+    assert!(!page.contains("[previous]"), "{page}");
+    assert!(!page.contains("[next]"), "{page}");
     assert!(page.contains(
         "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>"
     ), "{page}");
