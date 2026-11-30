@@ -1608,18 +1608,26 @@ fn apply_merges(
         let removed = folded.clone();
         changes.merge(index, &folded, change);
         for (later_index, later_folded, _) in &mut pending {
-            for position in &removed {
-                if *later_index > *position {
-                    *later_index -= 1;
-                }
-                for slot in later_folded.iter_mut() {
-                    if *slot > *position {
-                        *slot -= 1;
-                    }
-                }
+            shift_past(later_index, &removed);
+            for slot in later_folded.iter_mut() {
+                shift_past(slot, &removed);
             }
         }
     }
+}
+
+/// Moves `index` back by every removed position that sits before it.
+///
+/// The positions are the indexes a merge just deleted. Counting them against
+/// the original index keeps a later merge pointed at the same change. Stepping
+/// the index down one removal at a time stops when the index lands on another
+/// removal, and the next change in the list is left behind.
+fn shift_past(index: &mut usize, removed: &[usize]) {
+    let earlier = removed
+        .iter()
+        .filter(|position| **position < *index)
+        .count();
+    *index -= earlier;
 }
 
 /// One rename or import move in a file, already merged with the other lines of that file.
@@ -1818,6 +1826,39 @@ mod tests {
         assert_eq!(merged[0].scope(), "src/main.rs:1-5");
         assert_eq!(merged[1].scope(), "src/main.rs:2-3");
         assert_eq!(merged[2].scope(), "src/main.rs:6");
+    }
+
+    /// Two names on the same lines both merge, and a rename after them stays.
+    ///
+    /// The second name's records sit between the first name's records. Folding
+    /// the second name deletes indexes the first name still has to find. The
+    /// later rename is the change that used to be dropped instead.
+    #[test]
+    fn two_renames_on_the_same_lines_keep_a_later_rename() {
+        let lines = vec![
+            "foo old".to_string(),
+            "foo old".to_string(),
+            "foo old".to_string(),
+            "baz".to_string(),
+        ];
+        let changes = listed([
+            rename(1, "foo", "bar"),
+            rename(1, "old", "new"),
+            rename(2, "old", "new"),
+            rename(2, "foo", "bar"),
+            rename(3, "old", "new"),
+            rename(3, "foo", "bar"),
+            rename(4, "baz", "qux"),
+        ]);
+        let merged = spans("src/main.rs", &lines, changes);
+
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].scope(), "src/main.rs:1-3");
+        assert_eq!(merged[0].identifier_rename().expect("foo").oldname, "foo");
+        assert_eq!(merged[1].scope(), "src/main.rs:1-3");
+        assert_eq!(merged[1].identifier_rename().expect("old").oldname, "old");
+        assert_eq!(merged[2].scope(), "src/main.rs:4");
+        assert_eq!(merged[2].identifier_rename().expect("baz").oldname, "baz");
     }
 
     #[test]
