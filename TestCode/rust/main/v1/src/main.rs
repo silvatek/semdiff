@@ -68,6 +68,11 @@ fn marked() {
     let trailing = 1;
 }
 
+// The next line loses its indent in v2.
+fn kept_margin() {
+    let kept_margin = 1;
+}
+
 // A blank line is added below in v2.
 // A function is added below in v2.
 

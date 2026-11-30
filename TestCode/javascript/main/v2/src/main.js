@@ -63,6 +63,11 @@ const trailing = 1;
 // The next comment is indented in v2.
     // margin
 
+// The next line loses its indent in v2.
+function kept_margin() {
+let kept_margin = 1;
+}
+
 // A blank line is added below in v2.
 
 // A function is added below in v2.
