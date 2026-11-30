@@ -52,10 +52,14 @@ const PAGE_WITH_SUMMARY: &str = "\
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
+      gap: 0;
     }
     dl.legend dd {
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
+    }
+    dl.legend dd + dd {
+      margin-top: -1px;
     }
     table {
       border-collapse: collapse;
@@ -142,9 +146,9 @@ const PAGE_WITH_SUMMARY: &str = "\
     <dl class=\"legend\">
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
       <dd><span class=\"span-changed\">identifier renamed</span></dd>
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
@@ -181,10 +185,14 @@ const PAGE_HEADER_ONLY: &str = "\
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
+      gap: 0;
     }
     dl.legend dd {
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
+    }
+    dl.legend dd + dd {
+      margin-top: -1px;
     }
     table {
       border-collapse: collapse;
@@ -258,9 +266,9 @@ const PAGE_HEADER_ONLY: &str = "\
     <dl class=\"legend\">
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
       <dd><span class=\"span-changed\">identifier renamed</span></dd>
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
@@ -480,10 +488,14 @@ const PAGE_WITH_LINES: &str = "\
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
+      gap: 0;
     }
     dl.legend dd {
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
+    }
+    dl.legend dd + dd {
+      margin-top: -1px;
     }
     table {
       border-collapse: collapse;
@@ -570,9 +582,9 @@ const PAGE_WITH_LINES: &str = "\
     <dl class=\"legend\">
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
       <dd><span class=\"span-changed\">identifier renamed</span></dd>
       <dd><span class=\"span-changed\">constant changed</span></dd>
       <dd><span class=\"span-changed\">expression changed</span></dd>
