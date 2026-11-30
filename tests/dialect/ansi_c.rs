@@ -7,8 +7,8 @@ fn classifies_the_c_sample() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let c = semdiff::compare_sources(
         &semdiff::StdFileSystem::new(),
-        manifest.join("TestCode/c/main/v1").to_str().unwrap(),
-        manifest.join("TestCode/c/main/v2").to_str().unwrap(),
+        manifest.join("TestCode/v1/c").to_str().unwrap(),
+        manifest.join("TestCode/v2/c").to_str().unwrap(),
     )
     .unwrap();
 

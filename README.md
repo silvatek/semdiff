@@ -44,7 +44,7 @@ A dialect describes one language: which files belong to it, how comments are wri
 
 The TestCode directory contains code used for testing the semantic diff utility, and is not part of the implementation of that utility.
 
-There is a folder for each supported dialect.
+`v1` and `v2` are the two revisions. Under each revision there is a directory for each supported dialect, and one for plain text.
 
 ## License
 

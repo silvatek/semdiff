@@ -57,14 +57,14 @@ fn flags_whitespace_in_the_samples() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let rust = semdiff::compare_sources(
         &semdiff::StdFileSystem::new(),
-        manifest.join("TestCode/rust/main/v1").to_str().unwrap(),
-        manifest.join("TestCode/rust/main/v2").to_str().unwrap(),
+        manifest.join("TestCode/v1/rust").to_str().unwrap(),
+        manifest.join("TestCode/v2/rust").to_str().unwrap(),
     )
     .unwrap();
     let python = semdiff::compare_sources(
         &semdiff::StdFileSystem::new(),
-        manifest.join("TestCode/python/main/v1").to_str().unwrap(),
-        manifest.join("TestCode/python/main/v2").to_str().unwrap(),
+        manifest.join("TestCode/v1/python").to_str().unwrap(),
+        manifest.join("TestCode/v2/python").to_str().unwrap(),
     )
     .unwrap();
 

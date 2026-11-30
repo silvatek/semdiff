@@ -7,14 +7,8 @@ fn classifies_the_javascript_sample() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let javascript = semdiff::compare_sources(
         &semdiff::StdFileSystem::new(),
-        manifest
-            .join("TestCode/javascript/main/v1")
-            .to_str()
-            .unwrap(),
-        manifest
-            .join("TestCode/javascript/main/v2")
-            .to_str()
-            .unwrap(),
+        manifest.join("TestCode/v1/javascript").to_str().unwrap(),
+        manifest.join("TestCode/v2/javascript").to_str().unwrap(),
     )
     .unwrap();
 
