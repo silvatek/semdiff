@@ -283,6 +283,10 @@ mod tests {
         );
         assert_eq!(named_block("src/main.rs", "fn fib() {\n    // }\n"), None);
         assert_eq!(named_block("src/main.rs", "struct Point {"), None);
+        assert_eq!(
+            named_block("src/main.rs", "struct Point {\n    x: i32,\n};"),
+            None
+        );
         assert_eq!(named_block("src/main.rs", "struct Unit;"), None);
         assert_eq!(named_block("src/main.rs", "fn one() {}\nfn two() {}"), None);
         assert_eq!(named_block("calc.py", "def fib():"), None);
@@ -359,6 +363,10 @@ mod tests {
             Some((BlockCategory::Function, "step".to_string()))
         );
         assert_eq!(
+            opened("src/main.c", "int shifted(int n) {\n    return n + 1;\n};"),
+            Some((BlockCategory::Function, "shifted".to_string()))
+        );
+        assert_eq!(
             opened("src/main.js", "step() {\n    return 1;\n}"),
             Some((BlockCategory::Function, "step".to_string()))
         );
@@ -381,6 +389,30 @@ mod tests {
                 "function outer() {"
             ),
             Some((BlockCategory::Function, "step".to_string(), None))
+        );
+    }
+
+    #[test]
+    fn an_ansi_c_struct_is_a_structure() {
+        assert_eq!(
+            opened("src/main.c", "struct Step {\n    int by;\n};"),
+            Some((BlockCategory::Structure, "Step".to_string()))
+        );
+        assert_eq!(
+            opened("src/main.c", "struct Step {\n    int by;\n}"),
+            Some((BlockCategory::Structure, "Step".to_string()))
+        );
+        assert_eq!(
+            opened("src/main.c", "static struct Step {\n    int by;\n};"),
+            Some((BlockCategory::Structure, "Step".to_string()))
+        );
+        assert_eq!(
+            named_block("src/main.c", "struct Step {\n    int by;\n};;"),
+            None
+        );
+        assert_eq!(
+            named_block("src/main.c", "struct Step {\n    int by;\n};\nint extra;"),
+            None
         );
     }
 

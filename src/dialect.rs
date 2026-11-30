@@ -71,6 +71,14 @@ pub(crate) struct Dialect {
     pub block_start: BlockEdge,
     /// How a block of code ends.
     pub block_end: BlockEdge,
+    /// Whether one semicolon may follow the token that closes a block.
+    ///
+    /// The semicolon is part of the block. Whitespace may sit on either side
+    /// of it. A second semicolon, or any other text, is another statement, so
+    /// the text is not one block. `baseline` leaves this clear. ANSI C sets
+    /// it, so `struct Step { int by; };` is one structure. A c-style function
+    /// with the same tail is still that function.
+    pub trailing_semicolon: bool,
     /// Characters that can appear in an identifier.
     pub identifier_characters: IdentifierCharacters,
     /// Qualifiers that may precede the keyword opening a named block.
@@ -141,7 +149,8 @@ impl Dialect {
     /// The shape is the C family: `//` and `/* */` comments, `{` `}` blocks,
     /// a `"` string escaped by `\`, and the shared identifier characters.
     /// Extensions are empty. Prefixes, named-block keywords, method scopes,
-    /// and c-style functions are off. `return` can precede a negative integer.
+    /// and c-style functions are off. A semicolon after a closing brace is not
+    /// part of the block. `return` can precede a negative integer.
     /// Boolean constants and import keywords are unlisted. A language static
     /// replaces the fields that differ.
     pub(crate) const fn baseline() -> Self {
@@ -160,6 +169,7 @@ impl Dialect {
             string_escape: Some('\\'),
             block_start: BlockEdge::Token("{"),
             block_end: BlockEdge::Token("}"),
+            trailing_semicolon: false,
             identifier_characters: IdentifierCharacters {
                 start: IDENTIFIER_START,
                 continue_with: IDENTIFIER_CONTINUE,
@@ -244,7 +254,7 @@ pub(crate) enum BlockCategory {
     Function,
     /// A function or procedure that belongs to a type.
     Method,
-    /// A product of named fields, such as a Rust struct.
+    /// A product of named fields, such as a Rust or ANSI C struct.
     Structure,
     /// A type that combines data and the operations on it.
     Class,

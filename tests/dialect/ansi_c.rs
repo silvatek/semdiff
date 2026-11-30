@@ -46,16 +46,14 @@ fn classifies_the_c_sample() {
         "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 82\n      lines: +3\n      new: 83\n      text: \"int shifted(int n) {\\n    return n + 1;\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 84\n      lines: +3\n      new: 88\n      text: \"struct Step {\\n    int by;\\n};\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 84\n      lines: +3\n      new: 88\n      text: \"struct Step {\\n    int by;\\n};\"\n      category: \"structure\"\n      name: \"Step\"\n"
     ), "{c}");
     assert!(c.contains(
         "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 86\n      lines: -3\n      new: 93\n      text: \"int dropped(int n) {\\n    return n - 1;\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-removed\n    scope: \"src/main.c\"\n    details:\n      old: 91\n      lines: -3\n      new: 95\n      text: \"struct Gone {\\n    int gone;\\n};\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 91\n      lines: -3\n      new: 95\n      text: \"struct Gone {\\n    int gone;\\n};\"\n      category: \"structure\"\n      name: \"Gone\"\n"
     ), "{c}");
-    assert!(!c.contains("name: \"Step\""), "{c}");
-    assert!(!c.contains("name: \"Gone\""), "{c}");
     assert!(c.contains(
         "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 99\n      lines: +5\n      new: 100\n      text: \"int spaced(int n) {\\n    int value = n;\\n\\n    return value + 1;\\n}\"\n      category: \"function\"\n      name: \"spaced\"\n"
     ), "{c}");
