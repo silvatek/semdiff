@@ -56,6 +56,13 @@ const PAGE_WITH_SUMMARY: &str = "\
     dd {
       margin: 0;
     }
+    dl.summary dd {
+      text-align: right;
+    }
+    dl.summary .total {
+      border-top: 1px solid #ccc;
+      padding-top: 0.25rem;
+    }
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
@@ -138,17 +145,11 @@ const PAGE_WITH_SUMMARY: &str = "\
   </section>
   <section>
     <h2>Summary</h2>
-    <dl>
-      <dt>changes</dt>
-      <dd>2</dd>
-      <dt>files</dt>
-      <dd>1</dd>
-      <dt>lines-added</dt>
-      <dd>3</dd>
-      <dt>lines-removed</dt>
-      <dd>1</dd>
+    <dl class=\"summary\">
       <dt>file-added</dt>
       <dd>1</dd>
+      <dt class=\"total\">changes</dt>
+      <dd class=\"total\">2</dd>
     </dl>
   </section>
   <section>
@@ -196,6 +197,13 @@ const PAGE_HEADER_ONLY: &str = "\
     }
     dd {
       margin: 0;
+    }
+    dl.summary dd {
+      text-align: right;
+    }
+    dl.summary .total {
+      border-top: 1px solid #ccc;
+      padding-top: 0.25rem;
     }
     dl.legend {
       grid-template-columns: max-content;
@@ -506,6 +514,13 @@ const PAGE_WITH_LINES: &str = "\
     dd {
       margin: 0;
     }
+    dl.summary dd {
+      text-align: right;
+    }
+    dl.summary .total {
+      border-top: 1px solid #ccc;
+      padding-top: 0.25rem;
+    }
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
@@ -588,15 +603,7 @@ const PAGE_WITH_LINES: &str = "\
   </section>
   <section>
     <h2>Summary</h2>
-    <dl>
-      <dt>changes</dt>
-      <dd>9</dd>
-      <dt>files</dt>
-      <dd>2</dd>
-      <dt>lines-added</dt>
-      <dd>3</dd>
-      <dt>lines-removed</dt>
-      <dd>3</dd>
+    <dl class=\"summary\">
       <dt>constant-changed</dt>
       <dd>1</dd>
       <dt>expression-changed</dt>
@@ -613,6 +620,8 @@ const PAGE_WITH_LINES: &str = "\
       <dd>1</dd>
       <dt>named-block-removed</dt>
       <dd>1</dd>
+      <dt class=\"total\">changes</dt>
+      <dd class=\"total\">9</dd>
     </dl>
   </section>
   <section>
@@ -839,10 +848,6 @@ fn shows_the_values_written_by_a_comparison() {
         "hash",
         "text-encoding",
         "binary-encoding",
-        "changes",
-        "files",
-        "lines-added",
-        "lines-removed",
     ] {
         let recorded = section_value(&document, key);
         let value = if key == "timestamp" {
@@ -854,6 +859,14 @@ fn shows_the_values_written_by_a_comparison() {
         };
         let field = format!("<dt>{key}</dt>\n      <dd>{value}</dd>");
         assert!(page.contains(&field), "{field}\n{page}");
+    }
+    let changes = section_value(&document, "changes");
+    let total =
+        format!("<dt class=\"total\">changes</dt>\n      <dd class=\"total\">{changes}</dd>");
+    assert!(page.contains(&total), "{total}\n{page}");
+    for key in ["files", "lines-added", "lines-removed"] {
+        let field = format!("<dt>{key}</dt>");
+        assert!(!page.contains(&field), "{field}\n{page}");
     }
     for (kind, count) in change_type_counts(&document) {
         let field = format!("<dt>{kind}</dt>\n      <dd>{count}</dd>");

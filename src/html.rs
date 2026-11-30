@@ -53,6 +53,13 @@ const PAGE_START: &str = "\
     dd {
       margin: 0;
     }
+    dl.summary dd {
+      text-align: right;
+    }
+    dl.summary .total {
+      border-top: 1px solid #ccc;
+      padding-top: 0.25rem;
+    }
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
@@ -240,29 +247,24 @@ fn header_time(recorded: &str) -> String {
 
 /// The summary section.
 ///
-/// The recorded totals come first. Each change type the semdif holds
-/// follows, with how many records of that type there are. A type with none
-/// is left out. The type names stay alphabetical, so the same records show
-/// the same summary.
+/// Each change type the semdif holds is listed with how many records of
+/// that type there are. A type with none is left out, and the names stay
+/// alphabetical. The total number of change records is the last row.
 fn write_summary(page: &mut String, summary: &Summary, changes: &ChangeList) {
-    let total = summary.changes.to_string();
-    let files = summary.files.to_string();
-    let lines_added = summary.lines_added.to_string();
-    let lines_removed = summary.lines_removed.to_string();
-    let mut counted = Vec::new();
+    page.push_str("  <section>\n    <h2>Summary</h2>\n    <dl class=\"summary\">\n");
     for (kind, count) in change_counts(changes) {
-        counted.push((kind, count.to_string()));
+        write_field(page, kind, &count.to_string());
     }
-    let mut fields = vec![
-        ("changes", total.as_str()),
-        ("files", files.as_str()),
-        ("lines-added", lines_added.as_str()),
-        ("lines-removed", lines_removed.as_str()),
-    ];
-    for (kind, count) in &counted {
-        fields.push((kind, count.as_str()));
-    }
-    write_section(page, "Summary", &fields);
+    write_total(page, summary.changes);
+    page.push_str("    </dl>\n  </section>\n");
+}
+
+/// The last summary row, how many change records the semdif holds.
+fn write_total(page: &mut String, changes: usize) {
+    let changes = changes.to_string();
+    page.push_str("      <dt class=\"total\">changes</dt>\n      <dd class=\"total\">");
+    page.push_str(&escape(&changes));
+    page.push_str("</dd>\n");
 }
 
 /// How many records of each type the semdif holds.
