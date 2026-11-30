@@ -296,9 +296,7 @@ fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
 /// are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
-    write_legend_line(page, "line added", "line-added");
-    write_legend_line(page, "line removed", "line-removed");
-    write_legend_line(page, "line modified", "line-modified");
+    write_legend_line(page, "line added, removed or modified", "line-added");
     write_legend_line(
         page,
         "comment or whitespace line added",

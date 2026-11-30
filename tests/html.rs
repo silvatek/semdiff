@@ -163,9 +163,7 @@ const PAGE_WITH_SUMMARY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
@@ -307,9 +305,7 @@ const PAGE_HEADER_ONLY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
@@ -657,9 +653,7 @@ const PAGE_WITH_LINES: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added</dd>
-      <dd class=\"line-removed\">line removed</dd>
-      <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added\">line added, removed or modified</dd>
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
