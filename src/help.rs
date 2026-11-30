@@ -221,6 +221,7 @@ Dialects
   - Python (.py)
   - JavaScript (.js)
   - ANSI C (.c, .h)
+  - Java (.java)
 
   The language documentation describes how a dialect reads comments, blocks,
   and names. A file with another extension has no dialect. These files are
@@ -258,8 +259,8 @@ Limitations
   A Rust attribute on the lines directly above a named block is part of that
   block when the block is added or removed. The attribute opens with #[ and
   closes with ] on the same line. #![ is an inner attribute and stays a line
-  edit. A Python or JavaScript decorator is the same kind of line: it opens
-  with @ and runs to the end of the line. A blank line, a comment, or a
+  edit. A Python or JavaScript decorator, and a Java annotation, is the same
+  kind of line: it opens with @ and runs to the end of the line. A blank line, a comment, or a
   continued attribute or decorator between that line and the block leaves
   the annotation a line edit. An attribute or decorator on the header line,
   pub(in path), or impl<T> leaves the run a line edit. A JavaScript generator

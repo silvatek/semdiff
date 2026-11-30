@@ -11,14 +11,16 @@
 /// Every dialect semdiff knows.
 ///
 /// Each static is defined in its language file.
-const DIALECTS: &[&Dialect] = &[&RUST, &PYTHON, &JAVASCRIPT, &ANSI_C];
+const DIALECTS: &[&Dialect] = &[&RUST, &PYTHON, &JAVASCRIPT, &ANSI_C, &JAVA];
 
 mod ansi_c;
+mod java;
 mod javascript;
 mod python;
 mod rust;
 
 pub(crate) use ansi_c::ANSI_C;
+pub(crate) use java::JAVA;
 pub(crate) use javascript::JAVASCRIPT;
 pub(crate) use python::PYTHON;
 pub(crate) use rust::RUST;
@@ -26,7 +28,7 @@ pub(crate) use rust::RUST;
 /// The dialect for a file path, when semdiff knows that language.
 ///
 /// The path's extension is matched. A file with no known extension has no
-/// dialect, so its text is not read as Rust, Python, JavaScript, or ANSI C.
+/// dialect, so its text is not read as Rust, Python, JavaScript, ANSI C, or Java.
 pub(crate) fn dialect_for_path(path: &str) -> Option<&'static Dialect> {
     DIALECTS.iter().copied().find(|dialect| {
         dialect
@@ -359,7 +361,7 @@ pub(crate) enum BlockEdge {
 #[cfg(test)]
 mod tests {
     use super::{
-        dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, JAVASCRIPT, PYTHON, RUST,
+        dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, JAVA, JAVASCRIPT, PYTHON, RUST,
     };
 
     #[test]
@@ -378,10 +380,12 @@ mod tests {
         assert_eq!(dialect_for_path("src/main.js"), Some(&JAVASCRIPT));
         assert_eq!(dialect_for_path("src/main.c"), Some(&ANSI_C));
         assert_eq!(dialect_for_path("src/fib.h"), Some(&ANSI_C));
+        assert_eq!(dialect_for_path("src/Main.java"), Some(&JAVA));
         assert_eq!(dialect_for_path("notes.txt"), None);
         assert_eq!(dialect_for_path("notes.json"), None);
         assert_eq!(dialect_for_path("main.rs.bak"), None);
         assert_eq!(dialect_for_path("main.js.bak"), None);
         assert_eq!(dialect_for_path("main.c.bak"), None);
+        assert_eq!(dialect_for_path("Main.java.bak"), None);
     }
 }
