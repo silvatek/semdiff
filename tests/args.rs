@@ -42,7 +42,7 @@ fn requires_an_output_path() {
 Compare two sources and write a semdif. apply replays a semdif onto a directory.
 A semdif is a list of differences, with semantic context where available.
 
-Usage: semdiff [--ignore=<file>] <left> <right> <output>
+Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
@@ -75,6 +75,56 @@ fn the_command_is_the_first_argument() {
     let stderr = String::from_utf8(later_html.stderr).expect("stderr was not utf-8");
     assert_eq!(later_html.status.code(), Some(1));
     assert_eq!(stderr, "not a file or directory: left\n");
+
+    let later_diff = run(&["left", "diff", "out.yml"]);
+    let stderr = String::from_utf8(later_diff.stderr).expect("stderr was not utf-8");
+    assert_eq!(later_diff.status.code(), Some(1));
+    assert_eq!(stderr, "not a file or directory: left\n");
+}
+
+#[test]
+fn diff_is_an_optional_command() {
+    let root = std::env::temp_dir().join(format!("semdiff-diff-command-{}", std::process::id()));
+    let left = root.join("left");
+    let right = root.join("right");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    fs::write(left.join("note.txt"), "old\n").unwrap();
+    fs::write(right.join("note.txt"), "new\n").unwrap();
+    let plain = root.join("plain.yml");
+    let named = root.join("named.yml");
+    let left = left.to_str().unwrap();
+    let right = right.to_str().unwrap();
+    let plain_arg = plain.to_str().unwrap();
+    let named_arg = named.to_str().unwrap();
+
+    let without = run(&[left, right, plain_arg]);
+    let with = run(&["diff", left, right, named_arg]);
+    let without_stderr = String::from_utf8(without.stderr).expect("stderr was not utf-8");
+    let with_stderr = String::from_utf8(with.stderr).expect("stderr was not utf-8");
+    assert!(without.status.success(), "{without_stderr}");
+    assert!(with.status.success(), "{with_stderr}");
+    assert_eq!(
+        without_timestamp(&fs::read_to_string(&plain).unwrap()),
+        without_timestamp(&fs::read_to_string(&named).unwrap())
+    );
+
+    let alone = run(&["diff"]);
+    assert_eq!(alone.status.code(), Some(2));
+
+    let hash = run(&["diff", "--ignore-hash", left, right, named_arg]);
+    assert_eq!(hash.status.code(), Some(2));
+
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The semdif body, without the clock line a second run would change.
+fn without_timestamp(document: &str) -> String {
+    document
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("timestamp:"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]

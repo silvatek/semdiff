@@ -53,9 +53,9 @@ pub(crate) struct Sources {
 
 /// The requested command.
 ///
-/// `help`, `apply`, and `html` are the first argument. With no command, the
-/// three paths are a comparison. A comparison source may be a file or a
-/// directory. Apply takes one directory, because a rename moves a file inside
+/// `help`, `diff`, `apply`, and `html` are the first argument. `diff` may be
+/// left out: the three paths are still a comparison. A comparison source may
+/// be a file or a directory. Apply takes one directory, because a rename moves a file inside
 /// that tree. An unusable invocation stops the command: code 2 for the wrong
 /// arguments, and code 1 when a path is missing or the two comparison sources
 /// are different kinds.
@@ -95,14 +95,14 @@ enum CliError {
 
 /// The command described by the arguments.
 ///
-/// `help` prints the full help. `apply` edits one directory from a semdif
+/// `help` prints the full help. `diff` compares two sources, and so does
+/// leaving that command out. `apply` edits one directory from a semdif
 /// file. `--ignore-hash` still applies an added, deleted, or renamed file when
-/// its hash does not match. Otherwise the three paths are a comparison. A
-/// missing source is rejected, and a file is not compared with a directory, so
-/// the command is not attempted. An output or semdif path of [`STANDARD_STREAM`]
-/// is the standard stream, not a file. `--ignore=<file>` lists paths the
-/// filesystem walk leaves out. The command is the first argument, so a later
-/// path may use the same word.
+/// its hash does not match. A missing source is rejected, and a file is not
+/// compared with a directory, so the command is not attempted. An output or
+/// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
+/// `--ignore=<file>` lists paths the filesystem walk leaves out. The command
+/// is the first argument, so a later path may use the same word.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
@@ -112,14 +112,15 @@ where
         Some("help") => Ok(Command::Help),
         Some("html") => parse_html(args),
         Some("apply") => parse_apply(args),
+        Some("diff") => parse_compare(args.into_iter().skip(1).collect()),
         _ => parse_compare(args),
     }
 }
 
 /// A comparison: an optional `--ignore=<file>`, then the two sources and the output.
 ///
-/// No command word selects this. That is the diff command. A missing source is
-/// rejected, and a file is not compared with a directory.
+/// `diff` selects this command, and so does leaving the command out. A missing
+/// source is rejected, and a file is not compared with a directory.
 fn parse_compare(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
     let mut paths = Vec::new();

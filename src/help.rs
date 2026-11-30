@@ -11,7 +11,7 @@ pub(crate) const USAGE: &str = "\
 Compare two sources and write a semdif. apply replays a semdif onto a directory.
 A semdif is a list of differences, with semantic context where available.
 
-Usage: semdiff [--ignore=<file>] <left> <right> <output>
+Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
@@ -39,6 +39,10 @@ Arguments
   help
       Prints this message on standard output and exits. It is the first
       argument. The other arguments are left unused.
+
+  diff
+      Compares two sources and writes a semdif. It is the first argument.
+      Leaving it out selects the same command.
 
   <left>, <right>
       The two sources of a comparison. Both are files, or both are directories.
@@ -75,8 +79,8 @@ Arguments
 
   --ignore=<file>
       Paths the walk leaves out, one relative path per line. The flag uses an
-      equals sign. On a comparison it may appear anywhere among the arguments.
-      On apply it may appear anywhere after the command. One file is accepted.
+      equals sign. It may appear anywhere after diff or apply, and anywhere
+      among the arguments when diff is left out. One file is accepted.
       An empty name, a second file, or the form without an equals sign is a
       usage error. A missing file is reported as \"not a file\".
 
