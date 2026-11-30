@@ -190,10 +190,11 @@ fn contains_identifier(characters: &IdentifierCharacters, text: &str) -> bool {
 ///
 /// The depth starts at zero. The start token opens the block and the end
 /// token closes it. The block has to open, return to zero, and leave only
-/// whitespace after that close. A second block, or a close that was never
-/// opened, is not one block. A line comment runs to the end of its line. A
-/// block comment runs from its start to its end, and an unclosed one is not
-/// one block.
+/// whitespace after that close. A dialect that allows a trailing semicolon
+/// also accepts one `;` there, with whitespace on either side. A second
+/// block, a second semicolon, or a close that was never opened, is not one
+/// block. A line comment runs to the end of its line. A block comment runs
+/// from its start to its end, and an unclosed one is not one block.
 fn one_block(dialect: &Dialect, text: &str) -> bool {
     let (BlockEdge::Token(start), BlockEdge::Token(end)) = (dialect.block_start, dialect.block_end)
     else {
@@ -237,7 +238,7 @@ fn one_block(dialect: &Dialect, text: &str) -> bool {
             depth -= 1;
             rest = &rest[end.len()..];
             if depth == 0 {
-                return rest.chars().all(is_block_whitespace);
+                return block_tail(dialect, rest);
             }
             continue;
         }
@@ -251,6 +252,18 @@ fn one_block(dialect: &Dialect, text: &str) -> bool {
 
 fn is_block_whitespace(character: char) -> bool {
     character == ' ' || character == '\t' || character == '\n' || character == '\r'
+}
+
+/// Whether `rest` is only what may follow a block that has already closed.
+///
+/// Whitespace may follow. When the dialect allows a trailing semicolon, one
+/// `;` may follow as well, with whitespace on either side. The semicolon is
+/// part of the block the caller already gathered.
+fn block_tail(dialect: &Dialect, rest: &str) -> bool {
+    if rest.chars().all(is_block_whitespace) {
+        return true;
+    }
+    dialect.trailing_semicolon && rest.trim_matches(is_block_whitespace) == ";"
 }
 
 /// Whether `addition` still has an open brace.
