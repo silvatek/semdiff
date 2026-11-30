@@ -636,7 +636,7 @@ const PAGE_WITH_LINES: &str = "\
         <tr>
           <td class=\"line-number\"><pre>4
 5</pre></td>
-          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old&#10;fn old() {&#10;}\"><pre>fn old() {
+          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old\"><pre>fn old() {
 }</pre></td>
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
@@ -646,7 +646,7 @@ const PAGE_WITH_LINES: &str = "\
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>6
 7</pre></td>
-          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step&#10;fn step(&amp;self) {&#10;}\"><pre>fn step(&amp;self) {
+          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
       </tbody>
