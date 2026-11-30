@@ -255,10 +255,16 @@ Limitations
   rename reads comments and strings as ordinary text, so a one-name edit
   there is still a rename.
 
-  A Rust attribute, pub(in path), or impl<T> leaves the run a line edit. A
-  Python decorator above def or class, or an async def, leaves the run a
-  line edit. A JavaScript generator written function*, or text above function
-  or class, leaves the run a line edit.
+  A Rust attribute on the lines directly above a named block is part of that
+  block when the block is added or removed. The attribute opens with #[ and
+  closes with ] on the same line. #![ is an inner attribute and stays a line
+  edit. A Python or JavaScript decorator is the same kind of line: it opens
+  with @ and runs to the end of the line. A blank line, a comment, or a
+  continued attribute or decorator between that line and the block leaves
+  the annotation a line edit. An attribute or decorator on the header line,
+  pub(in path), or impl<T> leaves the run a line edit. An async def leaves
+  the run a line edit. A JavaScript generator written function* leaves the
+  run a line edit. ANSI C lists no annotation form.
 
   Bytes that are not UTF-8 stay one whole-file replacement. The record stores
   them as base64 and names that encoding.

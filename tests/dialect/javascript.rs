@@ -73,7 +73,10 @@ fn classifies_the_javascript_sample() {
         "  - type: named-block-added\n    scope: \"src/main.js\"\n    details:\n      old: 106\n      lines: +1\n      new: 123\n      text: \"function one() { return 1; }\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.js\"\n    details:\n      old: 106\n      lines: +1\n      new: 124\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.js\"\n    details:\n      old: 106\n      lines: +1\n      new: 125\n      text: \"function two() { return 2; }\"\n      category: \"function\"\n      name: \"two\"\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.js\"\n    details:\n      old: 107\n      lines: -5\n      new: 127\n      text: \"function gapped(n) {\\n    const value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.js\"\n    details:\n      old: 107\n      lines: +4\n      new: 127\n      text: \"@checked\\nfunction marked() {\\n    return 1;\\n}\"\n      category: \"function\"\n      name: \"marked\"\n"
+    ), "{javascript}");
+    assert!(javascript.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.js\"\n    details:\n      old: 108\n      lines: -5\n      new: 132\n      text: \"function gapped(n) {\\n    const value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{javascript}");
     assert!(!javascript.contains("name: \"inner\""), "{javascript}");
 }

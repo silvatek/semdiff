@@ -123,6 +123,11 @@ function outer() {
 function one() { return 1; }
 
 function two() { return 2; }
+// A decorator and a function are added below in v2.
+@checked
+function marked() {
+    return 1;
+}
 // A function with a blank line inside is removed in v2.
 
 // An import moves in v2.

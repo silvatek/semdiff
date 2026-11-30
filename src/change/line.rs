@@ -9,7 +9,8 @@
 //! `isWhitespace: true` in the semdif. False is the default and is left out.
 //! A record may carry both. An addition the dialect reads as a new function,
 //! method, or structure is `named-block-added`, and a removal of one is
-//! `named-block-removed`. Each record carries that block's name.
+//! `named-block-removed`. Each record carries that block's name. Annotation
+//! lines directly above the block are part of its text.
 
 use std::path::Path;
 
@@ -487,10 +488,12 @@ fn blank_line(line: &str) -> bool {
 ///
 /// This runs before adjacent line edits are merged. The block is the text of
 /// the new file, for an addition, or the old file, for a removal, from the
-/// header through the end of that one block. The change list is used for two
-/// decisions: whether this line change is that header, and which existing
-/// line changes fall inside the block and are replaced by it. A blank line or
-/// a comment in the file is part of the block. A line before the header is
+/// header through the end of that one block. Annotation lines directly above
+/// the header join the text when each of them is the same kind of line
+/// change. The change list is used for two decisions: whether this line
+/// change is that header, and which existing line changes fall inside the
+/// block and are replaced by it. A blank line or a comment in the file is
+/// part of the block. A line before the header that is not an annotation is
 /// left for the line merge. The next block is its own record. A header
 /// without its body stays a line change. A block that still contains a
 /// matched line has no line change for that line, so the records stay line
@@ -506,8 +509,9 @@ pub(crate) fn promote_named_blocks(
     let mut index = 0;
     while index < changes.len() {
         if let Some(promoted) = named_block_replacing(new_sources, old_sources, changes, index)? {
+            let earlier = promoted.drop.iter().filter(|at| **at < index).count();
             changes.merge(index, &promoted.drop, promoted.change);
-            index += 1;
+            index = index - earlier + 1;
             continue;
         }
         index += 1;
@@ -541,13 +545,24 @@ fn named_block_replacing(
     if line.is_comment() || line.is_whitespace() {
         return Ok(None);
     }
-    let (old, new) = line.position();
-    let at = if removal { old } else { new };
+    let (header_old, header_new) = line.position();
+    let at = if removal { header_old } else { header_new };
     let sources = if removal { old_sources } else { new_sources };
     let Some(lines) = file_lines(sources, change.scope().path()) else {
         return Ok(None);
     };
-    let Some(block) = file_block(change.scope().path(), lines, at) else {
+    let Some(mut block) = file_block(change.scope().path(), lines, at) else {
+        return Ok(None);
+    };
+    include_leading_annotations(
+        change.scope().path(),
+        lines,
+        &mut block,
+        changes,
+        removal,
+        change.scope(),
+    );
+    let Some((old, new)) = line_position(changes, block.start, removal, change.scope()) else {
         return Ok(None);
     };
     let Some(drop) = incorporated_changes(changes, index, lines, &block, removal, change.scope())
@@ -589,7 +604,9 @@ fn named_block_replacing(
 /// One complete named block in a file, starting at `start`.
 struct FileBlock {
     text: String,
-    /// The header line, 1-based.
+    /// The first line of the record, 1-based.
+    ///
+    /// This is the header, or the first annotation line directly above it.
     start: usize,
     /// The last line of the block, 1-based and inclusive.
     end: usize,
@@ -631,6 +648,73 @@ fn file_block(path: &str, lines: &[String], start: usize) -> Option<FileBlock> {
         end: last,
         named,
     })
+}
+
+/// Pulls annotation lines directly above `block` into its text.
+///
+/// Each line has to be an annotation for this file's dialect, and it has to
+/// be its own line addition or removal in `scope`. A blank line, a comment,
+/// or an annotation that was already in the file stops the walk. The block's
+/// name stays the one read from the header.
+fn include_leading_annotations(
+    path: &str,
+    lines: &[String],
+    block: &mut FileBlock,
+    changes: &super::ChangeList,
+    removal: bool,
+    scope: &Scope,
+) {
+    while block.start > 1 {
+        let previous = block.start - 1;
+        if !crate::family::annotation_line(path, &lines[previous - 1]) {
+            break;
+        }
+        if !annotation_change(changes, previous, removal, scope, lines) {
+            break;
+        }
+        block.start = previous;
+    }
+    block.text = lines[block.start - 1..block.end].join("\n");
+}
+
+/// Whether line `line_no` is one whole line addition or removal in `scope`.
+///
+/// The change has to start on that line and hold no other line. Its text is
+/// the file's text for the line.
+fn annotation_change(
+    changes: &super::ChangeList,
+    line_no: usize,
+    removal: bool,
+    scope: &Scope,
+    lines: &[String],
+) -> bool {
+    let Some(expected) = lines.get(line_no - 1).map(String::as_str) else {
+        return false;
+    };
+    changes.into_iter().any(|change| {
+        let Some((span_start, text)) = line_span(change, removal, scope) else {
+            return false;
+        };
+        span_start == line_no && text == expected && !text.contains('\n')
+    })
+}
+
+/// The old and new line numbers of the line change that starts at `line_no`.
+fn line_position(
+    changes: &super::ChangeList,
+    line_no: usize,
+    removal: bool,
+    scope: &Scope,
+) -> Option<(usize, usize)> {
+    for change in changes {
+        let Some((span_start, _)) = line_span(change, removal, scope) else {
+            continue;
+        };
+        if span_start == line_no {
+            return Some(change.line_edit()?.position());
+        }
+    }
+    None
 }
 
 /// The lines of `path`, when that file was read for this comparison.
@@ -1328,6 +1412,11 @@ mod tests {
         )
     }
 
+    /// An added line in `path`, at one insertion point.
+    fn line_added(path: &str, new: usize, text: &str) -> LineAdded {
+        LineAdded::new(Scope::file(path), 1, new, text.to_string(), false, false)
+    }
+
     /// A removed line. `old` is its line in the old file.
     fn removed(old: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineRemoved {
         LineRemoved::new(
@@ -1866,12 +1955,90 @@ mod tests {
     }
 
     #[test]
-    fn an_attribute_line_stays_outside_the_following_function() {
+    fn an_attribute_line_joins_the_following_function() {
         let added_fn = promoted(
             &[source("src/main.rs", &["#[test]", "fn added() {}"])],
             &[],
             listed([
                 added(1, "#[test]", false, false),
+                added(2, "fn added() {}", false, false),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[0].write_details(&mut details);
+        assert!(
+            details.contains("text: \"#[test]\\nfn added() {}\"\n"),
+            "{details}"
+        );
+        assert!(details.contains("lines: +2\n"), "{details}");
+        assert!(details.contains("name: \"added\"\n"), "{details}");
+    }
+
+    #[test]
+    fn stacked_attributes_and_arguments_join_the_function() {
+        let stacked = promoted(
+            &[source(
+                "src/main.rs",
+                &["#[derive(Debug)]", "#[cfg(test)]", "fn added() {}"],
+            )],
+            &[],
+            listed([
+                added(1, "#[derive(Debug)]", false, false),
+                added(2, "#[cfg(test)]", false, false),
+                added(3, "fn added() {}", false, false),
+            ]),
+        );
+        assert_eq!(stacked.len(), 1);
+        let mut details = String::new();
+        stacked[0].write_details(&mut details);
+        assert!(
+            details.contains("text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn added() {}\"\n"),
+            "{details}"
+        );
+        assert!(details.contains("name: \"added\"\n"), "{details}");
+    }
+
+    #[test]
+    fn an_annotated_function_leaves_the_next_function() {
+        let pair = promoted(
+            &[source(
+                "src/main.rs",
+                &["#[test]", "fn one() {}", "fn two() {}"],
+            )],
+            &[],
+            listed([
+                added(1, "#[test]", false, false),
+                added(2, "fn one() {}", false, false),
+                added(3, "fn two() {}", false, false),
+            ]),
+        );
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0].kind(), "named-block-added");
+        assert_eq!(pair[1].kind(), "named-block-added");
+        let mut first = String::new();
+        pair[0].write_details(&mut first);
+        assert!(
+            first.contains("text: \"#[test]\\nfn one() {}\"\n"),
+            "{first}"
+        );
+        let mut second = String::new();
+        pair[1].write_details(&mut second);
+        assert!(second.contains("text: \"fn two() {}\"\n"), "{second}");
+        assert!(second.contains("name: \"two\"\n"), "{second}");
+    }
+
+    #[test]
+    fn an_inner_attribute_stays_outside_the_function() {
+        let added_fn = promoted(
+            &[source(
+                "src/main.rs",
+                &["#![allow(dead_code)]", "fn added() {}"],
+            )],
+            &[],
+            listed([
+                added(1, "#![allow(dead_code)]", false, false),
                 added(2, "fn added() {}", false, false),
             ]),
         );
@@ -1881,7 +2048,243 @@ mod tests {
         let mut details = String::new();
         added_fn[1].write_details(&mut details);
         assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+    }
+
+    #[test]
+    fn a_blank_line_keeps_the_attribute_outside_the_function() {
+        let added_fn = promoted(
+            &[source("src/main.rs", &["#[test]", "", "fn added() {}"])],
+            &[],
+            listed([
+                added(1, "#[test]", false, false),
+                added(2, "", false, true),
+                added(3, "fn added() {}", false, false),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 3);
+        assert_eq!(added_fn[0].kind(), "line-added");
+        assert!(added_fn[1].line_edit().expect("blank").is_whitespace());
+        assert_eq!(added_fn[2].kind(), "named-block-added");
+    }
+
+    #[test]
+    fn an_attribute_on_a_function_that_stays_is_a_line_addition() {
+        let added_fn = promoted(
+            &[source("src/main.rs", &["#[test]", "fn kept() {}"])],
+            &[],
+            listed([added(1, "#[test]", false, false)]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "line-added");
+    }
+
+    #[test]
+    fn a_new_function_under_an_existing_attribute_leaves_the_attribute() {
+        let added_fn = promoted(
+            &[source("src/main.rs", &["#[test]", "fn added() {}"])],
+            &[],
+            listed([added(2, "fn added() {}", false, false)]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[0].write_details(&mut details);
+        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+    }
+
+    #[test]
+    fn an_attribute_on_the_header_line_stays_a_line_addition() {
+        let added_fn = promoted(
+            &[source("src/main.rs", &["#[test] fn added() {}"])],
+            &[],
+            listed([added(1, "#[test] fn added() {}", false, false)]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "line-added");
+    }
+
+    #[test]
+    fn an_attribute_that_spans_lines_stays_outside_the_function() {
+        let added_fn = promoted(
+            &[source(
+                "src/main.rs",
+                &["#[derive(", "    Debug,", ")]", "fn added() {}"],
+            )],
+            &[],
+            listed([
+                added(1, "#[derive(", false, false),
+                added(2, "    Debug,", false, false),
+                added(3, ")]", false, false),
+                added(4, "fn added() {}", false, false),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 4);
+        assert_eq!(added_fn[3].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[3].write_details(&mut details);
+        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+    }
+
+    #[test]
+    fn a_removed_attribute_joins_the_removed_function() {
+        let removed_fn = promoted(
+            &[],
+            &[source("src/main.rs", &["#[test]", "fn dropped() {}"])],
+            listed([
+                LineRemoved::new(
+                    Scope::file("src/main.rs"),
+                    1,
+                    1,
+                    "#[test]".to_string(),
+                    false,
+                    false,
+                ),
+                LineRemoved::new(
+                    Scope::file("src/main.rs"),
+                    2,
+                    1,
+                    "fn dropped() {}".to_string(),
+                    false,
+                    false,
+                ),
+            ]),
+        );
+        assert_eq!(removed_fn.len(), 1);
+        assert_eq!(removed_fn[0].kind(), "named-block-removed");
+        let mut details = String::new();
+        removed_fn[0].write_details(&mut details);
+        assert!(
+            details.contains("text: \"#[test]\\nfn dropped() {}\"\n"),
+            "{details}"
+        );
+        assert!(details.contains("lines: -2\n"), "{details}");
+        assert!(details.contains("old: 1\n"), "{details}");
+    }
+
+    #[test]
+    fn a_python_decorator_joins_the_following_function() {
+        let added_fn = promoted(
+            &[source(
+                "calc.py",
+                &["@checked", "def marked():", "    return 1"],
+            )],
+            &[],
+            listed([
+                line_added("calc.py", 1, "@checked"),
+                line_added("calc.py", 2, "def marked():"),
+                line_added("calc.py", 3, "    return 1"),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[0].write_details(&mut details);
+        assert!(
+            details.contains("text: \"@checked\\ndef marked():\\n    return 1\"\n"),
+            "{details}"
+        );
+        assert!(details.contains("category: \"function\"\n"), "{details}");
+        assert!(details.contains("name: \"marked\"\n"), "{details}");
+    }
+
+    #[test]
+    fn a_decorator_with_arguments_joins_a_method() {
+        let added_fn = promoted(
+            &[source(
+                "calc.py",
+                &[
+                    "class Count:",
+                    "    by = 1",
+                    "    @property",
+                    "    def step(self):",
+                    "        return self.by",
+                ],
+            )],
+            &[],
+            listed([
+                line_added("calc.py", 3, "    @property"),
+                line_added("calc.py", 4, "    def step(self):"),
+                line_added("calc.py", 5, "        return self.by"),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "named-block-added");
+        assert_eq!(added_fn[0].scope(), "calc.py[Count]");
+        let mut details = String::new();
+        added_fn[0].write_details(&mut details);
+        assert!(details.contains("category: \"method\"\n"), "{details}");
+        assert!(details.contains("name: \"step\"\n"), "{details}");
+        assert!(details.contains("@property\\n"), "{details}");
+    }
+
+    #[test]
+    fn a_decorator_that_spans_lines_stays_outside_the_function() {
+        let added_fn = promoted(
+            &[source(
+                "calc.py",
+                &["@wrap(", "    cache", ")", "def marked():", "    return 1"],
+            )],
+            &[],
+            listed([
+                line_added("calc.py", 1, "@wrap("),
+                line_added("calc.py", 2, "    cache"),
+                line_added("calc.py", 3, ")"),
+                line_added("calc.py", 4, "def marked():"),
+                line_added("calc.py", 5, "    return 1"),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 4);
+        assert_eq!(added_fn[0].kind(), "line-added");
+        assert_eq!(added_fn[3].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[3].write_details(&mut details);
+        assert!(
+            details.contains("text: \"def marked():\\n    return 1\"\n"),
+            "{details}"
+        );
+    }
+
+    #[test]
+    fn a_javascript_decorator_joins_the_following_function() {
+        let added_fn = promoted(
+            &[source(
+                "src/main.js",
+                &["@checked", "function marked() {", "    return 1;", "}"],
+            )],
+            &[],
+            listed([
+                line_added("src/main.js", 1, "@checked"),
+                line_added("src/main.js", 2, "function marked() {"),
+                line_added("src/main.js", 3, "    return 1;"),
+                line_added("src/main.js", 4, "}"),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 1);
+        assert_eq!(added_fn[0].kind(), "named-block-added");
+        let mut details = String::new();
+        added_fn[0].write_details(&mut details);
+        assert!(details.contains("@checked\\n"), "{details}");
+        assert!(details.contains("name: \"marked\"\n"), "{details}");
+    }
+
+    #[test]
+    fn an_ansi_c_line_above_a_function_stays_a_line_addition() {
+        let added_fn = promoted(
+            &[source(
+                "src/main.c",
+                &["@checked", "int marked(void) {", "    return 1;", "}"],
+            )],
+            &[],
+            listed([
+                line_added("src/main.c", 1, "@checked"),
+                line_added("src/main.c", 2, "int marked(void) {"),
+                line_added("src/main.c", 3, "    return 1;"),
+                line_added("src/main.c", 4, "}"),
+            ]),
+        );
+        assert_eq!(added_fn.len(), 2);
+        assert_eq!(added_fn[0].kind(), "line-added");
+        assert_eq!(added_fn[1].kind(), "named-block-added");
     }
 
     #[test]

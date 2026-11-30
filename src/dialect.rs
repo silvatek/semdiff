@@ -88,6 +88,12 @@ pub(crate) struct Dialect {
     /// parentheses are not parsed. Text that matches no entry stops the
     /// search, so `pub(in path)` and an attribute stay unrecognized.
     pub block_prefixes: &'static [&'static str],
+    /// How a line annotates the named block that follows it.
+    ///
+    /// `None` means this dialect has no annotation form, so a line above a
+    /// block stays a line edit. Rust uses `#[` … `]`. Python and JavaScript
+    /// use `@` through the end of the line.
+    pub annotation: Option<Annotation>,
     /// Keywords that open a named block, each with its category.
     ///
     /// The identifier after the keyword is the block's name. An empty list
@@ -148,11 +154,11 @@ impl Dialect {
     ///
     /// The shape is the C family: `//` and `/* */` comments, `{` `}` blocks,
     /// a `"` string escaped by `\`, and the shared identifier characters.
-    /// Extensions are empty. Prefixes, named-block keywords, method scopes,
-    /// and c-style functions are off. A semicolon after a closing brace is not
-    /// part of the block. `return` can precede a negative integer.
-    /// Boolean constants and import keywords are unlisted. A language static
-    /// replaces the fields that differ.
+    /// Extensions are empty. Prefixes, the annotation form, named-block
+    /// keywords, method scopes, and c-style functions are off. A semicolon
+    /// after a closing brace is not part of the block. `return` can precede a
+    /// negative integer. Boolean constants and import keywords are unlisted.
+    /// A language static replaces the fields that differ.
     pub(crate) const fn baseline() -> Self {
         Self {
             family: Family::CFamily,
@@ -175,6 +181,7 @@ impl Dialect {
                 continue_with: IDENTIFIER_CONTINUE,
             },
             block_prefixes: &[],
+            annotation: None,
             named_block_keywords: &[],
             method_scopes: &[],
             c_style_functions: false,
@@ -306,6 +313,26 @@ impl BlockCategory {
             .copied()
             .find(|category| category.as_str() == text)
     }
+}
+
+/// How a line directly above a named block annotates that block.
+///
+/// The line matches after leading spaces and tabs. `open` has to begin the
+/// line. `close`, when present, has to appear later on that same line. When
+/// `close` is absent the annotation runs to the end of the line. `except`
+/// lists openers that start like this form and are not annotations. Rust
+/// lists `#![`, an inner attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Annotation {
+    /// Characters that open the annotation, such as `#[` or `@`.
+    pub open: &'static str,
+    /// Characters that close the annotation on the same line.
+    ///
+    /// Absent when the annotation runs to the end of the line, as a Python
+    /// or JavaScript decorator does.
+    pub close: Option<&'static str>,
+    /// Openers that are not this annotation, such as Rust `#![`.
+    pub except: &'static [&'static str],
 }
 
 /// A keyword that opens a named block, and the category that keyword means.

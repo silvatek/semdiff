@@ -1,6 +1,8 @@
 //! JavaScript's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{BlockCategory, Dialect, IdentifierCharacters, NamedBlockKeyword, StringDelimiter};
+use super::{
+    Annotation, BlockCategory, Dialect, IdentifierCharacters, NamedBlockKeyword, StringDelimiter,
+};
 
 const IDENTIFIER_START: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
 const IDENTIFIER_CONTINUE: &str =
@@ -19,8 +21,9 @@ const IDENTIFIER_CONTINUE: &str =
 /// another `function` is a function. A method written as `step() {` is a
 /// c-style function with no type before the name. Inside `class` it is a
 /// method. Outside `class` it is a function. `if`, `while`, `for`, `switch`,
-/// and `catch` stay line edits. A generator written `function*`, and text
-/// above the keyword, stay line edits. The boolean constants are `true` and
+/// and `catch` stay line edits. A decorator line opens with `@` and runs to
+/// the end of the line. A generator written `function*`, and other text above
+/// the keyword, stay line edits. The boolean constants are `true` and
 /// `false`. `import` introduces an import.
 pub(crate) static JAVASCRIPT: Dialect = Dialect {
     extensions: &[".js"],
@@ -39,6 +42,11 @@ pub(crate) static JAVASCRIPT: Dialect = Dialect {
             category: BlockCategory::Class,
         },
     ],
+    annotation: Some(Annotation {
+        open: "@",
+        close: None,
+        except: &[],
+    }),
     method_scopes: &["class"],
     c_style_functions: true,
     statement_keywords: &["if", "while", "for", "switch", "catch"],

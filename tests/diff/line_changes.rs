@@ -492,7 +492,7 @@ fn added(&self) -> i32 {
 }
 
 #[test]
-fn an_attribute_stays_a_line_addition_before_the_added_function() {
+fn an_attribute_joins_the_added_function() {
     let tree = Tree::new();
     let before = "fn keep() {}\n";
     let after = "\
@@ -511,11 +511,9 @@ fn added() {}
         "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"\"\n      isWhitespace: true\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 3\n      text: \"#[test]\"\n"
+        "  - type: named-block-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +2\n      new: 3\n      text: \"#[test]\\nfn added() {}\"\n      category: \"function\"\n      name: \"added\"\n"
     ), "{document}");
-    assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 4\n      text: \"fn added() {}\"\n      category: \"function\"\n      name: \"added\"\n"
-    ), "{document}");
+    assert!(!document.contains("text: \"#[test]\"\n"), "{document}");
 
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/src/attr.rs"), after.as_bytes());

@@ -74,7 +74,7 @@ fn records_named_blocks_in_the_samples() {
         "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 131\n      text: \"fn one() {}\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 132\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 133\n      text: \"fn two() {}\"\n      category: \"function\"\n      name: \"two\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 118\n      lines: +1\n      new: 135\n      text: \"#[test]\"\n  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 118\n      lines: +1\n      new: 136\n      text: \"fn checked() {}\"\n      category: \"function\"\n      name: \"checked\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 118\n      lines: +2\n      new: 135\n      text: \"#[test]\\nfn checked() {}\"\n      category: \"function\"\n      name: \"checked\"\n"
     ), "{rust}");
     assert!(rust.contains(
         "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 119\n      lines: -5\n      new: 138\n      text: \"fn gapped(n: u32) -> u64 {\\n    let value = n;\\n\\n    value - 1\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
@@ -93,7 +93,10 @@ fn records_named_blocks_in_the_samples() {
         "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +2\n      new: 116\n      text: \"def one():\\n    return 1\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +1\n      new: 118\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +2\n      new: 119\n      text: \"def two():\\n    return 2\"\n      category: \"function\"\n      name: \"two\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 104\n      lines: -4\n      new: 122\n      text: \"def gapped(n):\\n    value = n\\n\\n    return value - 1\"\n      category: \"function\"\n      name: \"gapped\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 104\n      lines: +3\n      new: 122\n      text: \"@checked\\ndef marked():\\n    return 1\"\n      category: \"function\"\n      name: \"marked\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 105\n      lines: -4\n      new: 126\n      text: \"def gapped(n):\\n    value = n\\n\\n    return value - 1\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{python}");
     assert!(!python.contains("name: \"inner\""), "{python}");
 }
