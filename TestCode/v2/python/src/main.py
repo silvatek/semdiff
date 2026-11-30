@@ -135,3 +135,7 @@ def kept():
 def wrapped():
     return 7
 # A decorator and a function are removed in v2.
+# An async function is added below in v2.
+async def ready():
+    return 7
+# An async function is removed in v2.

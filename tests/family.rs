@@ -110,6 +110,12 @@ fn records_named_blocks_in_the_samples() {
     assert!(python.contains(
         "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 118\n      lines: -3\n      new: 138\n      text: \"@retired\\ndef retired():\\n    return 9\"\n      category: \"function\"\n      name: \"retired\"\n"
     ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 122\n      lines: +2\n      new: 139\n      text: \"async def ready():\\n    return 7\"\n      category: \"function\"\n      name: \"ready\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 123\n      lines: -2\n      new: 142\n      text: \"async def paused():\\n    return 9\"\n      category: \"function\"\n      name: \"paused\"\n"
+    ), "{python}");
     assert!(!python.contains("name: \"inner\""), "{python}");
 }
 
@@ -340,4 +346,90 @@ fn records_a_removed_named_block() {
     assert_eq!(tree.read("edited/calc.py"), b"def kept():\n    return 1\n");
     assert_eq!(tree.read("edited/src/types.rs"), b"impl Foo {\n}\n");
     assert_eq!(tree.read("edited/types.py"), b"class Foo:\n    x = 1\n");
+}
+
+#[test]
+fn records_an_async_def_as_a_named_block() {
+    let tree = Tree::new();
+    tree.write("left/added.py", "x = 1\n");
+    tree.write(
+        "right/added.py",
+        "x = 1\nasync def ready():\n    return 7\n",
+    );
+    tree.write("edited/added.py", "x = 1\n");
+    tree.write(
+        "left/dropped.py",
+        "x = 1\nasync def paused():\n    return 9\n",
+    );
+    tree.write("right/dropped.py", "x = 1\n");
+    tree.write(
+        "edited/dropped.py",
+        "x = 1\nasync def paused():\n    return 9\n",
+    );
+    tree.write("left/types.py", "class Foo:\n    x = 1\n");
+    tree.write(
+        "right/types.py",
+        "class Foo:\n    x = 1\n    async def fetch(self):\n        return 1\n",
+    );
+    tree.write("edited/types.py", "class Foo:\n    x = 1\n");
+    tree.write(
+        "left/nested.py",
+        "class Foo:\n    async def outer(self):\n        return 0\n",
+    );
+    tree.write(
+        "right/nested.py",
+        "class Foo:\n    async def outer(self):\n        async def inner():\n            return 1\n        return 0\n",
+    );
+    tree.write(
+        "edited/nested.py",
+        "class Foo:\n    async def outer(self):\n        return 0\n",
+    );
+    tree.write("left/decorated.py", "x = 1\n");
+    tree.write(
+        "right/decorated.py",
+        "x = 1\n@wrap(item)\nasync def wrapped():\n    return 7\n",
+    );
+    tree.write("edited/decorated.py", "x = 1\n");
+    tree.write("left/plain.py", "x = 1\n");
+    tree.write(
+        "right/plain.py",
+        "x = 1\nasync for item in source:\n    read(item)\nasync with closing():\n    pass\n",
+    );
+    tree.write("edited/plain.py", "x = 1\n");
+
+    let document = tree.compare("left", "right");
+
+    assert!(document.contains(
+        "  - type: named-block-added\n    scope: \"added.py\"\n    details:\n      old: 2\n      lines: +2\n      new: 2\n      text: \"async def ready():\\n    return 7\"\n      category: \"function\"\n      name: \"ready\"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: named-block-removed\n    scope: \"dropped.py\"\n    details:\n      old: 2\n      lines: -2\n      new: 2\n      text: \"async def paused():\\n    return 9\"\n      category: \"function\"\n      name: \"paused\"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: named-block-added\n    scope: \"types.py[Foo]\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"    async def fetch(self):\\n        return 1\"\n      category: \"method\"\n      name: \"fetch\"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: named-block-added\n    scope: \"nested.py\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"        async def inner():\\n            return 1\"\n      category: \"function\"\n      name: \"inner\"\n"
+    ), "{document}");
+    assert!(
+        !document.contains("scope: \"nested.py[Foo]\""),
+        "{document}"
+    );
+    assert!(document.contains(
+        "  - type: named-block-added\n    scope: \"decorated.py\"\n    details:\n      old: 2\n      lines: +3\n      new: 2\n      text: \"@wrap(item)\\nasync def wrapped():\\n    return 7\"\n      category: \"function\"\n      name: \"wrapped\"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: line-added\n    scope: \"plain.py\"\n    details:\n      old: 2\n      lines: +4\n      new: 2\n      text: \"async for item in source:\\n    read(item)\\nasync with closing():\\n    pass\"\n"
+    ), "{document}");
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"plain.py\""),
+        "{document}"
+    );
+
+    tree.apply("edited", &document).unwrap();
+    assert_eq!(
+        tree.read("edited/added.py"),
+        b"x = 1\nasync def ready():\n    return 7\n"
+    );
+    assert_eq!(tree.read("edited/dropped.py"), b"x = 1\n");
 }

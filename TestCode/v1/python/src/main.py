@@ -118,3 +118,7 @@ def kept():
 @retired
 def retired():
     return 9
+# An async function is added below in v2.
+# An async function is removed in v2.
+async def paused():
+    return 9

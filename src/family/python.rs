@@ -105,12 +105,13 @@ fn one_block(dialect: &Dialect, text: &str) -> bool {
 /// The method scope that `before` leaves open around `addition`.
 ///
 /// Indentation is the block edge. A header that ends with `:` opens a block
-/// at its indent. `class` is a method scope and `def` is a callable. The
-/// name is the identifier after `class`, so `class Count` and
-/// `class Count(Bar)` both name `Count`. An `if` is neither, so it does not
-/// hide the class around it. A line that returns to an earlier indent closes
-/// the blocks it leaves. The innermost callable or method scope that is still
-/// open around `addition` decides.
+/// at its indent. `class` is a method scope and `def` is a callable. A listed
+/// qualifier is skipped, so `async def` is that same callable. The name is
+/// the identifier after `class`, so `class Count` and `class Count(Bar)` both
+/// name `Count`. An `if` is neither, and so are `async for` and `async with`,
+/// so they do not hide the class around them. A line that returns to an
+/// earlier indent closes the blocks it leaves. The innermost callable or
+/// method scope that is still open around `addition` decides.
 pub(super) fn enclosing_block(
     dialect: &Dialect,
     before: &str,

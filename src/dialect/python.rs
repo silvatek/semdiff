@@ -12,8 +12,10 @@ use super::{
 /// marker wins. `\` escapes the next character. A block starts by indenting
 /// and ends when the indentation returns. An identifier starts with a letter
 /// or `_` and continues with letters, digits, or `_`. A named block is opened
-/// by `def` or `class`, which are a function and a class. A `def` inside
-/// `class` is a method. A `def` inside another `def` is a function. A
+/// by `def` or `class`, which are a function and a class. `async` may
+/// precede `def`, so `async def` is that same function. A `def` inside
+/// `class` is a method, and so is `async def`. A `def` inside another `def`
+/// is a function. `async for` and `async with` are not named blocks. A
 /// decorator line opens with `@` and runs to the end of the line. The
 /// boolean constants are `True` and `False`. `import` and `from` introduce
 /// an import.
@@ -24,6 +26,7 @@ pub(crate) static PYTHON: Dialect = Dialect {
     block_comment: None,
     block_start: BlockEdge::Indentation,
     block_end: BlockEdge::Indentation,
+    block_prefixes: &["async"],
     named_block_keywords: &[
         NamedBlockKeyword {
             keyword: "def",
