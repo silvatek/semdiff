@@ -262,7 +262,7 @@ fn write_summary(page: &mut String, summary: &Summary, changes: &ChangeList) {
 /// The last summary row, how many change records the semdif holds.
 fn write_total(page: &mut String, changes: usize) {
     let changes = changes.to_string();
-    page.push_str("      <dt class=\"total\">changes</dt>\n      <dd class=\"total\">");
+    page.push_str("      <dt class=\"total\">Total changes</dt>\n      <dd class=\"total\">");
     page.push_str(&escape(&changes));
     page.push_str("</dd>\n");
 }

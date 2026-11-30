@@ -148,7 +148,7 @@ const PAGE_WITH_SUMMARY: &str = "\
     <dl class=\"summary\">
       <dt>file-added</dt>
       <dd>1</dd>
-      <dt class=\"total\">changes</dt>
+      <dt class=\"total\">Total changes</dt>
       <dd class=\"total\">2</dd>
     </dl>
   </section>
@@ -620,7 +620,7 @@ const PAGE_WITH_LINES: &str = "\
       <dd>1</dd>
       <dt>named-block-removed</dt>
       <dd>1</dd>
-      <dt class=\"total\">changes</dt>
+      <dt class=\"total\">Total changes</dt>
       <dd class=\"total\">9</dd>
     </dl>
   </section>
@@ -862,7 +862,7 @@ fn shows_the_values_written_by_a_comparison() {
     }
     let changes = section_value(&document, "changes");
     let total =
-        format!("<dt class=\"total\">changes</dt>\n      <dd class=\"total\">{changes}</dd>");
+        format!("<dt class=\"total\">Total changes</dt>\n      <dd class=\"total\">{changes}</dd>");
     assert!(page.contains(&total), "{total}\n{page}");
     for key in ["files", "lines-added", "lines-removed"] {
         let field = format!("<dt>{key}</dt>");
