@@ -23,8 +23,9 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// comment nor whitespace, so a line still recorded generically stands out.
 /// A comment or a whitespace line stays light green when added, light red
 /// when removed, and light blue when modified. A named block uses that same
-/// light green or light red. A replaced span is a light blue. The span marks
-/// only the changed piece, so the surrounding line stays readable.
+/// light green or light red. Added whitespace is light green and removed
+/// whitespace is light red. Any other replaced span is a light blue. The
+/// span marks only the changed piece, so the surrounding line stays readable.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -112,10 +113,12 @@ const PAGE_START: &str = "\
     .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .named-block-added {
+    .named-block-added,
+    .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed {
+    .named-block-removed,
+    .whitespace-removed {
       background: #f8d0d0;
     }
     .span-changed {
@@ -316,8 +319,11 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "named block removed", "named-block-removed");
     write_legend_span(
         page,
-        "identifier, constant, expression, or whitespace changed",
+        "identifier, constant, or expression changed",
+        "span-changed",
     );
+    write_legend_span(page, "whitespace added", "whitespace-added");
+    write_legend_span(page, "whitespace removed", "whitespace-removed");
     write_legend_line(page, "skipped lines", "line-skipped");
     page.push_str("    </dl>\n  </section>\n");
 }
@@ -334,8 +340,11 @@ fn write_legend_line(page: &mut String, meaning: &str, class: &str) {
 /// One legend entry whose highlight covers only the words.
 ///
 /// The entry itself stays white, as a span does inside a source line.
-fn write_legend_span(page: &mut String, meaning: &str) {
-    page.push_str("      <dd><span class=\"span-changed\">");
+/// `class` is the color of that span.
+fn write_legend_span(page: &mut String, meaning: &str, class: &str) {
+    page.push_str("      <dd><span class=\"");
+    page.push_str(class);
+    page.push_str("\">");
     page.push_str(&escape(meaning));
     page.push_str("</span></dd>\n");
 }
@@ -1063,6 +1072,7 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (old_line, new_line) = recorded_lines(change);
+    let class = span_class(change.kind());
     let Some(old) = old else {
         return Ok(Some((
             file,
@@ -1074,7 +1084,7 @@ fn replaced_row<'a>(
                 new: Some(Side::Whole(Cow::Borrowed(new_text))),
                 old_line,
                 new_line,
-                class: "span-changed",
+                class,
                 title: change_summary(change),
             },
         )));
@@ -1087,10 +1097,22 @@ fn replaced_row<'a>(
             new: Some(Side::Parts(new_parts)),
             old_line,
             new_line,
-            class: "span-changed",
+            class,
             title: change_summary(change),
         },
     )))
+}
+
+/// The highlight class for a replaced span.
+///
+/// Added whitespace is green and removed whitespace is red. Every other
+/// span is blue.
+fn span_class(kind: &str) -> &'static str {
+    match kind {
+        "whitespace-added" => "whitespace-added",
+        "whitespace-removed" => "whitespace-removed",
+        _ => "span-changed",
+    }
 }
 
 /// The old line and the line with the piece replaced.
