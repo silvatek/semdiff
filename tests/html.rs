@@ -40,7 +40,7 @@ const PAGE_WITH_SUMMARY: &str = "\
     }
     .overview {
       display: grid;
-      grid-template-columns: repeat(3, max-content);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       column-gap: 2rem;
       align-items: start;
     }
@@ -179,7 +179,7 @@ const PAGE_HEADER_ONLY: &str = "\
     }
     .overview {
       display: grid;
-      grid-template-columns: repeat(3, max-content);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       column-gap: 2rem;
       align-items: start;
     }
@@ -488,7 +488,7 @@ const PAGE_WITH_LINES: &str = "\
     }
     .overview {
       display: grid;
-      grid-template-columns: repeat(3, max-content);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       column-gap: 2rem;
       align-items: start;
     }

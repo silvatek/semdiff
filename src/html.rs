@@ -38,7 +38,7 @@ const PAGE_START: &str = "\
     }
     .overview {
       display: grid;
-      grid-template-columns: repeat(3, max-content);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       column-gap: 2rem;
       align-items: start;
     }
@@ -177,10 +177,10 @@ pub(crate) fn write_view(
 
 /// The HTML page for this preamble and these changes.
 ///
-/// The header, the summary, and the legend share one row, so they can be
-/// read together before the files. Without a summary, the legend sits beside
-/// the header. `old` is the filesystem and the old source directory. Lines of
-/// a replaced span are read from it.
+/// The header, the summary, and the legend share one row, each a third of
+/// the page. Without a summary, the legend sits beside the header. `old` is
+/// the filesystem and the old source directory. Lines of a replaced span are
+/// read from it.
 fn page(
     preamble: &Preamble,
     changes: &ChangeList,
