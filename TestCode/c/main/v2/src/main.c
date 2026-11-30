@@ -113,3 +113,10 @@ int one(void) { return 1; }
 
 int two(void) { return 2; }
 // A function with a blank line inside is removed in v2.
+// A static structure is added below in v2.
+static struct Held { int held; };
+// An extern structure is removed in v2.
+// A structure without a trailing semicolon is added below in v2.
+struct Plain { int plain; }
+// A function with a trailing semicolon is added below in v2.
+int closed(void) { return 1; };
