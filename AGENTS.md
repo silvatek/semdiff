@@ -14,7 +14,7 @@ See `docs/coding-guidelines.md`
 
 ## Help text
 
-`--help` describes how to run the command: the arguments, the errors, and what a comparison records. It does not describe the HTML page. The page carries its own description, including the highlight colors and what each row shows.
+`help` describes how to run the command: the arguments, the errors, and what a comparison records. It does not describe the HTML page. The page carries its own description, including the highlight colors and what each row shows.
 
 ## Semdiff round trip
 
@@ -34,7 +34,7 @@ git archive "$base" | tar -x -C /tmp/semdiff-base
 git archive HEAD | tar -x -C /tmp/semdiff-head
 ./target/debug/semdiff /tmp/semdiff-base /tmp/semdiff-head /tmp/pr.semdiff
 cp -a /tmp/semdiff-base /tmp/semdiff-applied
-./target/debug/semdiff --apply /tmp/pr.semdiff /tmp/semdiff-applied
+./target/debug/semdiff apply /tmp/pr.semdiff /tmp/semdiff-applied
 diff -rq /tmp/semdiff-applied /tmp/semdiff-head
 ```
 

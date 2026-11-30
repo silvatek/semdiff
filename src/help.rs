@@ -1,4 +1,4 @@
-//! The --help text and the usage line for bad arguments.
+//! The help text and the usage line for bad arguments.
 //!
 //! The full help begins with [`USAGE`], so the two messages stay the same text.
 //! The rest of the help is chosen from [`details_by_language`] by language code.
@@ -8,19 +8,19 @@ use std::collections::BTreeMap;
 
 /// The short message printed when the arguments are wrong.
 pub(crate) const USAGE: &str = "\
-Compare two sources and write a semdif. --apply replays a semdif onto a directory.
+Compare two sources and write a semdif. apply replays a semdif onto a directory.
 A semdif is a list of differences, with semantic context where available.
 
 Usage: semdiff [--ignore=<file>] <left> <right> <output>
-       semdiff --apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
-       semdiff --html [<old>] <semdif> <output>
-       semdiff --help
+       semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
+       semdiff html [<old>] <semdif> <output>
+       semdiff help
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
-With --html, an output path of - writes the HTML file to standard output.
+With html, an output path of - writes the HTML file to standard output.
 An optional <old> before the semdif is the old source directory.
---help writes a full description to standard output.
+help writes a full description to standard output.
 ";
 
 /// The language code used when none is selected.
@@ -36,9 +36,9 @@ const DEFAULT_LANGUAGE: &str = "en";
 const DETAILS_EN: &str = "\
 Arguments
 
-  --help
-      Prints this message on standard output and exits. The other arguments
-      are left unused.
+  help
+      Prints this message on standard output and exits. It is the first
+      argument. The other arguments are left unused.
 
   <left>, <right>
       The two sources of a comparison. Both are files, or both are directories.
@@ -53,53 +53,53 @@ Arguments
       version, the line \"Comparing <left> and <right>\", and each path present
       in both sources.
 
-      With --html, this is the HTML file. A path of - writes the page to
+      With html, this is the HTML file. A path of - writes the page to
       standard output. Any other path is a file.
 
-  --apply
-      Replays a semdif onto a directory. The flag may appear anywhere among
-      the apply arguments. A second --apply is a usage error.
+  apply
+      Replays a semdif onto a directory. It is the first argument.
 
   <old>
-      The old source directory for --html. Paths in the semdif are read
+      The old source directory for html. Paths in the semdif are read
       relative to it. It must be a directory. A file is reported as \"not a
       directory\".
 
   <semdif>
-      The semdif to apply, or the semdif --html shows. A path of - reads it
+      The semdif to apply, or the semdif html shows. A path of - reads it
       from standard input, and that path need not exist. Any other path must
       name a file. A missing file is reported as \"not a file\".
 
   <directory>
-      The directory --apply edits. It must be a directory. A file is reported
+      The directory apply edits. It must be a directory. A file is reported
       as \"not a directory\". A rename moves a file inside this directory.
 
   --ignore=<file>
       Paths the walk leaves out, one relative path per line. The flag uses an
-      equals sign and may appear anywhere among the other arguments. One file
-      is accepted. An empty name, a second file, or the form without an equals
-      sign is a usage error. A missing file is reported as \"not a file\".
+      equals sign. On a comparison it may appear anywhere among the arguments.
+      On apply it may appear anywhere after the command. One file is accepted.
+      An empty name, a second file, or the form without an equals sign is a
+      usage error. A missing file is reported as \"not a file\".
 
       Each line is trimmed. A blank line is skipped. A backslash is read as a
       slash. An entry covers that path and every path under it. An entry of
       target leaves src/target and targeting in the walk. There is no default
-      list. The same file is used for a comparison and for --apply. The walk
+      list. The same file is used for a comparison and for apply. The walk
       is what a comparison collects, and what a directory-scoped apply
       collects. A change that names a path is still applied.
 
   --ignore-hash
       Applies a file-added, file-deleted, file-renamed, or file-moved change
-      when its recorded SHA-256 does not match. The flag is valid only with --apply,
-      and it may appear anywhere among those arguments. A second copy is a
-      usage error. A file-changed record still checks its old and new hashes.
+      when its recorded SHA-256 does not match. The flag is valid only with
+      apply, and it may appear anywhere after that command. A second copy is
+      a usage error. A file-changed record still checks its old and new hashes.
       A missing hash is still rejected, as \"file-deleted is missing hash\"
       and the same form for the other kinds. A hash that is not 64 hexadecimal
       digits is rejected as \"file-deleted has invalid hash\".
 
-  --html
-      Writes one self-contained HTML file that shows a semdif. The flag may
-      appear anywhere among those arguments. A second --html is a usage
-      error. --apply, --ignore, and --ignore-hash are not used with --html.
+  html
+      Writes one self-contained HTML file that shows a semdif. It is the
+      first argument. apply, --ignore, and --ignore-hash are not used with
+      html.
       A semdif that has no header is reported as \"semdif is missing a header\".
 
       Any other argument that starts with - is a usage error. A lone - is a
@@ -107,7 +107,7 @@ Arguments
 
 Exit status
 
-  0  The command finished, or --help was printed.
+  0  The command finished, or help was printed.
   1  A path is missing, the sources differ in kind, or a read, write, or apply
      check failed.
   2  The arguments are wrong. The short usage is written to standard error.

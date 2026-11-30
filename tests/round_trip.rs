@@ -55,7 +55,7 @@ fn assert_sample_round_trip(relative_sample: &str, tmp_prefix: &str) {
         "{}",
         String::from_utf8_lossy(&compared.stderr)
     );
-    let applied_output = run(&["--apply", semdif_file_arg, target_source_arg]);
+    let applied_output = run(&["apply", semdif_file_arg, target_source_arg]);
     assert!(
         applied_output.status.success(),
         "{}",
