@@ -126,7 +126,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dt>semdiff</dt>
       <dd>0.1.0</dd>
       <dt>timestamp</dt>
-      <dd>2020-01-01T00:00:00Z</dd>
+      <dd>2020-01-01, 00:00:00 UTC</dd>
       <dt>hash</dt>
       <dd>sha256</dd>
       <dt>text-encoding</dt>
@@ -265,7 +265,7 @@ const PAGE_HEADER_ONLY: &str = "\
       <dt>semdiff</dt>
       <dd>0.1.0</dd>
       <dt>timestamp</dt>
-      <dd>2020-01-01T00:00:00Z</dd>
+      <dd>2020-01-01, 00:00:00 UTC</dd>
       <dt>hash</dt>
       <dd>sha256</dd>
       <dt>text-encoding</dt>
@@ -574,7 +574,7 @@ const PAGE_WITH_LINES: &str = "\
       <dt>semdiff</dt>
       <dd>0.1.0</dd>
       <dt>timestamp</dt>
-      <dd>2020-01-01T00:00:00Z</dd>
+      <dd>2020-01-01, 00:00:00 UTC</dd>
       <dt>hash</dt>
       <dd>sha256</dd>
       <dt>text-encoding</dt>
@@ -829,7 +829,14 @@ fn shows_the_values_written_by_a_comparison() {
         "lines-added",
         "lines-removed",
     ] {
-        let value = section_value(&document, key);
+        let recorded = section_value(&document, key);
+        let value = if key == "timestamp" {
+            let (date, rest) = recorded.split_once('T').expect("date");
+            let clock = rest.strip_suffix('Z').expect("utc");
+            format!("{date}, {clock} UTC")
+        } else {
+            recorded
+        };
         let field = format!("<dt>{key}</dt>\n      <dd>{value}</dd>");
         assert!(page.contains(&field), "{field}\n{page}");
     }
