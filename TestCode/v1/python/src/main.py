@@ -113,3 +113,8 @@ import old.pkg.name
 # An expression changes in v2.
 def kept():
     return item
+# A decorator with an argument and a function are added below in v2.
+# A decorator and a function are removed in v2.
+@retired
+def retired():
+    return 9

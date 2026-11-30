@@ -143,3 +143,8 @@ use new::place::Item;
 fn kept() {
     let path = Scope::file("src/main.rs");
 }
+// Stacked attributes and a function are added below in v2.
+#[derive(Debug)]
+#[cfg(test)]
+fn derived() {}
+// An attribute and a function are removed in v2.

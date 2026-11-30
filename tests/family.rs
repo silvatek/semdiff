@@ -79,6 +79,12 @@ fn records_named_blocks_in_the_samples() {
     assert!(rust.contains(
         "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 119\n      lines: -5\n      new: 138\n      text: \"fn gapped(n: u32) -> u64 {\\n    let value = n;\\n\\n    value - 1\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{rust}");
+    assert!(rust.contains(
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 133\n      lines: +3\n      new: 147\n      text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn derived() {}\"\n      category: \"function\"\n      name: \"derived\"\n"
+    ), "{rust}");
+    assert!(rust.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 134\n      lines: -2\n      new: 151\n      text: \"#[ignore]\\nfn retired() {}\"\n      category: \"function\"\n      name: \"retired\"\n"
+    ), "{rust}");
     assert!(!rust.contains("name: \"inner\""), "{rust}");
     assert!(python.contains(
         "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 100\n      lines: +4\n      new: 101\n      text: \"def spaced(n):\\n    value = n\\n\\n    return value + 1\"\n      category: \"function\"\n      name: \"spaced\"\n"
@@ -97,6 +103,12 @@ fn records_named_blocks_in_the_samples() {
     ), "{python}");
     assert!(python.contains(
         "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 105\n      lines: -4\n      new: 126\n      text: \"def gapped(n):\\n    value = n\\n\\n    return value - 1\"\n      category: \"function\"\n      name: \"gapped\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 117\n      lines: +3\n      new: 134\n      text: \"@wrap(item)\\ndef wrapped():\\n    return 7\"\n      category: \"function\"\n      name: \"wrapped\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 118\n      lines: -3\n      new: 138\n      text: \"@retired\\ndef retired():\\n    return 9\"\n      category: \"function\"\n      name: \"retired\"\n"
     ), "{python}");
     assert!(!python.contains("name: \"inner\""), "{python}");
 }

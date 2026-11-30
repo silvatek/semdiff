@@ -137,3 +137,7 @@ import { read } from "./new/place.js";
 function kept() {
     return item.trim();
 }
+// A decorator with an argument and a function are added below in v2.
+@wrap(item)
+function wrapped() { return 7; }
+// A decorator and a function are removed in v2.
