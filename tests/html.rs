@@ -49,6 +49,9 @@ const PAGE_WITH_SUMMARY: &str = "\
     dd {
       margin: 0;
     }
+    dl.legend {
+      grid-template-columns: auto;
+    }
     table {
       border-collapse: collapse;
       width: 100%;
@@ -130,28 +133,18 @@ const PAGE_WITH_SUMMARY: &str = "\
     </dl>
   </section>
   <section>
-    <h2>Highlights</h2>
-    <dl>
-      <dt>line added</dt>
-      <dd class=\"line-added\">light green</dd>
-      <dt>line removed</dt>
-      <dd class=\"line-removed\">light red</dd>
-      <dt>named block added</dt>
-      <dd class=\"named-block-added\">stronger green</dd>
-      <dt>named block removed</dt>
-      <dd class=\"named-block-removed\">stronger red</dd>
-      <dt>line modified</dt>
-      <dd class=\"line-modified\">light blue</dd>
-      <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>constant changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>expression changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>skipped lines</dt>
-      <dd class=\"line-skipped\">gray</dd>
-      <dt>blank cell</dt>
-      <dd>plain</dd>
+    <h2>Legend</h2>
+    <dl class=\"legend\">
+      <dd class=\"line-added\">line added</dd>
+      <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
+      <dd><span class=\"span-changed\">identifier renamed</span></dd>
+      <dd><span class=\"span-changed\">constant changed</span></dd>
+      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd class=\"line-skipped\">skipped lines</dd>
+      <dd>blank cell</dd>
     </dl>
   </section>
 </body>
@@ -180,6 +173,9 @@ const PAGE_HEADER_ONLY: &str = "\
     }
     dd {
       margin: 0;
+    }
+    dl.legend {
+      grid-template-columns: auto;
     }
     table {
       border-collapse: collapse;
@@ -249,28 +245,18 @@ const PAGE_HEADER_ONLY: &str = "\
     </dl>
   </section>
   <section>
-    <h2>Highlights</h2>
-    <dl>
-      <dt>line added</dt>
-      <dd class=\"line-added\">light green</dd>
-      <dt>line removed</dt>
-      <dd class=\"line-removed\">light red</dd>
-      <dt>named block added</dt>
-      <dd class=\"named-block-added\">stronger green</dd>
-      <dt>named block removed</dt>
-      <dd class=\"named-block-removed\">stronger red</dd>
-      <dt>line modified</dt>
-      <dd class=\"line-modified\">light blue</dd>
-      <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>constant changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>expression changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>skipped lines</dt>
-      <dd class=\"line-skipped\">gray</dd>
-      <dt>blank cell</dt>
-      <dd>plain</dd>
+    <h2>Legend</h2>
+    <dl class=\"legend\">
+      <dd class=\"line-added\">line added</dd>
+      <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
+      <dd><span class=\"span-changed\">identifier renamed</span></dd>
+      <dd><span class=\"span-changed\">constant changed</span></dd>
+      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd class=\"line-skipped\">skipped lines</dd>
+      <dd>blank cell</dd>
     </dl>
   </section>
 </body>
@@ -483,6 +469,9 @@ const PAGE_WITH_LINES: &str = "\
     dd {
       margin: 0;
     }
+    dl.legend {
+      grid-template-columns: auto;
+    }
     table {
       border-collapse: collapse;
       width: 100%;
@@ -564,28 +553,18 @@ const PAGE_WITH_LINES: &str = "\
     </dl>
   </section>
   <section>
-    <h2>Highlights</h2>
-    <dl>
-      <dt>line added</dt>
-      <dd class=\"line-added\">light green</dd>
-      <dt>line removed</dt>
-      <dd class=\"line-removed\">light red</dd>
-      <dt>named block added</dt>
-      <dd class=\"named-block-added\">stronger green</dd>
-      <dt>named block removed</dt>
-      <dd class=\"named-block-removed\">stronger red</dd>
-      <dt>line modified</dt>
-      <dd class=\"line-modified\">light blue</dd>
-      <dt>identifier renamed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>constant changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>expression changed</dt>
-      <dd class=\"span-changed\">light blue</dd>
-      <dt>skipped lines</dt>
-      <dd class=\"line-skipped\">gray</dd>
-      <dt>blank cell</dt>
-      <dd>plain</dd>
+    <h2>Legend</h2>
+    <dl class=\"legend\">
+      <dd class=\"line-added\">line added</dd>
+      <dd class=\"line-removed\">line removed</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd class=\"line-modified\">line modified</dd>
+      <dd><span class=\"span-changed\">identifier renamed</span></dd>
+      <dd><span class=\"span-changed\">constant changed</span></dd>
+      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd class=\"line-skipped\">skipped lines</dd>
+      <dd>blank cell</dd>
     </dl>
   </section>
   <section>
@@ -889,7 +868,7 @@ fn reads_the_old_line_around_a_replaced_span() {
         page.contains("<td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1&#10;alpha -&gt; beta\"><pre>alpha</pre></td>"),
         "{page}"
     );
-    assert!(!page.contains("<span class=\"span-changed\""), "{page}");
+    assert!(!page.contains("<span class=\"span-changed\" title="), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }
