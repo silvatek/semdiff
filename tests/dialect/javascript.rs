@@ -78,5 +78,11 @@ fn classifies_the_javascript_sample() {
     assert!(javascript.contains(
         "  - type: named-block-removed\n    scope: \"src/main.js\"\n    details:\n      old: 108\n      lines: -5\n      new: 132\n      text: \"function gapped(n) {\\n    const value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{javascript}");
+    assert!(javascript.contains(
+        "  - type: named-block-added\n    scope: \"src/main.js\"\n    details:\n      old: 122\n      lines: +2\n      new: 141\n      text: \"@wrap(item)\\nfunction wrapped() { return 7; }\"\n      category: \"function\"\n      name: \"wrapped\"\n"
+    ), "{javascript}");
+    assert!(javascript.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.js\"\n    details:\n      old: 123\n      lines: -2\n      new: 144\n      text: \"@retired\\nfunction retired() { return 9; }\"\n      category: \"function\"\n      name: \"retired\"\n"
+    ), "{javascript}");
     assert!(!javascript.contains("name: \"inner\""), "{javascript}");
 }

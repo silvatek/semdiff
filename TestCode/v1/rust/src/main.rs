@@ -129,3 +129,7 @@ use old::path::Item;
 fn kept() {
     let path = "src/main.rs".to_string();
 }
+// Stacked attributes and a function are added below in v2.
+// An attribute and a function are removed in v2.
+#[ignore]
+fn retired() {}

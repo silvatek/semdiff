@@ -130,3 +130,8 @@ import new.mod.name
 # An expression changes in v2.
 def kept():
     return item.strip()
+# A decorator with an argument and a function are added below in v2.
+@wrap(item)
+def wrapped():
+    return 7
+# A decorator and a function are removed in v2.
