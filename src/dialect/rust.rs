@@ -1,6 +1,6 @@
 //! Rust's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{BlockCategory, Dialect, NamedBlockKeyword};
+use super::{Annotation, BlockCategory, Dialect, NamedBlockKeyword};
 
 /// The Rust dialect.
 ///
@@ -14,8 +14,9 @@ use super::{BlockCategory, Dialect, NamedBlockKeyword};
 /// `pub(crate)`, `pub(super)`, `pub(self)`, `async`, `unsafe`, or `const`.
 /// Those keywords are function, structure, enumeration, union, interface, and
 /// implementation. A `fn` inside `impl` or `trait` is a method. A `fn` inside
-/// another `fn` is a function. The boolean constants are `true` and `false`.
-/// `use` introduces an import.
+/// another `fn` is a function. An annotation line opens with `#[` and closes
+/// with `]` on that line. `#![` is an inner attribute and is not one. The
+/// boolean constants are `true` and `false`. `use` introduces an import.
 pub(crate) static RUST: Dialect = Dialect {
     extensions: &[".rs"],
     block_prefixes: &[
@@ -27,6 +28,11 @@ pub(crate) static RUST: Dialect = Dialect {
         "unsafe",
         "const",
     ],
+    annotation: Some(Annotation {
+        open: "#[",
+        close: Some("]"),
+        except: &["#!["],
+    }),
     named_block_keywords: &[
         NamedBlockKeyword {
             keyword: "fn",

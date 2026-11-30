@@ -82,6 +82,36 @@ pub(crate) fn block_resumes(path: &str, addition: &str, following: &str) -> bool
     }
 }
 
+/// Whether `line` annotates the named block that follows it.
+///
+/// Leading spaces and tabs are skipped. The dialect's opener then has to
+/// begin the line. A closer, when the dialect has one, has to appear later
+/// on that same line. An excluded opener is not an annotation. A file with
+/// no dialect, and a dialect with no annotation form, have none.
+pub(crate) fn annotation_line(path: &str, line: &str) -> bool {
+    let Some(dialect) = dialect_for_path(path) else {
+        return false;
+    };
+    let Some(annotation) = dialect.annotation else {
+        return false;
+    };
+    let rest = line.trim_start_matches(|character: char| character == ' ' || character == '\t');
+    if annotation
+        .except
+        .iter()
+        .any(|prefix| rest.starts_with(prefix))
+    {
+        return false;
+    }
+    let Some(after) = rest.strip_prefix(annotation.open) else {
+        return false;
+    };
+    match annotation.close {
+        Some(close) => !close.is_empty() && after.contains(close),
+        None => true,
+    }
+}
+
 /// Whether `word` is a callable keyword, such as `fn` or `def`.
 ///
 /// A function or a procedure can become a method when it sits in a type's

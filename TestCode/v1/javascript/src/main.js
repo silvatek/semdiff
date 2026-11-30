@@ -103,6 +103,7 @@ const LIMIT = 10;
 // A function with a comment inside is added below in v2.
 // A function containing another function is added below in v2.
 // Two functions, with a blank line between them, are added below in v2.
+// A decorator and a function are added below in v2.
 // A function with a blank line inside is removed in v2.
 function gapped(n) {
     const value = n;

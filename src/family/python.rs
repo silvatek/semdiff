@@ -35,7 +35,7 @@ pub(crate) fn margin_whitespace(dialect: &Dialect, old_line: &str, new_line: &st
 /// indented block: a later line is blank or indented further than the header,
 /// and at least one line is indented further. A comment, a dialect with no
 /// such keywords, a header without its body, and a run of two blocks have no
-/// block. A decorator above the keyword is not skipped.
+/// block. A decorator above the keyword is not part of this read.
 pub(super) fn named_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
     if dialect.named_block_keywords.is_empty() {
         return None;

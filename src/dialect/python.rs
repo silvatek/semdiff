@@ -1,6 +1,8 @@
 //! Python's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{BlockCategory, BlockEdge, Dialect, Family, NamedBlockKeyword, StringDelimiter};
+use super::{
+    Annotation, BlockCategory, BlockEdge, Dialect, Family, NamedBlockKeyword, StringDelimiter,
+};
 
 /// The Python dialect.
 ///
@@ -11,7 +13,8 @@ use super::{BlockCategory, BlockEdge, Dialect, Family, NamedBlockKeyword, String
 /// and ends when the indentation returns. An identifier starts with a letter
 /// or `_` and continues with letters, digits, or `_`. A named block is opened
 /// by `def` or `class`, which are a function and a class. A `def` inside
-/// `class` is a method. A `def` inside another `def` is a function. The
+/// `class` is a method. A `def` inside another `def` is a function. A
+/// decorator line opens with `@` and runs to the end of the line. The
 /// boolean constants are `True` and `False`. `import` and `from` introduce
 /// an import.
 pub(crate) static PYTHON: Dialect = Dialect {
@@ -31,6 +34,11 @@ pub(crate) static PYTHON: Dialect = Dialect {
             category: BlockCategory::Class,
         },
     ],
+    annotation: Some(Annotation {
+        open: "@",
+        close: None,
+        except: &[],
+    }),
     method_scopes: &["class"],
     string_delimiters: &[
         StringDelimiter {

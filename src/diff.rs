@@ -56,9 +56,10 @@ pub(crate) struct Differences {
 /// whichever leaves fewer contiguous runs. Only whitespace lines are
 /// considered. An added or removed run that is
 /// one complete named block is recorded from those lines, before adjacent
-/// line edits are merged. The block runs from its header through its end. A
-/// blank line or a comment inside it is part of the block. A header without
-/// its body stays a line change.
+/// line edits are merged. The block runs from its header through its end.
+/// Annotation lines directly above the header join that record when they
+/// belong to the same addition or removal. A blank line or a comment inside
+/// it is part of the block. A header without its body stays a line change.
 /// Adjacent removed, added, or modified lines that remain then become one
 /// record when every line in the run is a comment, or none of them is.
 /// Identifier renames of one name then join across files when the directory
