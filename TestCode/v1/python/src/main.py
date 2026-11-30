@@ -122,3 +122,7 @@ def retired():
 # An async function is removed in v2.
 async def paused():
     return 9
+# An async method is added below in v2.
+class Holder:
+    kept = 1
+# A decorator and an async function are added below in v2.

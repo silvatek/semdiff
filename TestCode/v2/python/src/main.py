@@ -139,3 +139,12 @@ def wrapped():
 async def ready():
     return 7
 # An async function is removed in v2.
+# An async method is added below in v2.
+class Holder:
+    kept = 1
+    async def fetch(self):
+        return 1
+# A decorator and an async function are added below in v2.
+@wrap(item)
+async def fetched():
+    return 7
