@@ -66,4 +66,16 @@ fn classifies_the_c_sample() {
     assert!(c.contains(
         "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 102\n      lines: -5\n      new: 116\n      text: \"int gapped(int n) {\\n    int value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{c}");
+    assert!(c.contains(
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 108\n      lines: +1\n      new: 117\n      text: \"static struct Held { int held; };\"\n      category: \"structure\"\n      name: \"Held\"\n"
+    ), "{c}");
+    assert!(c.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 109\n      lines: -1\n      new: 119\n      text: \"extern struct Away { int away; };\"\n      category: \"structure\"\n      name: \"Away\"\n"
+    ), "{c}");
+    assert!(c.contains(
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 111\n      lines: +1\n      new: 120\n      text: \"struct Plain { int plain; }\"\n      category: \"structure\"\n      name: \"Plain\"\n"
+    ), "{c}");
+    assert!(c.contains(
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 112\n      lines: +1\n      new: 122\n      text: \"int closed(void) { return 1; };\"\n      category: \"function\"\n      name: \"closed\"\n"
+    ), "{c}");
 }

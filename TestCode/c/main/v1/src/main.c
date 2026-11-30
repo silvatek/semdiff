@@ -104,3 +104,8 @@ int gapped(int n) {
 
     return value - 1;
 }
+// A static structure is added below in v2.
+// An extern structure is removed in v2.
+extern struct Away { int away; };
+// A structure without a trailing semicolon is added below in v2.
+// A function with a trailing semicolon is added below in v2.
