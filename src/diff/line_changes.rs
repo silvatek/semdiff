@@ -1,6 +1,7 @@
 //! Identifying and classifying changes at the line level.
 
 use super::import_line::import_move;
+use super::span_changes::whitespace::record as record_whitespace;
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
@@ -32,6 +33,12 @@ pub(crate) fn text_line_changes(
 /// The copies are split into lines, and one longest common subsequence picks the
 /// lines that stayed. A walk along those matches turns each gap into a hunk.
 /// Lines in a hunk pair from the top into modifications. A modification whose
+/// only difference is inserted spaces or tabs is `whitespace-added`. One whose
+/// only difference is deleted spaces or tabs is `whitespace-removed`. The
+/// record names that old line, the character where the edit starts, and either
+/// the inserted text or how many characters were removed. A line that also
+/// changes something else is not split into a whitespace span yet. Replacing
+/// spaces with tabs stays a line modification. A modification whose
 /// only change is one identifier, occurring once on the old line, is an
 /// identifier rename. A changed stretch of that line is a span, widened to
 /// the token that contains it. One such span is a constant change when it is
@@ -317,14 +324,17 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     Ok(changes)
 }
 
-/// A paired line, recorded as a rename, a constant, an import, or an expression.
+/// A paired line, recorded as whitespace, a rename, a constant, an import, or an expression.
 ///
-/// One span that classifies is that record. Otherwise a line that starts with
-/// an import keyword is an import move when the import name is the whole edit.
-/// A full-line comment, insignificant whitespace, a Python indent change, and
-/// a file with no dialect stay line modifications. The spans that remain are
-/// renames, constants, and expressions. The scope of a span record is
-/// `path:line`, with the old line.
+/// Inserted or deleted spaces and tabs are that record when they are the whole
+/// edit. One span that classifies is a rename or a constant. Otherwise a line
+/// that starts with an import keyword is an import move when the import name
+/// is the whole edit. A full-line comment, insignificant whitespace that is
+/// not that one insertion or deletion, a Python indent that replaces spaces
+/// with tabs, and any other edit in a file with no dialect stay line
+/// modifications. The
+/// spans that remain are renames, constants, and expressions. The scope of a
+/// span record is `path:line`, with the old line.
 fn modified_line(
     changes: &mut ChangeList,
     file: &Scope,
@@ -333,6 +343,9 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
+    if record_whitespace(changes, file, old, new, old_text, new_text)? {
+        return Ok(());
+    }
     let path = file.path();
     let found = find_spans(path, old_text, new_text);
     if let [span] = found.as_slice() {

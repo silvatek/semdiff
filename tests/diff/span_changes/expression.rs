@@ -92,7 +92,7 @@ fn records_an_expression_for_each_dialect() {
         "{document}"
     );
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"indent.py\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"        x = 1\"\n"
+        "  - type: whitespace-added\n    scope: \"indent.py:2\"\n    details:\n      new: 2\n      start: 4\n      text: \"    \"\n"
     ), "{document}");
     assert!(
         !document.contains("scope: \"indent.py:2\"\n    details:\n      new: 2\n      oldtext:"),

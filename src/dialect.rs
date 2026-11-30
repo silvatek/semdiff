@@ -321,7 +321,9 @@ pub(crate) enum BlockEdge {
 
 #[cfg(test)]
 mod tests {
-    use super::{dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, JAVASCRIPT, PYTHON, RUST};
+    use super::{
+        dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, JAVASCRIPT, PYTHON, RUST,
+    };
 
     #[test]
     fn a_category_parses_back_from_its_name() {

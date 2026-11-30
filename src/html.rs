@@ -292,7 +292,10 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "line modified", "line-modified");
     write_legend_line(page, "named block added", "named-block-added");
     write_legend_line(page, "named block removed", "named-block-removed");
-    write_legend_span(page, "identifier, constant or expression changed");
+    write_legend_span(
+        page,
+        "identifier, constant, expression, or whitespace changed",
+    );
     write_legend_line(page, "skipped lines", "line-skipped");
     page.push_str("    </dl>\n  </section>\n");
 }
@@ -518,6 +521,10 @@ fn change_summary(change: &dyn Change) -> String {
         summary.push_str(block.category);
         summary.push_str("\nname: ");
         summary.push_str(block.name);
+    }
+    if let Some(note) = change.summary_note() {
+        summary.push('\n');
+        summary.push_str(&note);
     }
     summary
 }
@@ -1005,6 +1012,18 @@ fn joined_old_lines(
     Ok(lines.join("\n"))
 }
 
+/// The old piece a span stores, and the text that replaces it.
+///
+/// A rename, a constant, and an expression store both pieces. A whitespace
+/// span stores the inserted text, or an empty string when characters were
+/// removed, and the old piece is read from the line.
+fn span_pieces<'a>(change: &'a dyn Change) -> Option<(Option<&'a str>, &'a str)> {
+    if let Some((old_text, new_text)) = change.replaced_text() {
+        return Some((Some(old_text), new_text));
+    }
+    change.span_replacement().map(|text| (None, text))
+}
+
 /// One span that replaces an old piece with a new piece.
 ///
 /// The file is the path the record names. A directory-scoped rename names no
@@ -1014,7 +1033,7 @@ fn replaced_row<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    let Some((old_text, new_text)) = change.replaced_text() else {
+    let Some((old_text, new_text)) = span_pieces(change) else {
         return Ok(None);
     };
     let Some(file) = change.changed_file() else {
@@ -1025,7 +1044,10 @@ fn replaced_row<'a>(
         return Ok(Some((
             file,
             LineRow {
-                old: Some(Side::Whole(Cow::Borrowed(old_text))),
+                old: Some(Side::Whole(match old_text {
+                    Some(text) => Cow::Borrowed(text),
+                    None => Cow::Borrowed(""),
+                })),
                 new: Some(Side::Whole(Cow::Borrowed(new_text))),
                 old_line,
                 new_line,
@@ -1235,9 +1257,8 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     match change.kind() {
         "line-added" | "named-block-added" => (None, new),
         "line-removed" | "named-block-removed" => (old, None),
-        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed" => {
-            (old, new)
-        }
+        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed"
+        | "whitespace-added" | "whitespace-removed" => (old, new),
         _ => (None, None),
     }
 }

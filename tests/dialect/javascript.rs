@@ -31,13 +31,13 @@ fn classifies_the_javascript_sample() {
         "  - type: identifier-renamed\n    scope: \"src/main.js:47-48\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: line-modified\n    scope: \"src/main.js\"\n    details:\n      old: 57\n      lines: +0\n      new: 57\n      text: \"    let value = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.js:57\"\n    details:\n      new: 57\n      start: 0\n      text: \"    \"\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: line-modified\n    scope: \"src/main.js\"\n    details:\n      old: 61\n      lines: +0\n      new: 61\n      text: \"const trailing = 1; \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.js:61\"\n    details:\n      new: 61\n      start: 19\n      text: \" \"\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: line-modified\n    scope: \"src/main.js\"\n    details:\n      old: 64\n      lines: +0\n      new: 64\n      text: \"    // margin\"\n      isComment: true\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.js:64\"\n    details:\n      new: 64\n      start: 0\n      text: \"    \"\n"
     ), "{javascript}");
     assert!(javascript.contains(
         "  - type: line-added\n    scope: \"src/main.js\"\n    details:\n      old: 67\n      lines: +1\n      new: 67\n      text: \"\"\n      isWhitespace: true\n"

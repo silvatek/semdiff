@@ -32,6 +32,7 @@ pub(crate) use scope::{Scope, ScopeKind};
 pub(crate) use span::{
     merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
     ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
+    WhitespaceAdded, WhitespaceRemoved,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -176,6 +177,24 @@ pub(crate) trait Change {
         None
     }
 
+    /// The text this span writes in place of its old ranges.
+    ///
+    /// A whitespace addition returns the inserted spaces and tabs. A
+    /// whitespace removal returns an empty string. A rename, a constant, and
+    /// an expression store both pieces in [`Change::replaced_text`] and
+    /// return none here.
+    fn span_replacement(&self) -> Option<&str> {
+        None
+    }
+
+    /// More lines for the HTML summary, after the scope.
+    ///
+    /// A whitespace span names where it starts, and either the inserted text
+    /// or how many characters were removed.
+    fn summary_note(&self) -> Option<String> {
+        None
+    }
+
     /// The file this change counts in the summary, when it names one file.
     ///
     /// A content edit names its file. An added or deleted file names its path.
@@ -317,9 +336,10 @@ pub(crate) trait LineEdit {
     /// Whether this edit is insignificant whitespace.
     ///
     /// The semdif writes `isWhitespace: true` and leaves the attribute out when
-    /// this is false. A span change is not a whitespace change. Apply replays
-    /// the line text and does not read this flag. A line may also be a comment.
-    /// Adjacent line edits join only when this flag matches.
+    /// this is false. A span change leaves this false. A whitespace span is
+    /// its own record. Apply replays the line text and does not read this
+    /// flag. A line may also be a comment. Adjacent line edits join only when
+    /// this flag matches.
     fn is_whitespace(&self) -> bool {
         false
     }

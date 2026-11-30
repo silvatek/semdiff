@@ -195,6 +195,12 @@ Supported change types
   - ImportMoved
     An import of code from somewhere else changed
 
+  - WhitespaceAdded
+    Spaces or tabs were inserted on a line, and that was the only change
+
+  - WhitespaceRemoved
+    Spaces or tabs were deleted on a line, and that was the only change
+
 Hash checks
 
   Where applicable, change records include sha-256 hashes of the old and new
