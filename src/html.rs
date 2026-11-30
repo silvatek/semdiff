@@ -47,6 +47,9 @@ const PAGE_START: &str = "\
     dd {
       margin: 0;
     }
+    dl.legend {
+      grid-template-columns: auto;
+    }
     table {
       border-collapse: collapse;
       width: 100%;
@@ -171,7 +174,7 @@ fn page(
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
-    write_highlights(&mut page);
+    write_legend(&mut page);
     let mut tree = old.map(|(fs, root)| OldTree {
         fs,
         root,
@@ -215,59 +218,48 @@ fn write_summary(page: &mut String, summary: &Summary) {
     );
 }
 
-/// The key to the highlight colors.
+/// The key to the colors on the page.
 ///
-/// The page states what each shade means. That key stays with the view.
-fn write_highlights(page: &mut String) {
-    page.push_str("  <section>\n    <h2>Highlights</h2>\n    <dl>\n");
-    write_highlight(page, "line added", Some("line-added"), "light green");
-    write_highlight(page, "line removed", Some("line-removed"), "light red");
-    write_highlight(
-        page,
-        "named block added",
-        Some("named-block-added"),
-        "stronger green",
-    );
-    write_highlight(
-        page,
-        "named block removed",
-        Some("named-block-removed"),
-        "stronger red",
-    );
-    write_highlight(page, "line modified", Some("line-modified"), "light blue");
-    write_highlight(
-        page,
-        "identifier renamed",
-        Some("span-changed"),
-        "light blue",
-    );
-    write_highlight(page, "constant changed", Some("span-changed"), "light blue");
-    write_highlight(
-        page,
-        "expression changed",
-        Some("span-changed"),
-        "light blue",
-    );
-    write_highlight(page, "skipped lines", Some("line-skipped"), "gray");
-    write_highlight(page, "blank cell", None, "plain");
+/// Each entry is the meaning, drawn the way that change is drawn. A whole
+/// line paints the entry. A span paints only the words, so the entry stays
+/// white.
+fn write_legend(page: &mut String) {
+    page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
+    write_legend_line(page, "line added", Some("line-added"));
+    write_legend_line(page, "line removed", Some("line-removed"));
+    write_legend_line(page, "named block added", Some("named-block-added"));
+    write_legend_line(page, "named block removed", Some("named-block-removed"));
+    write_legend_line(page, "line modified", Some("line-modified"));
+    write_legend_span(page, "identifier renamed");
+    write_legend_span(page, "constant changed");
+    write_legend_span(page, "expression changed");
+    write_legend_line(page, "skipped lines", Some("line-skipped"));
+    write_legend_line(page, "blank cell", None);
     page.push_str("    </dl>\n  </section>\n");
 }
 
-/// One highlight and the shade that marks it.
+/// One legend entry painted across the whole line.
 ///
-/// A blank cell has no class, so its row in the key stays plain.
-fn write_highlight(page: &mut String, name: &str, class: Option<&str>, shade: &str) {
-    page.push_str("      <dt>");
-    page.push_str(&escape(name));
-    page.push_str("</dt>\n      <dd");
+/// No class leaves the entry white, which is how a blank cell looks.
+fn write_legend_line(page: &mut String, meaning: &str, class: Option<&str>) {
+    page.push_str("      <dd");
     if let Some(class) = class {
         page.push_str(" class=\"");
         page.push_str(class);
         page.push('"');
     }
     page.push('>');
-    page.push_str(&escape(shade));
+    page.push_str(&escape(meaning));
     page.push_str("</dd>\n");
+}
+
+/// One legend entry whose highlight covers only the words.
+///
+/// The entry itself stays white, as a span does inside a source line.
+fn write_legend_span(page: &mut String, meaning: &str) {
+    page.push_str("      <dd><span class=\"span-changed\">");
+    page.push_str(&escape(meaning));
+    page.push_str("</span></dd>\n");
 }
 
 /// One titled group of names and values.
