@@ -29,6 +29,11 @@ fn applying_the_c_sample_makes_a_copy_of_v1_match_v2() {
 }
 
 #[test]
+fn applying_the_java_sample_makes_a_copy_of_v1_match_v2() {
+    assert_sample_round_trip("java", "semdiff-apply-java");
+}
+
+#[test]
 fn applying_the_text_sample_makes_a_copy_of_v1_match_v2() {
     assert_sample_round_trip("text", "semdiff-apply-text");
 }
