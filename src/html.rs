@@ -240,9 +240,7 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "line modified", "line-modified");
     write_legend_line(page, "named block added", "named-block-added");
     write_legend_line(page, "named block removed", "named-block-removed");
-    write_legend_span(page, "identifier renamed");
-    write_legend_span(page, "constant changed");
-    write_legend_span(page, "expression changed");
+    write_legend_span(page, "identifier, constant or expression changed");
     write_legend_line(page, "skipped lines", "line-skipped");
     page.push_str("    </dl>\n  </section>\n");
 }

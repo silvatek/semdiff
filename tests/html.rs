@@ -149,9 +149,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier renamed</span></dd>
-      <dd><span class=\"span-changed\">constant changed</span></dd>
-      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -269,9 +267,7 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier renamed</span></dd>
-      <dd><span class=\"span-changed\">constant changed</span></dd>
-      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -585,9 +581,7 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier renamed</span></dd>
-      <dd><span class=\"span-changed\">constant changed</span></dd>
-      <dd><span class=\"span-changed\">expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
