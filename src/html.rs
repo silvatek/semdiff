@@ -216,6 +216,7 @@ fn page(
     let mut tree = old.map(|(fs, root)| OldTree {
         fs,
         root,
+        changes,
         files: BTreeMap::new(),
     });
     write_files(&mut page, changes, tree.as_mut())?;
@@ -1392,9 +1393,13 @@ fn source_lines(text: &str) -> Vec<String> {
 }
 
 /// Lines read from the old source, kept so each file is read once.
+///
+/// A moved file's records name its new path. The old tree still holds that
+/// file at the path it had, so a read of the new path uses the old one.
 struct OldTree<'a> {
     fs: &'a dyn FileSystem,
     root: &'a Path,
+    changes: &'a ChangeList,
     files: BTreeMap<String, Vec<String>>,
 }
 
@@ -1419,7 +1424,7 @@ impl OldTree<'_> {
         if let Some(lines) = self.files.get(file) {
             return Ok(Some(lines.clone()));
         }
-        let path = path_inside(self.root, file)?;
+        let path = path_inside(self.root, self.previous_path(file))?;
         match self.fs.read_text(&path) {
             Ok(text) => {
                 let lines = source_lines(&text);
@@ -1428,6 +1433,17 @@ impl OldTree<'_> {
             }
             Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(None),
             Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        }
+    }
+
+    /// Where `file` is stored in the old tree.
+    ///
+    /// Content records name a moved file by the path it has afterwards. The
+    /// bytes the page shows on the left are still at the earlier path.
+    fn previous_path<'p>(&'p self, file: &'p str) -> &'p str {
+        match self.changes.file_move_for(file) {
+            Some(moved) => moved.from.as_str(),
+            None => file,
         }
     }
 }
