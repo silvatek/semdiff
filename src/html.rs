@@ -36,6 +36,12 @@ const PAGE_START: &str = "\
       line-height: 1.4;
       margin: 2rem;
     }
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, max-content);
+      column-gap: 2rem;
+      align-items: start;
+    }
     dl {
       display: grid;
       grid-template-columns: max-content auto;
@@ -171,19 +177,23 @@ pub(crate) fn write_view(
 
 /// The HTML page for this preamble and these changes.
 ///
-/// `old` is the filesystem and the old source directory. Lines of a replaced
-/// span are read from it.
+/// The header, the summary, and the legend share one row, so they can be
+/// read together before the files. Without a summary, the legend sits beside
+/// the header. `old` is the filesystem and the old source directory. Lines of
+/// a replaced span are read from it.
 fn page(
     preamble: &Preamble,
     changes: &ChangeList,
     old: Option<(&dyn FileSystem, &Path)>,
 ) -> Result<String, String> {
     let mut page = String::from(PAGE_START);
+    page.push_str("  <div class=\"overview\">\n");
     write_header(&mut page, &preamble.header);
     if let Some(summary) = &preamble.summary {
         write_summary(&mut page, summary);
     }
     write_legend(&mut page);
+    page.push_str("  </div>\n");
     let mut tree = old.map(|(fs, root)| OldTree {
         fs,
         root,

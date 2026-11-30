@@ -38,6 +38,12 @@ const PAGE_WITH_SUMMARY: &str = "\
       line-height: 1.4;
       margin: 2rem;
     }
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, max-content);
+      column-gap: 2rem;
+      align-items: start;
+    }
     dl {
       display: grid;
       grid-template-columns: max-content auto;
@@ -113,6 +119,7 @@ const PAGE_WITH_SUMMARY: &str = "\
 </head>
 <body>
   <h1>semdif</h1>
+  <div class=\"overview\">
   <section>
     <h2>Header</h2>
     <dl>
@@ -153,6 +160,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
+  </div>
 </body>
 </html>
 ";
@@ -168,6 +176,12 @@ const PAGE_HEADER_ONLY: &str = "\
       font-family: sans-serif;
       line-height: 1.4;
       margin: 2rem;
+    }
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, max-content);
+      column-gap: 2rem;
+      align-items: start;
     }
     dl {
       display: grid;
@@ -244,6 +258,7 @@ const PAGE_HEADER_ONLY: &str = "\
 </head>
 <body>
   <h1>semdif</h1>
+  <div class=\"overview\">
   <section>
     <h2>Header</h2>
     <dl>
@@ -271,6 +286,7 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
+  </div>
 </body>
 </html>
 ";
@@ -470,6 +486,12 @@ const PAGE_WITH_LINES: &str = "\
       line-height: 1.4;
       margin: 2rem;
     }
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, max-content);
+      column-gap: 2rem;
+      align-items: start;
+    }
     dl {
       display: grid;
       grid-template-columns: max-content auto;
@@ -545,6 +567,7 @@ const PAGE_WITH_LINES: &str = "\
 </head>
 <body>
   <h1>semdif</h1>
+  <div class=\"overview\">
   <section>
     <h2>Header</h2>
     <dl>
@@ -585,6 +608,7 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
+  </div>
   <section>
     <h2>src/main.rs</h2>
     <table>
