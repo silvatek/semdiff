@@ -1386,6 +1386,61 @@ changes:
 }
 
 #[test]
+fn shows_the_old_lines_of_a_moved_file() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-move-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("moved-from")).unwrap();
+    fs::write(old.join("moved-from/kept.txt"), "alpha\ndelta\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: file-moved
+    scope: \".\"
+    details:
+      from: \"moved-from/kept.txt\"
+      to: \"moved-to/kept.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+  - type: line-modified
+    scope: \"moved-to/kept.txt\"
+    details:
+      old: 2
+      lines: +0
+      new: 2
+      text: \"epsilon\"
+",
+    )
+    .unwrap();
+
+    let output = run(&[
+        "html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.contains("<h2>moved-to/kept.txt</h2>"), "{page}");
+    assert!(page.contains(
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>"
+    ), "{page}");
+    assert!(page.contains(
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>delta</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>epsilon</pre></td>"
+    ), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn shows_a_modified_line_from_the_old_source() {
     let root = std::env::temp_dir().join(format!("semdiff-html-mod-{}", std::process::id()));
     let old = root.join("old");

@@ -71,8 +71,8 @@ Arguments
 
   <old>
       The old source directory for html. Paths in the semdif are read
-      relative to it. It must be a directory. A file is reported as \"not a
-      directory\".
+      relative to it. A moved file is read at its previous path. It must
+      be a directory. A file is reported as \"not a directory\".
 
   <semdif>
       The semdif to apply, or the semdif html shows. A path of - reads it
