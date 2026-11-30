@@ -34,35 +34,38 @@ fn classifies_the_c_sample() {
         "  - type: whitespace-added\n    scope: \"src/main.c:73\"\n    details:\n      new: 73\n      start: 0\n      text: \"    \"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 76\n      lines: +1\n      new: 76\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: whitespace-removed\n    scope: \"src/main.c:77\"\n    details:\n      new: 77\n      start: 0\n      count: 4\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: constant-changed\n    scope: \"src/main.c:91\"\n    details:\n      new: 92\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 81\n      lines: +1\n      new: 81\n      text: \"\"\n      isWhitespace: true\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 77\n      lines: +3\n      new: 78\n      text: \"int shifted(int n) {\\n    return n + 1;\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
+        "  - type: constant-changed\n    scope: \"src/main.c:96\"\n    details:\n      new: 97\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 79\n      lines: +3\n      new: 83\n      text: \"struct Step {\\n    int by;\\n};\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 82\n      lines: +3\n      new: 83\n      text: \"int shifted(int n) {\\n    return n + 1;\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 81\n      lines: -3\n      new: 88\n      text: \"int dropped(int n) {\\n    return n - 1;\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
+        "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 84\n      lines: +3\n      new: 88\n      text: \"struct Step {\\n    int by;\\n};\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-removed\n    scope: \"src/main.c\"\n    details:\n      old: 86\n      lines: -3\n      new: 90\n      text: \"struct Gone {\\n    int gone;\\n};\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 86\n      lines: -3\n      new: 93\n      text: \"int dropped(int n) {\\n    return n - 1;\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
+    ), "{c}");
+    assert!(c.contains(
+        "  - type: line-removed\n    scope: \"src/main.c\"\n    details:\n      old: 91\n      lines: -3\n      new: 95\n      text: \"struct Gone {\\n    int gone;\\n};\"\n"
     ), "{c}");
     assert!(!c.contains("name: \"Step\""), "{c}");
     assert!(!c.contains("name: \"Gone\""), "{c}");
     assert!(c.contains(
-        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 94\n      lines: +5\n      new: 95\n      text: \"int spaced(int n) {\\n    int value = n;\\n\\n    return value + 1;\\n}\"\n      category: \"function\"\n      name: \"spaced\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 99\n      lines: +5\n      new: 100\n      text: \"int spaced(int n) {\\n    int value = n;\\n\\n    return value + 1;\\n}\"\n      category: \"function\"\n      name: \"spaced\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 95\n      lines: +5\n      new: 101\n      text: \"int noted(int n) {\\n    int value = n;\\n    // note\\n    return value + 1;\\n}\"\n      category: \"function\"\n      name: \"noted\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 100\n      lines: +5\n      new: 106\n      text: \"int noted(int n) {\\n    int value = n;\\n    // note\\n    return value + 1;\\n}\"\n      category: \"function\"\n      name: \"noted\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 96\n      lines: +1\n      new: 107\n      text: \"int one(void) { return 1; }\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 96\n      lines: +1\n      new: 108\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 96\n      lines: +1\n      new: 109\n      text: \"int two(void) { return 2; }\"\n      category: \"function\"\n      name: \"two\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 101\n      lines: +1\n      new: 112\n      text: \"int one(void) { return 1; }\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 101\n      lines: +1\n      new: 113\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 101\n      lines: +1\n      new: 114\n      text: \"int two(void) { return 2; }\"\n      category: \"function\"\n      name: \"two\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 97\n      lines: -5\n      new: 111\n      text: \"int gapped(int n) {\\n    int value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.c\"\n    details:\n      old: 102\n      lines: -5\n      new: 116\n      text: \"int gapped(int n) {\\n    int value = n;\\n\\n    return value - 1;\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{c}");
 }

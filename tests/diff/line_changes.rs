@@ -75,7 +75,10 @@ fn flags_whitespace_in_the_samples() {
         "  - type: whitespace-added\n    scope: \"src/main.rs:68\"\n    details:\n      new: 68\n      start: 21\n      text: \" \"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 72\n      lines: +1\n      new: 72\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: whitespace-removed\n    scope: \"src/main.rs:73\"\n    details:\n      new: 73\n      start: 0\n      count: 4\n"
+    ), "{rust}");
+    assert!(rust.contains(
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 77\n      lines: +1\n      new: 77\n      text: \"\"\n      isWhitespace: true\n"
     ), "{rust}");
     assert!(python.contains(
         "  - type: whitespace-added\n    scope: \"src/main.py:61\"\n    details:\n      new: 61\n      start: 4\n      text: \"    \"\n"
@@ -87,7 +90,10 @@ fn flags_whitespace_in_the_samples() {
         "  - type: whitespace-added\n    scope: \"src/main.py:67\"\n    details:\n      new: 67\n      start: 0\n      text: \"    \"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      old: 70\n      lines: +1\n      new: 70\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: whitespace-removed\n    scope: \"src/main.py:71\"\n    details:\n      new: 71\n      start: 0\n      count: 4\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      old: 74\n      lines: +1\n      new: 74\n      text: \"\"\n      isWhitespace: true\n"
     ), "{python}");
 }
 
