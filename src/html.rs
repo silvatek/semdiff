@@ -50,10 +50,14 @@ const PAGE_START: &str = "\
     dl.legend {
       grid-template-columns: max-content;
       width: max-content;
+      gap: 0;
     }
     dl.legend dd {
       padding: 0.25rem 0.5rem;
       border: 1px solid #ccc;
+    }
+    dl.legend dd + dd {
+      margin-top: -1px;
     }
     table {
       border-collapse: collapse;
@@ -227,15 +231,15 @@ fn write_summary(page: &mut String, summary: &Summary) {
 ///
 /// Each entry is the meaning, drawn the way that change is drawn. A whole
 /// line paints the entry. A span paints only the words, so the entry stays
-/// white. The entries share the table's border and are only as wide as the
-/// longest meaning.
+/// white. The entries share the table's border, sit against one another, and
+/// are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
     write_legend_line(page, "line added", "line-added");
     write_legend_line(page, "line removed", "line-removed");
+    write_legend_line(page, "line modified", "line-modified");
     write_legend_line(page, "named block added", "named-block-added");
     write_legend_line(page, "named block removed", "named-block-removed");
-    write_legend_line(page, "line modified", "line-modified");
     write_legend_span(page, "identifier renamed");
     write_legend_span(page, "constant changed");
     write_legend_span(page, "expression changed");
