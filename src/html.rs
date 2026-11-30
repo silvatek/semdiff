@@ -206,17 +206,36 @@ fn page(
 
 /// The header section.
 fn write_header(page: &mut String, header: &Header) {
+    let timestamp = header_time(&header.timestamp);
     write_section(
         page,
         "Header",
         &[
             ("semdiff", header.semdiff.as_str()),
-            ("timestamp", header.timestamp.as_str()),
+            ("timestamp", timestamp.as_str()),
             ("hash", header.hash.as_str()),
             ("text-encoding", header.text_encoding.as_str()),
             ("binary-encoding", header.binary_encoding.as_str()),
         ],
     );
+}
+
+/// The recorded header time, shown as a date and a UTC clock.
+///
+/// `2020-01-01T00:00:00Z` becomes `2020-01-01, 00:00:00 UTC`. A value that is
+/// not that form is shown as recorded, so the page still names what the
+/// semdif stored.
+fn header_time(recorded: &str) -> String {
+    let Some((date, rest)) = recorded.split_once('T') else {
+        return recorded.to_string();
+    };
+    let Some(clock) = rest.strip_suffix('Z') else {
+        return recorded.to_string();
+    };
+    if date.len() != 10 || clock.len() != 8 {
+        return recorded.to_string();
+    }
+    format!("{date}, {clock} UTC")
 }
 
 /// The summary section.
@@ -1359,5 +1378,35 @@ mod tests {
         .expect("page");
         assert!(text.contains("<dd>a&lt;b&amp;c&quot;&gt;</dd>"), "{text}");
         assert!(!text.contains("<dd>a<b"), "{text}");
+    }
+
+    #[test]
+    fn a_header_timestamp_is_shown_as_a_utc_clock() {
+        let text = header_page("2020-01-01T00:00:00Z");
+        assert!(text.contains("<dd>2020-01-01, 00:00:00 UTC</dd>"), "{text}");
+    }
+
+    #[test]
+    fn a_timestamp_in_another_form_is_shown_as_recorded() {
+        let text = header_page("yesterday");
+        assert!(text.contains("<dd>yesterday</dd>"), "{text}");
+    }
+
+    fn header_page(timestamp: &str) -> String {
+        page(
+            &Preamble {
+                header: Header {
+                    semdiff: "0.1.0".to_string(),
+                    timestamp: timestamp.to_string(),
+                    hash: "sha256".to_string(),
+                    text_encoding: "utf-8".to_string(),
+                    binary_encoding: "base64".to_string(),
+                },
+                summary: None,
+            },
+            &ChangeList::new(),
+            None,
+        )
+        .expect("page")
     }
 }
