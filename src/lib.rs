@@ -33,6 +33,10 @@ pub fn run() -> ExitCode {
             help::print_help();
             ExitCode::SUCCESS
         }
+        args::Command::Version => {
+            print_version();
+            ExitCode::SUCCESS
+        }
         args::Command::Compare(args) => {
             let fs = match filesystem_for(args.ignore.as_deref()) {
                 Ok(fs) => fs,
@@ -72,6 +76,14 @@ pub fn run() -> ExitCode {
             output,
         } => html::write_view(&StdFileSystem::new(), old.as_deref(), &semdif, &output),
     }
+}
+
+/// Writes the tool version to standard output.
+///
+/// `version` reports the package version and does nothing else.
+fn print_version() {
+    println!("{}", env!("CARGO_PKG_VERSION"));
+    let _ = std::io::Write::flush(&mut std::io::stdout());
 }
 
 /// The filesystem for this command.

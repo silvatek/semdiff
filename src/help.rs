@@ -15,12 +15,14 @@ Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
+       semdiff version
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
 With html, an output path of - writes the HTML file to standard output.
 An optional <old> before the semdif is the old source directory.
 help writes a full description to standard output.
+version writes the tool version to standard output.
 ";
 
 /// The language code used when none is selected.
@@ -38,6 +40,10 @@ Arguments
 
   help
       Prints this message on standard output and exits. It is the first
+      argument. The other arguments are left unused.
+
+  version
+      Prints the tool version on standard output and exits. It is the first
       argument. The other arguments are left unused.
 
   diff
@@ -111,7 +117,7 @@ Arguments
 
 Exit status
 
-  0  The command finished, or help was printed.
+  0  The command finished, or help or version was printed.
   1  A path is missing, the sources differ in kind, or a read, write, or apply
      check failed.
   2  The arguments are wrong. The short usage is written to standard error.
