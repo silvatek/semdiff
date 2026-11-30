@@ -190,7 +190,7 @@ fn page(
     page.push_str("  <div class=\"overview\">\n");
     write_header(&mut page, &preamble.header);
     if let Some(summary) = &preamble.summary {
-        write_summary(&mut page, summary);
+        write_summary(&mut page, summary, changes);
     }
     write_legend(&mut page);
     page.push_str("  </div>\n");
@@ -239,21 +239,42 @@ fn header_time(recorded: &str) -> String {
 }
 
 /// The summary section.
-fn write_summary(page: &mut String, summary: &Summary) {
-    let changes = summary.changes.to_string();
+///
+/// The recorded totals come first. Each change type the semdif holds
+/// follows, with how many records of that type there are. A type with none
+/// is left out. The type names stay alphabetical, so the same records show
+/// the same summary.
+fn write_summary(page: &mut String, summary: &Summary, changes: &ChangeList) {
+    let total = summary.changes.to_string();
     let files = summary.files.to_string();
     let lines_added = summary.lines_added.to_string();
     let lines_removed = summary.lines_removed.to_string();
-    write_section(
-        page,
-        "Summary",
-        &[
-            ("changes", changes.as_str()),
-            ("files", files.as_str()),
-            ("lines-added", lines_added.as_str()),
-            ("lines-removed", lines_removed.as_str()),
-        ],
-    );
+    let mut counted = Vec::new();
+    for (kind, count) in change_counts(changes) {
+        counted.push((kind, count.to_string()));
+    }
+    let mut fields = vec![
+        ("changes", total.as_str()),
+        ("files", files.as_str()),
+        ("lines-added", lines_added.as_str()),
+        ("lines-removed", lines_removed.as_str()),
+    ];
+    for (kind, count) in &counted {
+        fields.push((kind, count.as_str()));
+    }
+    write_section(page, "Summary", &fields);
+}
+
+/// How many records of each type the semdif holds.
+///
+/// The names are the semdif type of each record. A type that does not appear
+/// is absent, and the names are alphabetical.
+fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
+    let mut counts = BTreeMap::new();
+    for change in changes {
+        *counts.entry(change.kind()).or_insert(0) += 1;
+    }
+    counts
 }
 
 /// The key to the colors on the page.

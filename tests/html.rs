@@ -1,6 +1,7 @@
 //! Tests of the HTML view of a semdif file.
 
 use crate::main::run;
+use std::collections::BTreeMap;
 use std::fs;
 
 fn semdif_with_summary() -> &'static str {
@@ -145,6 +146,8 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dt>lines-added</dt>
       <dd>3</dd>
       <dt>lines-removed</dt>
+      <dd>1</dd>
+      <dt>file-added</dt>
       <dd>1</dd>
     </dl>
   </section>
@@ -594,6 +597,22 @@ const PAGE_WITH_LINES: &str = "\
       <dd>3</dd>
       <dt>lines-removed</dt>
       <dd>3</dd>
+      <dt>constant-changed</dt>
+      <dd>1</dd>
+      <dt>expression-changed</dt>
+      <dd>1</dd>
+      <dt>identifier-renamed</dt>
+      <dd>2</dd>
+      <dt>line-added</dt>
+      <dd>1</dd>
+      <dt>line-modified</dt>
+      <dd>1</dd>
+      <dt>line-removed</dt>
+      <dd>1</dd>
+      <dt>named-block-added</dt>
+      <dd>1</dd>
+      <dt>named-block-removed</dt>
+      <dd>1</dd>
     </dl>
   </section>
   <section>
@@ -836,8 +855,33 @@ fn shows_the_values_written_by_a_comparison() {
         let field = format!("<dt>{key}</dt>\n      <dd>{value}</dd>");
         assert!(page.contains(&field), "{field}\n{page}");
     }
+    for (kind, count) in change_type_counts(&document) {
+        let field = format!("<dt>{kind}</dt>\n      <dd>{count}</dd>");
+        assert!(page.contains(&field), "{field}\n{page}");
+    }
 
     let _ = fs::remove_dir_all(root);
+}
+
+/// How many records of each type the semdif's changes section holds.
+fn change_type_counts(document: &str) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    let mut in_changes = false;
+    for line in document.lines() {
+        if line.trim() == "changes:" {
+            in_changes = true;
+            continue;
+        }
+        if !in_changes {
+            continue;
+        }
+        let Some(rest) = line.trim().strip_prefix("- type:") else {
+            continue;
+        };
+        let kind = rest.trim().trim_matches('"').to_string();
+        *counts.entry(kind).or_insert(0) += 1;
+    }
+    counts
 }
 
 fn section_value(document: &str, key: &str) -> String {
