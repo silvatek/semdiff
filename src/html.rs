@@ -455,9 +455,8 @@ fn write_title(page: &mut String, title: &str) {
 /// A short account of one change record.
 ///
 /// The type and the scope come first. A comment or a whitespace edit says so.
-/// A named block then gives its type and its name, and leaves out the block
-/// text, which is already under the pointer. A span names the old piece and
-/// the new piece. Another line edit gives the text the record stores.
+/// A named block then gives its type and its name. The changed text is left
+/// out, because the pointer is already on it.
 fn change_summary(change: &dyn Change) -> String {
     let mut summary = String::new();
     summary.push_str(change.kind());
@@ -477,17 +476,6 @@ fn change_summary(change: &dyn Change) -> String {
         summary.push_str(block.category);
         summary.push_str("\nname: ");
         summary.push_str(block.name);
-    }
-    if let Some((old, new)) = change.replaced_text() {
-        summary.push('\n');
-        summary.push_str(old);
-        summary.push_str(" -> ");
-        summary.push_str(new);
-    } else if change.named_block().is_none() {
-        if let Some(text) = change.line_edit().and_then(|edit| edit.text()) {
-            summary.push('\n');
-            summary.push_str(text);
-        }
     }
     summary
 }
