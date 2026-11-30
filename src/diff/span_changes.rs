@@ -12,6 +12,7 @@
 
 pub(crate) mod constant;
 pub(crate) mod identifier;
+pub(crate) mod whitespace;
 
 use crate::change::{ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, Scope};
 use crate::dialect::{dialect_for_path, Dialect, StringDelimiter};

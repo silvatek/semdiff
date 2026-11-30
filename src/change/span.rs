@@ -5,9 +5,12 @@
 //! change names one old line, written `path:line`, or a run of old lines,
 //! written `path:start-end`. The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
-//! constant and an expression name one old line. A rename or an import move
-//! of one name across files drops the line numbers and names the directory
-//! that covers those files.
+//! constant, an expression, and a whitespace span name one old line. A
+//! rename or an import move of one name across files drops the line numbers
+//! and names the directory that covers those files. A whitespace addition
+//! records the inserted spaces and tabs. A whitespace removal records how
+//! many characters were deleted. A later conversion between tabs and spaces
+//! can use the same line and the same starting character.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -23,6 +26,7 @@ use crate::diff::span_changes::constant::{
 };
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::nth_range;
+use crate::diff::span_changes::whitespace::only_spaces_and_tabs;
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;
@@ -843,6 +847,325 @@ impl LineEdit for ExpressionChanged {
         };
         plan.substitute(file, line_no, start, end, self.new_text.clone())
     }
+}
+
+/// The old line and the character where a whitespace span starts.
+///
+/// `whitespace-added` and `whitespace-removed` share this. A conversion
+/// between tabs and spaces can share it later: the scope is still one old
+/// line, and `start` is still the character where that run begins.
+struct WhitespacePlace {
+    span: Scope,
+    new_line: usize,
+    /// How many characters of the old line come before the edit, counting from 0.
+    start: usize,
+}
+
+impl WhitespacePlace {
+    fn write(&self, document: &mut String) {
+        write_plain(document, "new", &self.new_line.to_string());
+        write_plain(document, "start", &self.start.to_string());
+    }
+
+    /// The old line this span edits.
+    fn line<'a>(
+        &self,
+        file: &Path,
+        source_lines: &'a [String],
+    ) -> Result<(usize, &'a str), String> {
+        let line_no = self.span.start();
+        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                file.display(),
+                source_lines.len()
+            ));
+        }
+        Ok((line_no, &source_lines[line_no - 1]))
+    }
+}
+
+/// Spaces or tabs inserted on one old line.
+///
+/// The scope is that line. `start` counts the characters before the insertion.
+/// `text` is the spaces and tabs that were inserted. Apply inserts them at
+/// that character. A line that also changes something else is not this record.
+pub(crate) struct WhitespaceAdded {
+    place: WhitespacePlace,
+    text: String,
+}
+
+impl WhitespaceAdded {
+    /// An insertion of spaces or tabs on the old line named by `span`.
+    ///
+    /// `new_line` is that line's number in the new file. `start` is how many
+    /// characters of the old line come before the insertion. `text` is the
+    /// inserted spaces and tabs.
+    pub(crate) fn new(span: Scope, new_line: usize, start: usize, text: String) -> Self {
+        Self {
+            place: WhitespacePlace {
+                span,
+                new_line,
+                start,
+            },
+            text,
+        }
+    }
+}
+
+impl Change for WhitespaceAdded {
+    fn kind(&self) -> &'static str {
+        "whitespace-added"
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.place.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn span_replacement(&self) -> Option<&str> {
+        Some(&self.text)
+    }
+
+    fn summary_note(&self) -> Option<String> {
+        Some(format!(
+            "start: {}\ntext: {}",
+            self.place.start,
+            quoted_blank(&self.text)
+        ))
+    }
+
+    fn old_ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let at = character_index(line, self.place.start).ok_or_else(|| {
+            whitespace_error(
+                "add whitespace",
+                line_no,
+                self.place.span.path(),
+                "the position is outside the line",
+            )
+        })?;
+        Ok(Some(vec![(at, at)]))
+    }
+
+    fn write_details(&self, document: &mut String) {
+        self.place.write(document);
+        write_detail(document, "text", &self.text);
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.place.span.path() == path
+    }
+}
+
+impl Content for WhitespaceAdded {
+    fn file(&self) -> &str {
+        self.place.span.path()
+    }
+}
+
+impl LineEdit for WhitespaceAdded {
+    fn position(&self) -> (usize, usize) {
+        (self.place.span.start(), self.place.new_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        let (line_no, line) = self.place.line(file, source_lines)?;
+        if !only_spaces_and_tabs(&self.text) {
+            return Err(whitespace_error(
+                "add whitespace",
+                line_no,
+                &file.display().to_string(),
+                "the text is not spaces or tabs",
+            ));
+        }
+        let at = character_index(line, self.place.start).ok_or_else(|| {
+            whitespace_error(
+                "add whitespace",
+                line_no,
+                &file.display().to_string(),
+                "the position is outside the line",
+            )
+        })?;
+        plan.substitute(file, line_no, at, at, self.text.clone())
+    }
+}
+
+/// Spaces or tabs deleted on one old line.
+///
+/// The scope is that line. `start` counts the characters before the deletion.
+/// `count` is how many characters were removed. Apply deletes that many
+/// characters when they are spaces or tabs. A line that also changes
+/// something else is not this record.
+pub(crate) struct WhitespaceRemoved {
+    place: WhitespacePlace,
+    count: usize,
+}
+
+impl WhitespaceRemoved {
+    /// A deletion of spaces or tabs on the old line named by `span`.
+    ///
+    /// `new_line` is that line's number in the new file. `start` is how many
+    /// characters of the old line come before the deletion. `count` is how
+    /// many characters were removed.
+    pub(crate) fn new(span: Scope, new_line: usize, start: usize, count: usize) -> Self {
+        Self {
+            place: WhitespacePlace {
+                span,
+                new_line,
+                start,
+            },
+            count,
+        }
+    }
+}
+
+impl Change for WhitespaceRemoved {
+    fn kind(&self) -> &'static str {
+        "whitespace-removed"
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.place.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn span_replacement(&self) -> Option<&str> {
+        Some("")
+    }
+
+    fn summary_note(&self) -> Option<String> {
+        Some(format!(
+            "start: {}\ncount: {}",
+            self.place.start, self.count
+        ))
+    }
+
+    fn old_ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let (from, to) = removed_bytes(line, self.place.start, self.count).map_err(|reason| {
+            whitespace_error("remove whitespace", line_no, self.place.span.path(), reason)
+        })?;
+        Ok(Some(vec![(from, to)]))
+    }
+
+    fn write_details(&self, document: &mut String) {
+        self.place.write(document);
+        write_plain(document, "count", &self.count.to_string());
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.place.span.path() == path
+    }
+}
+
+impl Content for WhitespaceRemoved {
+    fn file(&self) -> &str {
+        self.place.span.path()
+    }
+}
+
+impl LineEdit for WhitespaceRemoved {
+    fn position(&self) -> (usize, usize) {
+        (self.place.span.start(), self.place.new_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        let (line_no, line) = self.place.line(file, source_lines)?;
+        let (from, to) = removed_bytes(line, self.place.start, self.count).map_err(|reason| {
+            whitespace_error(
+                "remove whitespace",
+                line_no,
+                &file.display().to_string(),
+                reason,
+            )
+        })?;
+        plan.substitute(file, line_no, from, to, String::new())
+    }
+}
+
+/// The byte index of character `index`, or the end of `line` when `index` is its length.
+fn character_index(line: &str, index: usize) -> Option<usize> {
+    let mut count = 0;
+    for (byte, _) in line.char_indices() {
+        if count == index {
+            return Some(byte);
+        }
+        count += 1;
+    }
+    (count == index).then_some(line.len())
+}
+
+/// The bytes of the spaces or tabs that a removal deletes.
+///
+/// `start` and `count` are characters of `line`. A position past the line, or
+/// a slice that is not spaces and tabs, is the reason the caller reports.
+fn removed_bytes(line: &str, start: usize, count: usize) -> Result<(usize, usize), &'static str> {
+    let end = start
+        .checked_add(count)
+        .ok_or("the position is outside the line")?;
+    let from = character_index(line, start).ok_or("the position is outside the line")?;
+    let to = character_index(line, end).ok_or("the position is outside the line")?;
+    if !only_spaces_and_tabs(&line[from..to]) {
+        return Err("the characters are not spaces or tabs");
+    }
+    Ok((from, to))
+}
+
+fn whitespace_error(action: &str, line_no: usize, file: &str, reason: &str) -> String {
+    format!("cannot {action} on line {line_no} in {file}: {reason}")
+}
+
+/// Spaces and tabs quoted so a summary can show them.
+fn quoted_blank(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for character in text.chars() {
+        if character == '\t' {
+            quoted.push_str("\\t");
+        } else {
+            quoted.push(character);
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 /// Substitutes every occurrence of `oldname` on this line.

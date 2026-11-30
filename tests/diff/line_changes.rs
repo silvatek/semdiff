@@ -69,26 +69,22 @@ fn flags_whitespace_in_the_samples() {
     .unwrap();
 
     assert!(rust.contains(
-        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 63\n      lines: +0\n      new: 63\n      text: \"    let value = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.rs:63\"\n    details:\n      new: 63\n      start: 0\n      text: \"    \"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 68\n      lines: +0\n      new: 68\n      text: \"    let trailing = 1; \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.rs:68\"\n    details:\n      new: 68\n      start: 21\n      text: \" \"\n"
     ), "{rust}");
     assert!(rust.contains(
         "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 72\n      lines: +1\n      new: 72\n      text: \"\"\n      isWhitespace: true\n"
     ), "{rust}");
-    assert!(
-        !follows_with_whitespace(
-            &python,
-            "  - type: line-modified\n    scope: \"src/main.py\"\n    details:\n      old: 61\n      lines: +0\n      new: 61\n      text: \"        x = 1\"\n"
-        ),
-        "{python}"
-    );
     assert!(python.contains(
-        "  - type: line-modified\n    scope: \"src/main.py\"\n    details:\n      old: 64\n      lines: +0\n      new: 64\n      text: \"trailing = 1 \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.py:61\"\n    details:\n      new: 61\n      start: 4\n      text: \"    \"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: line-modified\n    scope: \"src/main.py\"\n    details:\n      old: 67\n      lines: +0\n      new: 67\n      text: \"    # margin\"\n      isComment: true\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.py:64\"\n    details:\n      new: 64\n      start: 12\n      text: \" \"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: whitespace-added\n    scope: \"src/main.py:67\"\n    details:\n      new: 67\n      start: 0\n      text: \"    \"\n"
     ), "{python}");
     assert!(python.contains(
         "  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      old: 70\n      lines: +1\n      new: 70\n      text: \"\"\n      isWhitespace: true\n"
@@ -165,18 +161,14 @@ fn flags_a_blank_line_for_a_known_dialect() {
         "{document}"
     );
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/indent.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let value = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/indent.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: line-removed\n    scope: \"calc.py\"\n    details:\n      old: 2\n      lines: -2\n      new: 2\n      text: \"\\n    \"\n      isWhitespace: true\n"
     ), "{document}");
-    assert!(
-        !follows_with_whitespace(
-            &document,
-            "  - type: line-modified\n    scope: \"indent.py\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"        x = 1\"\n"
-        ),
-        "{document}"
-    );
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"indent.py:2\"\n    details:\n      new: 2\n      start: 4\n      text: \"    \"\n"
+    ), "{document}");
     assert!(document.contains(
         "  - type: line-added\n    scope: \"notes.txt\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"\"\n"
     ), "{document}");
@@ -243,40 +235,32 @@ fn flags_leading_and_trailing_space_from_the_dialect() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/indent.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let a = 1;\\n    let b = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/indent.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n  - type: whitespace-added\n    scope: \"src/indent.rs:3\"\n    details:\n      new: 3\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/mixed.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    let a = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/mixed.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: constant-changed\n    scope: \"src/mixed.rs:3\"\n    details:\n      new: 3\n      oldvalue: \"1\"\n      newvalue: \"2\"\n      occurrence: 1\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/trail.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"let value = 1; \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/trail.rs:2\"\n    details:\n      new: 2\n      start: 14\n      text: \" \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/comment.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"    // note\"\n      isComment: true\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/comment.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"trail.py\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"x = 1 \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"trail.py:1\"\n    details:\n      new: 1\n      start: 5\n      text: \" \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"comment.py\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"    # note\"\n      isComment: true\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"comment.py:1\"\n    details:\n      new: 1\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
-    assert!(
-        !follows_with_whitespace(
-            &document,
-            "  - type: expression-changed\n    scope: \"src/inside.rs:1\"\n    details:\n      new: 1\n      oldtext: \" \"\n      newtext: \"  \"\n      occurrence: 1\n"
-        ),
-        "{document}"
-    );
-    assert!(
-        !follows_with_whitespace(
-            &document,
-            "  - type: line-modified\n    scope: \"notes.txt\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"hello \"\n"
-        ),
-        "{document}"
-    );
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"src/inside.rs:1\"\n    details:\n      new: 1\n      start: 4\n      text: \" \"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"notes.txt:1\"\n    details:\n      new: 1\n      start: 5\n      text: \" \"\n"
+    ), "{document}");
 
     tree.apply("edited", &document).unwrap();
     assert_eq!(

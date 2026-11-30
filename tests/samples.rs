@@ -40,6 +40,8 @@ fn the_samples_include_every_change_type() {
         "constant-changed",
         "expression-changed",
         "import-moved",
+        "whitespace-added",
+        "whitespace-removed",
     ] {
         assert!(found.contains(&format!("type: {kind}\n")), "missing {kind}");
     }

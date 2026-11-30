@@ -25,13 +25,13 @@ fn classifies_the_c_sample() {
         "  - type: identifier-renamed\n    scope: \"src/main.c:59-60\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-modified\n    scope: \"src/main.c\"\n    details:\n      old: 66\n      lines: +0\n      new: 66\n      text: \"    int value = 1;\"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.c:66\"\n    details:\n      new: 66\n      start: 0\n      text: \"    \"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-modified\n    scope: \"src/main.c\"\n    details:\n      old: 70\n      lines: +0\n      new: 70\n      text: \"int trailing = 1; \"\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.c:70\"\n    details:\n      new: 70\n      start: 17\n      text: \" \"\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: line-modified\n    scope: \"src/main.c\"\n    details:\n      old: 73\n      lines: +0\n      new: 73\n      text: \"    // margin\"\n      isComment: true\n      isWhitespace: true\n"
+        "  - type: whitespace-added\n    scope: \"src/main.c:73\"\n    details:\n      new: 73\n      start: 0\n      text: \"    \"\n"
     ), "{c}");
     assert!(c.contains(
         "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 76\n      lines: +1\n      new: 76\n      text: \"\"\n      isWhitespace: true\n"

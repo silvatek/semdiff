@@ -10,9 +10,11 @@ use crate::change::{
     Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
     FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
     LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
+    WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
+use crate::diff::span_changes::whitespace::only_spaces_and_tabs;
 use crate::diff::Differences;
 use crate::filesystem::FileSystem;
 
@@ -504,6 +506,8 @@ impl PartialChange {
             ("import-moved", parse_import_moved),
             ("constant-changed", parse_constant_changed),
             ("expression-changed", parse_expression_changed),
+            ("whitespace-added", parse_whitespace_added),
+            ("whitespace-removed", parse_whitespace_removed),
             ("directory-added", parse_directory_added),
             ("directory-deleted", parse_directory_deleted),
         ];
@@ -800,6 +804,69 @@ fn parse_expression_changed(
         required_line(&fields, "occurrence", "expression-changed")?,
     ));
     Ok(())
+}
+
+fn parse_whitespace_added(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let span = one_line(&scope, "whitespace-added")?;
+    let text = required(&fields, "text", "whitespace-added")?;
+    if !only_spaces_and_tabs(&text) {
+        return Err(format!("whitespace-added has invalid text {text}"));
+    }
+    changes.add(WhitespaceAdded::new(
+        span,
+        required_line(&fields, "new", "whitespace-added")?,
+        required_offset(&fields, "start", "whitespace-added")?,
+        text,
+    ));
+    Ok(())
+}
+
+fn parse_whitespace_removed(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let span = one_line(&scope, "whitespace-removed")?;
+    let count = required_offset(&fields, "count", "whitespace-removed")?;
+    if count == 0 {
+        return Err("whitespace-removed has invalid count 0".to_string());
+    }
+    changes.add(WhitespaceRemoved::new(
+        span,
+        required_line(&fields, "new", "whitespace-removed")?,
+        required_offset(&fields, "start", "whitespace-removed")?,
+        count,
+    ));
+    Ok(())
+}
+
+/// A span scope that names exactly one old line.
+fn one_line(scope: &str, kind: &str) -> Result<Scope, String> {
+    let span = Scope::parse(scope)?;
+    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
+        return Err(format!("{kind} scope must be lines, not {span}"));
+    }
+    if !span.is_single() {
+        return Err(format!("{kind} covers one line, not {scope}"));
+    }
+    Ok(span)
+}
+
+/// A character offset recorded on a whitespace span.
+///
+/// Zero is the start of the line. A value that is not a whole number is rejected.
+fn required_offset(
+    fields: &BTreeMap<String, String>,
+    key: &str,
+    kind: &str,
+) -> Result<usize, String> {
+    let text = required(fields, key, kind)?;
+    text.parse::<usize>()
+        .map_err(|_| format!("{kind} has invalid {key} {text}"))
 }
 
 /// Whether both values are integers, or both are boolean spellings for `path`.
@@ -1419,6 +1486,117 @@ changes:
             Ok(_) => panic!("empty old text was accepted"),
         };
         assert!(message.contains("missing old text"), "{message}");
+    }
+
+    #[test]
+    fn a_whitespace_span_records_where_it_starts() {
+        let added = "\
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:2\"
+    details:
+      new: 4
+      start: 0
+      text: \"    \"
+";
+        let changes = parse_changes(added).expect("added");
+        assert_eq!(changes[0].kind(), "whitespace-added");
+        assert_eq!(changes[0].scope(), "src/main.rs:2");
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(details.contains("new: 4\n"), "{details}");
+        assert!(details.contains("start: 0\n"), "{details}");
+        assert!(details.contains("text: \"    \"\n"), "{details}");
+
+        let removed = "\
+changes:
+  - type: whitespace-removed
+    scope: \"src/main.rs:3\"
+    details:
+      new: 3
+      start: 4
+      count: 2
+";
+        let changes = parse_changes(removed).expect("removed");
+        assert_eq!(changes[0].kind(), "whitespace-removed");
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(details.contains("start: 4\n"), "{details}");
+        assert!(details.contains("count: 2\n"), "{details}");
+
+        let tab = "\
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      start: 3
+      text: \"\\t\"
+";
+        let changes = parse_changes(tab).expect("tab");
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(details.contains("text: \"\\t\"\n"), "{details}");
+
+        let code = "\
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      start: 0
+      text: \"let\"
+";
+        let message = match parse_changes(code) {
+            Err(message) => message,
+            Ok(_) => panic!("code was accepted as whitespace"),
+        };
+        assert!(message.contains("invalid text let"), "{message}");
+
+        let empty = "\
+changes:
+  - type: whitespace-removed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      start: 0
+      count: 0
+";
+        let message = match parse_changes(empty) {
+            Err(message) => message,
+            Ok(_) => panic!("a count of zero was accepted"),
+        };
+        assert!(message.contains("invalid count 0"), "{message}");
+
+        let range = "\
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:1-2\"
+    details:
+      new: 1
+      start: 0
+      text: \" \"
+";
+        let message = match parse_changes(range) {
+            Err(message) => message,
+            Ok(_) => panic!("a line range was accepted"),
+        };
+        assert!(message.contains("covers one line"), "{message}");
+
+        let file = "\
+changes:
+  - type: whitespace-removed
+    scope: \"src/main.rs\"
+    details:
+      new: 1
+      start: 0
+      count: 1
+";
+        let message = match parse_changes(file) {
+            Err(message) => message,
+            Ok(_) => panic!("a file scope was accepted"),
+        };
+        assert!(message.contains("scope must be lines"), "{message}");
     }
 
     #[test]

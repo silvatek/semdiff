@@ -159,7 +159,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -285,7 +285,7 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -623,7 +623,7 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-modified\">line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -1577,3 +1577,62 @@ changes:
       newtext: \"let mut\"
       occurrence: 1
 ";
+
+#[test]
+fn marks_inserted_and_removed_whitespace_inside_the_old_line() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-ws-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "let value = 1;\n    let value = 1;\n",
+    )
+    .unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      start: 4
+      text: \" \"
+  - type: whitespace-removed
+    scope: \"src/main.rs:2\"
+    details:
+      new: 2
+      start: 0
+      count: 4
+",
+    )
+    .unwrap();
+
+    let with_old = run(&[
+        "html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    let added = "whitespace-added&#10;scope: src/main.rs:1&#10;start: 4&#10;text: &quot; &quot;";
+    let removed = "whitespace-removed&#10;scope: src/main.rs:2&#10;start: 0&#10;count: 4";
+    assert!(page.contains(&format!(
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let <span class=\"span-changed\" title=\"{added}\"> </span>value = 1;</pre></td>"
+    )), "{page}");
+    assert!(page.contains(&format!(
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
+    )), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
