@@ -116,6 +116,12 @@ fn records_named_blocks_in_the_samples() {
     assert!(python.contains(
         "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 123\n      lines: -2\n      new: 142\n      text: \"async def paused():\\n    return 9\"\n      category: \"function\"\n      name: \"paused\"\n"
     ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-added\n    scope: \"src/main.py[Holder]\"\n    details:\n      old: 128\n      lines: +2\n      new: 145\n      text: \"    async def fetch(self):\\n        return 1\"\n      category: \"method\"\n      name: \"fetch\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 129\n      lines: +3\n      new: 148\n      text: \"@wrap(item)\\nasync def fetched():\\n    return 7\"\n      category: \"function\"\n      name: \"fetched\"\n"
+    ), "{python}");
     assert!(!python.contains("name: \"inner\""), "{python}");
 }
 
