@@ -97,22 +97,30 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added {
+    .line-added,
+    .line-removed,
+    .line-modified {
+      background: #e4d0f8;
+    }
+    .line-added.comment,
+    .line-added.whitespace {
       background: #d8f5d0;
     }
-    .line-removed {
+    .line-removed.comment,
+    .line-removed.whitespace {
       background: #f8d0d0;
     }
-    .named-block-added {
-      background: #7dce78;
-    }
-    .named-block-removed {
-      background: #e89090;
-    }
-    .span-changed {
+    .line-modified.comment,
+    .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .line-modified {
+    .named-block-added {
+      background: #d8f5d0;
+    }
+    .named-block-removed {
+      background: #f8d0d0;
+    }
+    .span-changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -158,6 +166,9 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
       <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
       <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
@@ -239,22 +250,30 @@ const PAGE_HEADER_ONLY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added {
+    .line-added,
+    .line-removed,
+    .line-modified {
+      background: #e4d0f8;
+    }
+    .line-added.comment,
+    .line-added.whitespace {
       background: #d8f5d0;
     }
-    .line-removed {
+    .line-removed.comment,
+    .line-removed.whitespace {
       background: #f8d0d0;
     }
-    .named-block-added {
-      background: #7dce78;
-    }
-    .named-block-removed {
-      background: #e89090;
-    }
-    .span-changed {
+    .line-modified.comment,
+    .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .line-modified {
+    .named-block-added {
+      background: #d8f5d0;
+    }
+    .named-block-removed {
+      background: #f8d0d0;
+    }
+    .span-changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -291,6 +310,9 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
       <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
       <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
@@ -555,22 +577,30 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added {
+    .line-added,
+    .line-removed,
+    .line-modified {
+      background: #e4d0f8;
+    }
+    .line-added.comment,
+    .line-added.whitespace {
       background: #d8f5d0;
     }
-    .line-removed {
+    .line-removed.comment,
+    .line-removed.whitespace {
       background: #f8d0d0;
     }
-    .named-block-added {
-      background: #7dce78;
-    }
-    .named-block-removed {
-      background: #e89090;
-    }
-    .span-changed {
+    .line-modified.comment,
+    .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .line-modified {
+    .named-block-added {
+      background: #d8f5d0;
+    }
+    .named-block-removed {
+      background: #f8d0d0;
+    }
+    .span-changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -630,6 +660,9 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-added\">line added</dd>
       <dd class=\"line-removed\">line removed</dd>
       <dd class=\"line-modified\">line modified</dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
       <dd><span class=\"span-changed\">identifier, constant, expression, or whitespace changed</span></dd>
@@ -1110,7 +1143,7 @@ changes:
     assert!(first < added, "{page}");
     assert!(added < call, "{page}");
     assert!(
-        page.contains("title=\"line-added&#10;scope: src/main.rs&#10;is comment\""),
+        page.contains("class=\"line-added comment\" title=\"line-added&#10;scope: src/main.rs&#10;is comment\""),
         "{page}"
     );
 
@@ -1405,10 +1438,10 @@ changes:
     assert!(with_old.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1; </pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1; </pre></td>"
     ), "{page}");
     assert!(page.contains(
         "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>alpha\nbeta</pre></td>"
@@ -1419,7 +1452,7 @@ changes:
     assert!(new_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(!page.contains("<pre>let value = 1;</pre>"), "{page}");
 
