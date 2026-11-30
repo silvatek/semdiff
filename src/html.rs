@@ -19,11 +19,12 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// The markup around the header and summary.
 ///
 /// Names sit beside their values. The page does not load anything else.
-/// An added line is a light green and a removed line is a light red. A
-/// named block uses a stronger shade of the same color, so a block is
-/// distinct from a single line. A modified line and a replaced span are a
-/// light blue. The span marks only the changed piece, so the surrounding
-/// line stays readable.
+/// An added, removed, or modified line is purple when it is neither a
+/// comment nor whitespace, so a line still recorded generically stands out.
+/// A comment or a whitespace line stays light green when added, light red
+/// when removed, and light blue when modified. A named block uses that same
+/// light green or light red. A replaced span is a light blue. The span marks
+/// only the changed piece, so the surrounding line stays readable.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -94,22 +95,30 @@ const PAGE_START: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added {
+    .line-added,
+    .line-removed,
+    .line-modified {
+      background: #e4d0f8;
+    }
+    .line-added.comment,
+    .line-added.whitespace {
       background: #d8f5d0;
     }
-    .line-removed {
+    .line-removed.comment,
+    .line-removed.whitespace {
       background: #f8d0d0;
     }
-    .named-block-added {
-      background: #7dce78;
-    }
-    .named-block-removed {
-      background: #e89090;
-    }
-    .span-changed {
+    .line-modified.comment,
+    .line-modified.whitespace {
       background: #d0e4f8;
     }
-    .line-modified {
+    .named-block-added {
+      background: #d8f5d0;
+    }
+    .named-block-removed {
+      background: #f8d0d0;
+    }
+    .span-changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -290,6 +299,21 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "line added", "line-added");
     write_legend_line(page, "line removed", "line-removed");
     write_legend_line(page, "line modified", "line-modified");
+    write_legend_line(
+        page,
+        "comment or whitespace line added",
+        "line-added comment",
+    );
+    write_legend_line(
+        page,
+        "comment or whitespace line removed",
+        "line-removed comment",
+    );
+    write_legend_line(
+        page,
+        "comment or whitespace line modified",
+        "line-modified comment",
+    );
     write_legend_line(page, "named block added", "named-block-added");
     write_legend_line(page, "named block removed", "named-block-removed");
     write_legend_span(
@@ -961,6 +985,7 @@ fn modified_row<'a>(
         return Err(format!("{} names no file", change.kind()));
     };
     let (old_line, new_line) = recorded_lines(change);
+    let class = line_class("line-modified", edit.is_comment(), edit.is_whitespace());
     let Some(start) = old_line else {
         return Err(format!("line 0 is outside {file}"));
     };
@@ -972,7 +997,7 @@ fn modified_row<'a>(
                 new: Some(Side::Whole(Cow::Borrowed(text))),
                 old_line,
                 new_line,
-                class: "line-modified",
+                class,
                 title: change_summary(change),
             },
         )));
@@ -985,7 +1010,7 @@ fn modified_row<'a>(
             new: Some(Side::Whole(Cow::Borrowed(text))),
             old_line,
             new_line,
-            class: "line-modified",
+            class,
             title: change_summary(change),
         },
     )))
@@ -1212,16 +1237,47 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
     parts.extend(line);
 }
 
+/// The highlight class for an added, removed, or modified line.
+///
+/// A comment or a whitespace line keeps the green, red, or blue of that
+/// kind. A line with neither flag is purple.
+fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static str {
+    if !comment && !whitespace {
+        return kind;
+    }
+    match (kind, comment, whitespace) {
+        ("line-added", true, false) => "line-added comment",
+        ("line-added", false, true) => "line-added whitespace",
+        ("line-added", true, true) => "line-added comment whitespace",
+        ("line-removed", true, false) => "line-removed comment",
+        ("line-removed", false, true) => "line-removed whitespace",
+        ("line-removed", true, true) => "line-removed comment whitespace",
+        ("line-modified", true, false) => "line-modified comment",
+        ("line-modified", false, true) => "line-modified whitespace",
+        ("line-modified", true, true) => "line-modified comment whitespace",
+        _ => kind,
+    }
+}
+
 /// An added or removed line, including a named block.
 ///
 /// The file is the path the record names. A method's scope still names that
 /// file, so the method stays in the file's section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
-    let text = change.line_edit()?.text()?;
+    let edit = change.line_edit()?;
+    let text = edit.text()?;
     let (old, new, class) = match change.kind() {
-        "line-added" => (None, Some(text), "line-added"),
+        "line-added" => (
+            None,
+            Some(text),
+            line_class("line-added", edit.is_comment(), edit.is_whitespace()),
+        ),
         "named-block-added" => (None, Some(text), "named-block-added"),
-        "line-removed" => (Some(text), None, "line-removed"),
+        "line-removed" => (
+            Some(text),
+            None,
+            line_class("line-removed", edit.is_comment(), edit.is_whitespace()),
+        ),
         "named-block-removed" => (Some(text), None, "named-block-removed"),
         _ => return None,
     };
