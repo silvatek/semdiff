@@ -301,7 +301,7 @@ fn writes_the_header_and_summary_to_an_html_file() {
 
     let semdif_arg = semdif.to_str().unwrap();
     let html_arg = html.to_str().unwrap();
-    let output = run(&["--html", semdif_arg, html_arg]);
+    let output = run(&["html", semdif_arg, html_arg]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
 
@@ -335,7 +335,7 @@ header:
     )
     .unwrap();
 
-    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let output = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert!(output.status.success(), "{stderr}");
     assert_eq!(fs::read_to_string(&html).unwrap(), PAGE_HEADER_ONLY);
@@ -432,7 +432,7 @@ changes:
     )
     .unwrap();
 
-    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let output = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert!(output.status.success(), "{stderr}");
     assert_eq!(fs::read_to_string(&html).unwrap(), PAGE_WITH_LINES);
@@ -465,7 +465,7 @@ changes:
     )
     .unwrap();
 
-    let output = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let output = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr, "unknown change type line-comment-added\n");
@@ -723,7 +723,7 @@ fn a_dash_reads_the_semdif_and_writes_the_page() {
     let semdif = root.join("out.yml");
     fs::write(&semdif, semdif_with_summary()).unwrap();
 
-    let to_stdout = run(&[semdif.to_str().unwrap(), "--html", "-"]);
+    let to_stdout = run(&["html", semdif.to_str().unwrap(), "-"]);
     let stdout = String::from_utf8(to_stdout.stdout).expect("stdout was not utf-8");
     let stderr = String::from_utf8(to_stdout.stderr).expect("stderr was not utf-8");
     assert!(to_stdout.status.success(), "{stderr}");
@@ -731,7 +731,7 @@ fn a_dash_reads_the_semdif_and_writes_the_page() {
 
     let html = root.join("from-stdin.html");
     let from_stdin = crate::main::run_with_stdin(
-        &["--html", "-", html.to_str().unwrap()],
+        &["html", "-", html.to_str().unwrap()],
         semdif_with_summary().as_bytes(),
     );
     let stderr = String::from_utf8(from_stdin.stderr).expect("stderr was not utf-8");
@@ -742,14 +742,14 @@ fn a_dash_reads_the_semdif_and_writes_the_page() {
 }
 
 #[test]
-fn help_describes_the_html_option() {
-    let output = run(&["--html", "--help"]);
+fn help_describes_the_html_command() {
+    let output = run(&["help"]);
     let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
 
     assert!(output.status.success());
-    assert!(stdout.contains("semdiff --html [<old>] <semdif> <output>\n"));
+    assert!(stdout.contains("semdiff html [<old>] <semdif> <output>\n"));
     assert!(stdout.contains("old source directory"));
-    assert!(stdout.contains("\n  --html\n"));
+    assert!(stdout.contains("\n  html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(!stdout.contains("left column"));
     assert!(!stdout.contains("right column"));
@@ -764,7 +764,7 @@ fn rejects_a_missing_semdif_and_a_semdif_without_a_header() {
     fs::create_dir_all(&root).unwrap();
     let missing = root.join("missing.yml");
     let html = root.join("out.html");
-    let output = run(&["--html", missing.to_str().unwrap(), html.to_str().unwrap()]);
+    let output = run(&["html", missing.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr, format!("not a file: {}\n", missing.display()));
@@ -772,7 +772,7 @@ fn rejects_a_missing_semdif_and_a_semdif_without_a_header() {
 
     let empty = root.join("empty.yml");
     fs::write(&empty, "").unwrap();
-    let output = run(&["--html", empty.to_str().unwrap(), html.to_str().unwrap()]);
+    let output = run(&["html", empty.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr, "semdif is missing a header\n");
@@ -780,11 +780,7 @@ fn rejects_a_missing_semdif_and_a_semdif_without_a_header() {
 
     let directory = root.join("source");
     fs::create_dir_all(&directory).unwrap();
-    let output = run(&[
-        "--html",
-        directory.to_str().unwrap(),
-        html.to_str().unwrap(),
-    ]);
+    let output = run(&["html", directory.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stderr, format!("not a file: {}\n", directory.display()));
@@ -812,7 +808,7 @@ fn shows_the_values_written_by_a_comparison() {
     let stderr = String::from_utf8(compared.stderr).expect("stderr was not utf-8");
     assert!(compared.status.success(), "{stderr}");
 
-    let shown = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let shown = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(shown.stderr).expect("stderr was not utf-8");
     assert!(shown.status.success(), "{stderr}");
 
@@ -860,22 +856,22 @@ fn section_value(document: &str, key: &str) -> String {
 
 #[test]
 fn rejects_html_combined_with_apply_or_the_wrong_number_of_paths() {
-    let usage = run(&["--html"]);
+    let usage = run(&["html"]);
     assert_eq!(usage.status.code(), Some(2));
 
-    let one_path = run(&["--html", "out.yml"]);
+    let one_path = run(&["html", "out.yml"]);
     assert_eq!(one_path.status.code(), Some(2));
 
-    let twice = run(&["--html", "--html", "out.yml", "out.html"]);
-    assert_eq!(twice.status.code(), Some(2));
+    let dashed = run(&["--html", "out.yml", "out.html"]);
+    assert_eq!(dashed.status.code(), Some(2));
 
-    let with_apply = run(&["--html", "--apply", "out.yml", "source"]);
+    let with_apply = run(&["html", "--apply", "out.yml", "source"]);
     assert_eq!(with_apply.status.code(), Some(2));
 
-    let with_ignore = run(&["--ignore=skip.txt", "--html", "out.yml", "out.html"]);
+    let with_ignore = run(&["html", "--ignore=skip.txt", "out.yml", "out.html"]);
     assert_eq!(with_ignore.status.code(), Some(2));
 
-    let four_paths = run(&["--html", "old", "out.yml", "out.html", "extra"]);
+    let four_paths = run(&["html", "old", "out.yml", "out.html", "extra"]);
     assert_eq!(four_paths.status.code(), Some(2));
 }
 
@@ -890,7 +886,7 @@ fn reads_the_old_line_around_a_replaced_span() {
     fs::write(&semdif, SPAN_SEMDIF).unwrap();
 
     let with_old = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -909,7 +905,7 @@ fn reads_the_old_line_around_a_replaced_span() {
     ), "{page}");
     assert!(!page.contains("<td class=\"span-changed\""), "{page}");
 
-    let piece_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let piece_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(piece_only.stderr).expect("stderr was not utf-8");
     assert!(piece_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
@@ -960,7 +956,7 @@ changes:
     .unwrap();
 
     let with_old = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -983,7 +979,7 @@ changes:
     assert!(!page.contains("note.txt"), "{page}");
     assert!(!page.contains("top.rs"), "{page}");
 
-    let names_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let names_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(names_only.stderr).expect("stderr was not utf-8");
     assert!(names_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
@@ -1041,7 +1037,7 @@ changes:
     .unwrap();
 
     let output = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1131,7 +1127,7 @@ changes:
     .unwrap();
 
     let with_old = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1170,7 +1166,7 @@ changes:
         "{page}"
     );
 
-    let names_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let names_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(names_only.stderr).expect("stderr was not utf-8");
     assert!(names_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
@@ -1221,7 +1217,7 @@ changes:
     .unwrap();
 
     let output = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1277,7 +1273,7 @@ changes:
     .unwrap();
 
     let output = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1343,7 +1339,7 @@ changes:
     .unwrap();
 
     let with_old = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1361,7 +1357,7 @@ changes:
         "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>alpha\nbeta</pre></td>"
     ), "{page}");
 
-    let new_only = run(&["--html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let new_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(new_only.stderr).expect("stderr was not utf-8");
     assert!(new_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
@@ -1372,7 +1368,7 @@ changes:
 
     fs::write(old.join("src/main.rs"), "only one\n").unwrap();
     let missing = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1412,7 +1408,7 @@ changes:
     .unwrap();
 
     let output = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1459,7 +1455,7 @@ changes:
     .unwrap();
 
     let output = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1485,7 +1481,7 @@ fn rejects_an_old_source_that_does_not_hold_the_line() {
     fs::write(&semdif, SPAN_SEMDIF).unwrap();
 
     let missing = run(&[
-        "--html",
+        "html",
         old.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
@@ -1496,7 +1492,7 @@ fn rejects_an_old_source_that_does_not_hold_the_line() {
     assert!(!html.exists());
 
     let not_a_directory = run(&[
-        "--html",
+        "html",
         semdif.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),

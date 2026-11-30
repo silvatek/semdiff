@@ -1,4 +1,4 @@
-//! Interpreting argv, including a new flag.
+//! Interpreting argv into a command.
 
 use std::env;
 use std::path::Path;
@@ -51,12 +51,14 @@ pub(crate) struct Sources {
     pub(crate) right: String,
 }
 
-/// The requested command, either a comparison or an apply.
+/// The requested command.
 ///
-/// A comparison source may be a file or a directory. Apply takes one directory,
-/// because a rename moves a file inside that tree. An unusable invocation stops
-/// the command: code 2 for the wrong arguments, and code 1 when a path is missing
-/// or the two comparison sources are different kinds.
+/// `help`, `diff`, `apply`, and `html` are the first argument. `diff` may be
+/// left out: the three paths are still a comparison. A comparison source may
+/// be a file or a directory. Apply takes one directory, because a rename moves a file inside
+/// that tree. An unusable invocation stops the command: code 2 for the wrong
+/// arguments, and code 1 when a path is missing or the two comparison sources
+/// are different kinds.
 pub(crate) fn parse_args() -> Command {
     match parsed_args(env::args().skip(1)) {
         Ok(command) => command,
@@ -93,34 +95,33 @@ enum CliError {
 
 /// The command described by the arguments.
 ///
-/// `--help` prints the full help. `--apply` edits one directory from a semdif
+/// `help` prints the full help. `diff` compares two sources, and so does
+/// leaving that command out. `apply` edits one directory from a semdif
 /// file. `--ignore-hash` still applies an added, deleted, or renamed file when
-/// its hash does not match. Otherwise the three paths are a comparison. A
-/// missing source is rejected, and a file is not compared with a directory, so
-/// the command is not attempted. An output or semdif path of [`STANDARD_STREAM`]
-/// is the standard stream, not a file. `--ignore=<file>` lists paths the
-/// filesystem walk leaves out.
+/// its hash does not match. A missing source is rejected, and a file is not
+/// compared with a directory, so the command is not attempted. An output or
+/// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
+/// `--ignore=<file>` lists paths the filesystem walk leaves out. The command
+/// is the first argument, so a later path may use the same word.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
 {
     let args: Strings = args.into_iter().collect();
-    if args.iter().any(|arg| arg == "--help") {
-        return Ok(Command::Help);
+    match args.first().map(String::as_str) {
+        Some("help") => Ok(Command::Help),
+        Some("html") => parse_html(args),
+        Some("apply") => parse_apply(args),
+        Some("diff") => parse_compare(args.into_iter().skip(1).collect()),
+        _ => parse_compare(args),
     }
-    let html = args.iter().any(|arg| arg == "--html");
-    let apply = args
-        .iter()
-        .any(|arg| arg == "--apply" || arg == "--ignore-hash");
-    if html && apply {
-        return Err(CliError::Usage);
-    }
-    if html {
-        return parse_html(args);
-    }
-    if apply {
-        return parse_apply(args);
-    }
+}
+
+/// A comparison: an optional `--ignore=<file>`, then the two sources and the output.
+///
+/// `diff` selects this command, and so does leaving the command out. A missing
+/// source is rejected, and a file is not compared with a directory.
+fn parse_compare(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
     let mut paths = Vec::new();
     for arg in args {
@@ -169,31 +170,23 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
     Ok(found)
 }
 
-/// `--html`, an optional old source, the semdif to show, and the HTML file.
+/// `html`, an optional old source, the semdif to show, and the HTML file.
 ///
-/// The flag may sit anywhere among those arguments. A second copy is rejected.
-/// Two paths are the semdif and the HTML file. Three paths put the old source
-/// directory first: lines of an identifier rename, a constant change, and an
-/// expression change are read from that tree. A semdif path of
-/// [`STANDARD_STREAM`] is read from standard input, so that path need not
-/// exist. An output path of [`STANDARD_STREAM`] is standard output.
+/// The command is the first argument. Two paths are the semdif and the HTML
+/// file. Three paths put the old source directory first: lines of an identifier
+/// rename, a constant change, and an expression change are read from that tree.
+/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
+/// path need not exist. An output path of [`STANDARD_STREAM`] is standard output.
 fn parse_html(args: Strings) -> Result<Command, CliError> {
-    let mut saw_html = false;
     let mut paths = Vec::new();
-    for arg in args {
+    for arg in args.into_iter().skip(1) {
         match arg.as_str() {
-            "--html" => {
-                if saw_html {
-                    return Err(CliError::Usage);
-                }
-                saw_html = true;
-            }
             STANDARD_STREAM => paths.push(STANDARD_STREAM.to_string()),
             other if other.starts_with('-') => return Err(CliError::Usage),
             other => paths.push(other.to_string()),
         }
     }
-    if !saw_html || (paths.len() != 2 && paths.len() != 3) {
+    if paths.len() != 2 && paths.len() != 3 {
         return Err(CliError::Usage);
     }
     let old = if paths.len() == 3 {
@@ -219,25 +212,17 @@ fn parse_html(args: Strings) -> Result<Command, CliError> {
     })
 }
 
-/// `--apply`, with an optional `--ignore-hash`, and the semdif and directory.
+/// `apply`, with an optional `--ignore-hash`, and the semdif and directory.
 ///
-/// The flag may sit anywhere among those arguments. It does not apply a
-/// comparison, and a second copy of either flag is rejected. A semdif path of
-/// [`STANDARD_STREAM`] is read from standard input, so that path need not exist.
-/// `--ignore=<file>` is the same list a comparison uses.
+/// The command is the first argument. A second `--ignore-hash` is rejected.
+/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
+/// path need not exist. `--ignore=<file>` is the same list a comparison uses.
 fn parse_apply(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
     let mut ignore_hash = false;
-    let mut saw_apply = false;
     let mut paths = Vec::new();
-    for arg in args {
+    for arg in args.into_iter().skip(1) {
         match arg.as_str() {
-            "--apply" => {
-                if saw_apply {
-                    return Err(CliError::Usage);
-                }
-                saw_apply = true;
-            }
             "--ignore-hash" => {
                 if ignore_hash {
                     return Err(CliError::Usage);
@@ -250,7 +235,7 @@ fn parse_apply(args: Strings) -> Result<Command, CliError> {
             other => paths.push(other.to_string()),
         }
     }
-    if !saw_apply || paths.len() != 2 {
+    if paths.len() != 2 {
         return Err(CliError::Usage);
     }
     let semdif = paths.remove(0);

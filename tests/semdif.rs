@@ -81,7 +81,7 @@ fn a_dash_writes_the_semdif_to_stdout_and_reads_it_from_stdin() {
     );
 
     let edited = edited.to_str().unwrap();
-    let applied = run_with_stdin(&["--apply", "-", edited], stdout.as_bytes());
+    let applied = run_with_stdin(&["apply", "-", edited], stdout.as_bytes());
     let apply_stderr = String::from_utf8(applied.stderr).expect("stderr was not utf-8");
     assert!(applied.status.success(), "{apply_stderr}");
     assert_eq!(fs::read(root.join("edited/note.txt")).unwrap(), b"new\n");
