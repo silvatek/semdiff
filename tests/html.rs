@@ -115,15 +115,15 @@ const PAGE_WITH_SUMMARY: &str = "\
       background: #d0e4f8;
     }
     .named-block-added,
+    .named-block-removed,
+    .span-changed {
+      background: #f6e2a8;
+    }
     .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
-    }
-    .span-changed {
-      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -169,9 +169,9 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd class=\"named-block-added\">semantic named block added</dd>
+      <dd class=\"named-block-removed\">semantic named block removed</dd>
+      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -270,15 +270,15 @@ const PAGE_HEADER_ONLY: &str = "\
       background: #d0e4f8;
     }
     .named-block-added,
+    .named-block-removed,
+    .span-changed {
+      background: #f6e2a8;
+    }
     .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
-    }
-    .span-changed {
-      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -315,9 +315,9 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd class=\"named-block-added\">semantic named block added</dd>
+      <dd class=\"named-block-removed\">semantic named block removed</dd>
+      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -599,15 +599,15 @@ const PAGE_WITH_LINES: &str = "\
       background: #d0e4f8;
     }
     .named-block-added,
+    .named-block-removed,
+    .span-changed {
+      background: #f6e2a8;
+    }
     .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
-    }
-    .span-changed {
-      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -667,9 +667,9 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-added comment\">comment or whitespace line added</dd>
       <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd class=\"named-block-added\">semantic named block added</dd>
+      <dd class=\"named-block-removed\">semantic named block removed</dd>
+      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>

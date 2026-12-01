@@ -951,6 +951,10 @@ impl Change for NamedBlockAdded {
         "named-block-added"
     }
 
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -1067,6 +1071,10 @@ impl NamedBlockRemoved {
 impl Change for NamedBlockRemoved {
     fn kind(&self) -> &'static str {
         "named-block-removed"
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
     }
 
     fn scope(&self) -> &Scope {
@@ -1851,6 +1859,7 @@ mod tests {
         );
         assert_eq!(continued.len(), 1);
         assert_eq!(continued[0].kind(), "named-block-removed");
+        assert!(continued[0].is_semantic());
         let mut details = String::new();
         continued[0].write_details(&mut details);
         assert!(details.contains("lines: -5\n"), "{details}");
@@ -1916,7 +1925,7 @@ mod tests {
         );
         assert!((&removed_block)
             .into_iter()
-            .all(|change| change.kind() == "line-removed"));
+            .all(|change| { change.kind() == "line-removed" && !change.is_semantic() }));
 
         let added_block = promoted(
             &[source(

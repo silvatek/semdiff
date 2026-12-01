@@ -116,15 +116,15 @@ const PAGE_START: &str = "\
       background: #d0e4f8;
     }
     .named-block-added,
+    .named-block-removed,
+    .span-changed {
+      background: #f6e2a8;
+    }
     .whitespace-added {
       background: #d8f5d0;
     }
-    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
-    }
-    .span-changed {
-      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -296,10 +296,12 @@ fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
 
 /// The key to the colors on the page.
 ///
-/// Each entry is the meaning, drawn the way that change is drawn. A whole
-/// line paints the entry. A span paints only the words, so the entry stays
-/// white. The entries share the table's border, sit against one another, and
-/// are only as wide as the longest meaning.
+/// A semantic change is amber. A plain-text line is purple, or green, red,
+/// or blue when it is a comment or only whitespace. Inserted spaces are
+/// green and deleted spaces are red. Each entry is drawn the way that change
+/// is drawn. A whole line paints the entry. A span paints only the words, so
+/// the entry stays white. The entries share the table's border, sit against
+/// one another, and are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
     write_legend_line(page, "line added, removed or modified", "line-added");
@@ -318,11 +320,11 @@ fn write_legend(page: &mut String) {
         "comment or whitespace line modified",
         "line-modified comment",
     );
-    write_legend_line(page, "named block added", "named-block-added");
-    write_legend_line(page, "named block removed", "named-block-removed");
+    write_legend_line(page, "semantic named block added", "named-block-added");
+    write_legend_line(page, "semantic named block removed", "named-block-removed");
     write_legend_span(
         page,
-        "identifier, constant, or expression changed",
+        "semantic identifier, constant, or expression",
         "span-changed",
     );
     write_legend_span(page, "whitespace added", "whitespace-added");
@@ -892,12 +894,17 @@ fn directory_rename_rows<'a>(
         return Ok(Vec::new());
     };
     let summary = change_summary(change);
+    let class = span_class(change);
     let Some(old) = old else {
-        return Ok(vec![name_row(directory, old_name, new_name, &summary)]);
+        return Ok(vec![name_row(
+            directory, old_name, new_name, &summary, class,
+        )]);
     };
     let mut rows = Vec::new();
     for file in files_under(old, directory)? {
-        rows.extend(rename_rows(&file, old, old_name, new_name, &summary)?);
+        rows.extend(rename_rows(
+            &file, old, old_name, new_name, &summary, class,
+        )?);
     }
     if rows.is_empty() {
         return Err(format!(
@@ -914,6 +921,7 @@ fn name_row<'a>(
     old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> (String, LineRow<'a>) {
     (
         directory.to_string(),
@@ -922,7 +930,7 @@ fn name_row<'a>(
             new: Some(Side::Whole(Cow::Borrowed(new_name))),
             old_line: None,
             new_line: None,
-            class: "span-changed",
+            class,
             title: summary.to_string(),
         },
     )
@@ -954,6 +962,7 @@ fn rename_rows<'a>(
     old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     let Some(lines) = old.text_lines(file)? else {
         return Ok(Vec::new());
@@ -967,6 +976,7 @@ fn rename_rows<'a>(
             old_name,
             new_name,
             summary,
+            class,
         )?);
     }
     Ok(rows)
@@ -983,6 +993,7 @@ fn rename_row<'a>(
     old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
     let ranges = name_ranges(file, line, old_name)
         .map_err(|message| format!("cannot rename {old_name} in {file}: {message}"))?;
@@ -997,7 +1008,7 @@ fn rename_row<'a>(
             new: Some(Side::Parts(new_parts)),
             old_line: Some(line_no),
             new_line: Some(line_no),
-            class: "span-changed",
+            class,
             title: summary.to_string(),
         },
     )))
@@ -1026,7 +1037,8 @@ fn shown_row<'a>(
 ///
 /// The record stores the new text only. With an old source, the left cell is
 /// each old line the new text replaces. Without that source, the left cell
-/// stays blank. Both filled cells take the modified-line color.
+/// stays blank. Both filled cells take the modified-line color, or the amber
+/// of a semantic change.
 fn modified_row<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
@@ -1044,7 +1056,11 @@ fn modified_row<'a>(
         return Err(format!("{} names no file", change.kind()));
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = line_class("line-modified", edit.is_comment(), edit.is_whitespace());
+    let class = if change.is_semantic() {
+        "span-changed"
+    } else {
+        line_class("line-modified", edit.is_comment(), edit.is_whitespace())
+    };
     let Some(start) = old_line else {
         return Err(format!("line 0 is outside {file}"));
     };
@@ -1157,13 +1173,16 @@ fn replaced_row<'a>(
 
 /// The highlight class for a replaced span.
 ///
-/// Added whitespace is green and removed whitespace is red. A removal
-/// replaces its range with an empty string. Every other span is blue.
+/// A semantic change is amber. Plain text is green when it adds spaces or
+/// tabs and red when it removes them. A removal replaces its range with an
+/// empty string.
 fn span_class(change: &dyn Change) -> &'static str {
+    if change.is_semantic() {
+        return "span-changed";
+    }
     match change.span_replacement() {
         Some("") => "whitespace-removed",
-        Some(_) => "whitespace-added",
-        None => "span-changed",
+        _ => "whitespace-added",
     }
 }
 
@@ -1333,20 +1352,23 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 
 /// An added or removed line, including a named block.
 ///
-/// The file is the path the record names. A method's scope still names that
-/// file, so the method stays in the file's section.
+/// A semantic change is amber. A plain-text line uses the line color,
+/// including the paler color of a comment or a whitespace line. Which side
+/// is filled follows the line counts. The file is the path the record names.
+/// A method's scope still names that file, so the method stays in the file's
+/// section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
     let (old, new, class) = if change.lines_added() > 0 {
-        let class = if change.named_block().is_some() {
+        let class = if change.is_semantic() {
             "named-block-added"
         } else {
             line_class("line-added", edit.is_comment(), edit.is_whitespace())
         };
         (None, Some(text), class)
     } else if change.lines_removed() > 0 {
-        let class = if change.named_block().is_some() {
+        let class = if change.is_semantic() {
             "named-block-removed"
         } else {
             line_class("line-removed", edit.is_comment(), edit.is_whitespace())

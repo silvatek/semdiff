@@ -100,6 +100,10 @@ impl Change for IdentifierRenamed {
         "identifier-renamed"
     }
 
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
@@ -376,6 +380,10 @@ impl Change for ImportMoved {
         "import-moved"
     }
 
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
@@ -607,6 +615,10 @@ impl Change for ConstantChanged {
         "constant-changed"
     }
 
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.span
     }
@@ -762,6 +774,10 @@ impl ExpressionChanged {
 impl Change for ExpressionChanged {
     fn kind(&self) -> &'static str {
         "expression-changed"
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
     }
 
     fn scope(&self) -> &Scope {
@@ -1729,7 +1745,8 @@ fn directory_occurrences_covered(
 mod tests {
     use super::{
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-        IdentifierRenamed, ImportMoved, SourceText,
+        Change, ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
+        WhitespaceAdded, WhitespaceRemoved,
     };
     use crate::change::{ChangeList, Scope};
 
@@ -1778,6 +1795,39 @@ mod tests {
                 .map(str::to_string)
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_span_that_names_code_is_semantic() {
+        let line = Scope::line("src/main.rs", 1);
+        assert!(Change::is_semantic(&rename(1, "alpha", "beta")));
+        assert!(Change::is_semantic(&ImportMoved::new(
+            line.clone(),
+            1,
+            "old::Item".to_string(),
+            "new::Item".to_string(),
+        )));
+        assert!(Change::is_semantic(&ConstantChanged::new(
+            line.clone(),
+            1,
+            "1".to_string(),
+            "2".to_string(),
+            1,
+        )));
+        assert!(Change::is_semantic(&ExpressionChanged::new(
+            line.clone(),
+            1,
+            "a + b".to_string(),
+            "a - b".to_string(),
+            1,
+        )));
+        assert!(!Change::is_semantic(&WhitespaceAdded::new(
+            line.clone(),
+            1,
+            0,
+            " ".to_string(),
+        )));
+        assert!(!Change::is_semantic(&WhitespaceRemoved::new(line, 1, 0, 1)));
     }
 
     #[test]

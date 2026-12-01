@@ -221,6 +221,17 @@ pub(crate) trait Change {
     fn lines_removed(&self) -> usize {
         0
     }
+
+    /// Whether this change describes the code rather than the text.
+    ///
+    /// A named block, an identifier rename, an import move, a constant, and
+    /// an expression do. A line, inserted or deleted spaces or tabs, and a
+    /// file or directory change describe the text or the tree. A caller that
+    /// paints the change uses this, together with the line counts, to choose
+    /// a color.
+    fn is_semantic(&self) -> bool {
+        false
+    }
 }
 
 /// The names and old lines of one identifier rename.
