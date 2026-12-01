@@ -171,7 +171,7 @@ const PAGE_WITH_SUMMARY: &str = "\
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -317,7 +317,7 @@ const PAGE_HEADER_ONLY: &str = "\
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -669,7 +669,7 @@ const PAGE_WITH_LINES: &str = "\
       <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
       <dd class=\"named-block-added\">named block added</dd>
       <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
+      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -1745,6 +1745,118 @@ changes:
     assert!(page.contains(&format!(
         "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"whitespace-removed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
     )), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shows_an_import_move_on_the_import_line() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-import-{}", std::process::id()));
+    let old = root.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(
+        old.join("src/main.rs"),
+        "use old::path::Item;\nlet item = old::path::Item;\n",
+    )
+    .unwrap();
+    fs::write(old.join("src/report.rs"), "use old::path::Item;\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: import-moved
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"old::path::Item\"
+      newname: \"new::place::Item\"
+",
+    )
+    .unwrap();
+
+    let with_old = run(&[
+        "html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
+    assert!(with_old.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    let marked = "span-changed\" title=\"import-moved&#10;scope: src/main.rs:1";
+    assert!(
+        page.contains(&format!(
+            "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>use <span class=\"{marked}\">old::path::Item</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>use <span class=\"{marked}\">new::place::Item</span>;</pre></td>"
+        )),
+        "{page}"
+    );
+    assert!(
+        !page.contains("let item = <span class=\"span-changed\""),
+        "{page}"
+    );
+
+    let piece_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
+    let stderr = String::from_utf8(piece_only.stderr).expect("stderr was not utf-8");
+    assert!(piece_only.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(
+        page.contains("<td class=\"span-changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>old::path::Item</pre></td>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("<td class=\"span-changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>new::place::Item</pre></td>"),
+        "{page}"
+    );
+
+    fs::write(
+        &semdif,
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+changes:
+  - type: import-moved
+    scope: \"src\"
+    details:
+      oldname: \"old::path::Item\"
+      newname: \"new::place::Item\"
+",
+    )
+    .unwrap();
+    let directory = run(&[
+        "html",
+        old.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(directory.stderr).expect("stderr was not utf-8");
+    assert!(directory.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    let marked = "span-changed\" title=\"import-moved&#10;scope: src";
+    assert!(
+        page.contains(&format!(
+            "<pre>use <span class=\"{marked}\">old::path::Item</span>;</pre>"
+        )),
+        "{page}"
+    );
+    assert!(
+        page.contains(&format!(
+            "<pre>use <span class=\"{marked}\">new::place::Item</span>;</pre>"
+        )),
+        "{page}"
+    );
+    assert!(!page.contains("let item = <span"), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }

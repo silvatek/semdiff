@@ -14,7 +14,6 @@ use std::process::ExitCode;
 
 use crate::change::{Change, ChangeLevel, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
-use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{self, Header, Preamble, Summary};
 
@@ -322,7 +321,7 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "named block removed", "named-block-removed");
     write_legend_span(
         page,
-        "identifier, constant, or expression changed",
+        "identifier, import, constant, or expression changed",
         "span-changed",
     );
     write_legend_span(page, "whitespace added", "whitespace-added");
@@ -875,7 +874,7 @@ fn rows_of<'a>(
 
 /// The rows for a span.
 ///
-/// A directory-scoped rename expands to one row per file. Any other span is
+/// A directory-scoped span expands to one row per file. Any other span is
 /// one row, when it records a piece to mark.
 fn span_rows<'a>(
     change: &'a dyn Change,
@@ -883,7 +882,7 @@ fn span_rows<'a>(
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     if let Some(directory) = change.directory_scope() {
         if change.replaced_text().is_some() {
-            return directory_rename_rows(change, directory, old);
+            return directory_rows(change, directory, old);
         }
     }
     Ok(replaced_row(change, old)?
@@ -906,14 +905,14 @@ fn line_rows<'a>(
         .collect())
 }
 
-/// Rows for an identifier rename whose scope is a directory.
+/// Rows for a directory-scoped rename or import move.
 ///
-/// With an old source, each line under the directory that uses the old name
-/// is one row in that file, and only the name is marked. Without an old
-/// source, the two names are one row under the directory. A file with no
-/// dialect, and a file that is not text, is left out. No occurrence of the
-/// name is an error.
-fn directory_rename_rows<'a>(
+/// With an old source, each line under the directory that holds the old
+/// piece is one row in that file, and only the piece is marked. Without an
+/// old source, the two pieces are one row under the directory. A file with
+/// no dialect, and a file that is not text, is left out. No occurrence of
+/// the piece is an error.
+fn directory_rows<'a>(
     change: &'a dyn Change,
     directory: &str,
     old: Option<&mut OldTree<'_>>,
@@ -930,9 +929,7 @@ fn directory_rename_rows<'a>(
     };
     let mut rows = Vec::new();
     for file in files_under(old, directory)? {
-        rows.extend(rename_rows(
-            &file, old, old_name, new_name, &summary, class,
-        )?);
+        rows.extend(rename_rows(change, &file, old, new_name, &summary, class)?);
     }
     if rows.is_empty() {
         return Err(format!(
@@ -943,7 +940,7 @@ fn directory_rename_rows<'a>(
     Ok(rows)
 }
 
-/// The two names of a directory-scoped rename, when the old source is absent.
+/// The two pieces of a directory-scoped span, when the old source is absent.
 fn name_row<'a>(
     directory: &str,
     old_name: &'a str,
@@ -983,11 +980,11 @@ fn file_under(directory: &str, file: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// One row for each line of `file` that uses `old_name`.
+/// One row for each line of `file` that holds this change's old piece.
 fn rename_rows<'a>(
+    change: &'a dyn Change,
     file: &str,
     old: &mut OldTree<'_>,
-    old_name: &'a str,
     new_name: &'a str,
     summary: &str,
     class: &'static str,
@@ -998,10 +995,10 @@ fn rename_rows<'a>(
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         rows.extend(rename_row(
+            change,
             file,
             index + 1,
             line,
-            old_name,
             new_name,
             summary,
             class,
@@ -1010,21 +1007,22 @@ fn rename_rows<'a>(
     Ok(rows)
 }
 
-/// The row for one line that uses `old_name`, when it does.
+/// The row for one line that holds the old piece, when it does.
 ///
-/// The new side is that same line with the name replaced, so both columns
+/// The new side is that same line with the piece replaced, so both columns
 /// use `line_no`.
 fn rename_row<'a>(
+    change: &'a dyn Change,
     file: &str,
     line_no: usize,
     line: &str,
-    old_name: &'a str,
     new_name: &'a str,
     summary: &str,
     class: &'static str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
-    let ranges = name_ranges(file, line, old_name)
-        .map_err(|message| format!("cannot rename {old_name} in {file}: {message}"))?;
+    let Some(ranges) = change.old_ranges(file, line_no, line)? else {
+        return Ok(None);
+    };
     if ranges.is_empty() {
         return Ok(None);
     }
@@ -1215,7 +1213,7 @@ fn line_sides(
     for line_no in start..=end {
         let line = old.line(file, line_no)?;
         let ranges = change
-            .old_ranges(line_no, &line)?
+            .old_ranges(file, line_no, &line)?
             .ok_or_else(|| format!("line {line_no} is outside {file}"))?;
         if !ranges.is_empty() {
             marked = true;
@@ -1440,8 +1438,6 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
         (None, new)
     } else if change.level() == ChangeLevel::Line && change.direction() < 0 {
         (old, None)
-    } else if change.import_move().is_some() {
-        (None, None)
     } else {
         (old, new)
     }

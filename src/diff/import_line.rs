@@ -29,6 +29,26 @@ pub(crate) fn import_move(path: &str, old_line: &str, new_line: &str) -> Option<
     Some((old.name.to_string(), new.name.to_string()))
 }
 
+/// The byte range of `name` when it is the import on this line.
+///
+/// `Ok(None)` means the line does not import `name`. A file with no dialect
+/// is an error, so a highlight does not mark a different piece.
+pub(crate) fn import_range(
+    path: &str,
+    line: &str,
+    name: &str,
+) -> Result<Option<(usize, usize)>, String> {
+    let dialect = dialect_for_path(path)
+        .ok_or_else(|| format!("{path} has no dialect for an import move"))?;
+    let Some(import) = located_import(dialect, line) else {
+        return Ok(None);
+    };
+    if import.name != name {
+        return Ok(None);
+    }
+    Ok(Some((import.start, import.end)))
+}
+
 /// How many times `name` is the import on this line.
 ///
 /// A line has one import or none, so the count is 1 or 0. `None` means the

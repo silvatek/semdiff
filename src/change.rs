@@ -161,8 +161,9 @@ pub(crate) trait Change {
 
     /// The old piece and the new piece, when this change replaces one span.
     ///
-    /// An identifier rename, a constant change, and an expression change
-    /// record both. A line edit records one side, so it returns none.
+    /// An identifier rename, an import move, a constant change, and an
+    /// expression change record both. A line edit records one side, so it
+    /// returns none.
     fn replaced_text(&self) -> Option<(&str, &str)> {
         None
     }
@@ -172,13 +173,15 @@ pub(crate) trait Change {
         None
     }
 
-    /// Byte ranges of the old piece on this old line.
+    /// Byte ranges of the old piece on this old line of `path`.
     ///
-    /// `None` means this change is not a span. An empty list means `line` is
-    /// inside a multi-line span and does not hold the piece. A line that must
-    /// hold the piece, and does not, is an error.
+    /// `None` means this change is not a span. An empty list means `line`
+    /// does not hold the piece. A line span that must hold the piece, and
+    /// does not, is an error. A directory span uses `path` as the file under
+    /// that directory.
     fn old_ranges(
         &self,
+        _path: &str,
         _line_no: usize,
         _line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
