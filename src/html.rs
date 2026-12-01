@@ -1054,7 +1054,7 @@ fn modified_row<'a>(
     let Some(edit) = change.line_edit() else {
         return Ok(None);
     };
-    if change.lines_added() > 0 || change.lines_removed() > 0 {
+    if change.direction() != 0 {
         return Ok(None);
     }
     let Some(text) = edit.text() else {
@@ -1183,15 +1183,15 @@ fn replaced_row<'a>(
 /// The highlight class for a replaced span.
 ///
 /// A semantic span is blue. Added whitespace is green and removed whitespace
-/// is red. A removal replaces its range with an empty string.
+/// is red. An addition has direction `1` and a removal has direction `-1`.
 fn span_class(change: &dyn Change) -> &'static str {
-    if change.is_semantic() {
+    if change.is_semantic() || change.direction() == 0 {
         return "span-changed";
     }
-    match change.span_replacement() {
-        Some("") => "whitespace-removed",
-        Some(_) => "whitespace-added",
-        None => "span-changed",
+    if change.direction() < 0 {
+        "whitespace-removed"
+    } else {
+        "whitespace-added"
     }
 }
 
@@ -1348,7 +1348,7 @@ fn whole_line_class(
     whitespace: bool,
 ) -> &'static str {
     if change.named_block().is_some() {
-        return if change.lines_added() > 0 {
+        return if change.direction() > 0 {
             "named-block-added"
         } else {
             "named-block-removed"
@@ -1389,7 +1389,7 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = if change.lines_added() > 0 {
+    let (old, new, class) = if change.direction() > 0 {
         let class = whole_line_class(
             change,
             "line-added",
@@ -1397,7 +1397,7 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
             edit.is_whitespace(),
         );
         (None, Some(text), class)
-    } else if change.lines_removed() > 0 {
+    } else if change.direction() < 0 {
         let class = whole_line_class(
             change,
             "line-removed",
@@ -1437,9 +1437,9 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     let (old, new) = edit.position();
     let old = nonzero(old);
     let new = nonzero(new);
-    if change.lines_added() > 0 {
+    if change.level() == ChangeLevel::Line && change.direction() > 0 {
         (None, new)
-    } else if change.lines_removed() > 0 {
+    } else if change.level() == ChangeLevel::Line && change.direction() < 0 {
         (old, None)
     } else if change.import_move().is_some() {
         (None, None)

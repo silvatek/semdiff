@@ -837,6 +837,10 @@ impl Change for LineAdded {
         ChangeLevel::Line
     }
 
+    fn direction(&self) -> i8 {
+        1
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -962,6 +966,10 @@ impl Change for NamedBlockAdded {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::Line
+    }
+
+    fn direction(&self) -> i8 {
+        1
     }
 
     fn is_semantic(&self) -> bool {
@@ -1090,6 +1098,10 @@ impl Change for NamedBlockRemoved {
         ChangeLevel::Line
     }
 
+    fn direction(&self) -> i8 {
+        -1
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -1210,6 +1222,10 @@ impl Change for LineRemoved {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::Line
+    }
+
+    fn direction(&self) -> i8 {
+        -1
     }
 
     fn scope(&self) -> &Scope {
@@ -1333,6 +1349,10 @@ impl Change for LineModified {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::Line
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {
@@ -1495,12 +1515,16 @@ mod tests {
     #[test]
     fn a_comment_or_whitespace_line_is_semantic() {
         assert!(added(1, "// note", true, false).is_semantic());
+        assert_eq!(added(1, "// note", true, false).direction(), 1);
         assert!(added(1, "", false, true).is_semantic());
         assert!(added(1, "// note", true, true).is_semantic());
         assert!(!added(1, "let n = 1;", false, false).is_semantic());
+        assert_eq!(added(1, "let n = 1;", false, false).direction(), 1);
         assert!(removed(1, "// gone", true, false).is_semantic());
+        assert_eq!(removed(1, "// gone", true, false).direction(), -1);
         assert!(!removed(1, "let n = 1;", false, false).is_semantic());
         assert!(modified("// note", true, false).is_semantic());
+        assert_eq!(modified("// note", true, false).direction(), 0);
         assert!(modified("", false, true).is_semantic());
         assert!(!modified("let n = 1;", false, false).is_semantic());
     }

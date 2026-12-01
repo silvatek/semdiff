@@ -21,6 +21,10 @@ impl Change for DirectoryAdded {
         ChangeLevel::Directory
     }
 
+    fn direction(&self) -> i8 {
+        1
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -50,6 +54,10 @@ impl Change for DirectoryDeleted {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::Directory
+    }
+
+    fn direction(&self) -> i8 {
+        -1
     }
 
     fn scope(&self) -> &Scope {

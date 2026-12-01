@@ -105,6 +105,10 @@ impl Change for IdentifierRenamed {
         ChangeLevel::Span
     }
 
+    fn direction(&self) -> i8 {
+        0
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -389,6 +393,10 @@ impl Change for ImportMoved {
         ChangeLevel::Span
     }
 
+    fn direction(&self) -> i8 {
+        0
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -628,6 +636,10 @@ impl Change for ConstantChanged {
         ChangeLevel::Span
     }
 
+    fn direction(&self) -> i8 {
+        0
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -793,6 +805,10 @@ impl Change for ExpressionChanged {
         ChangeLevel::Span
     }
 
+    fn direction(&self) -> i8 {
+        0
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -955,6 +971,10 @@ impl Change for WhitespaceAdded {
         ChangeLevel::Span
     }
 
+    fn direction(&self) -> i8 {
+        1
+    }
+
     fn scope(&self) -> &Scope {
         &self.place.span
     }
@@ -1083,6 +1103,10 @@ impl Change for WhitespaceRemoved {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        -1
     }
 
     fn scope(&self) -> &Scope {
@@ -1826,6 +1850,7 @@ mod tests {
     fn a_span_that_names_code_is_semantic() {
         let line = Scope::line("src/main.rs", 1);
         assert!(Change::is_semantic(&rename(1, "alpha", "beta")));
+        assert_eq!(Change::direction(&rename(1, "alpha", "beta")), 0);
         assert!(Change::is_semantic(&ImportMoved::new(
             line.clone(),
             1,
@@ -1852,7 +1877,20 @@ mod tests {
             0,
             " ".to_string(),
         )));
+        assert_eq!(
+            Change::direction(&WhitespaceAdded::new(line.clone(), 1, 0, " ".to_string())),
+            1
+        );
         assert!(!Change::is_semantic(&WhitespaceRemoved::new(line, 1, 0, 1)));
+        assert_eq!(
+            Change::direction(&WhitespaceRemoved::new(
+                Scope::line("src/main.rs", 1),
+                1,
+                0,
+                1,
+            )),
+            -1
+        );
     }
 
     #[test]

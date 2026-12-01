@@ -30,6 +30,10 @@ impl Change for FileRenamed {
         ChangeLevel::File
     }
 
+    fn direction(&self) -> i8 {
+        0
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -81,6 +85,10 @@ impl Change for FileMoved {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {
@@ -137,6 +145,10 @@ impl Change for FileDeleted {
         ChangeLevel::File
     }
 
+    fn direction(&self) -> i8 {
+        -1
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -185,6 +197,10 @@ impl Change for FileAdded {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        1
     }
 
     fn scope(&self) -> &Scope {
@@ -293,6 +309,10 @@ impl Change for FileChanged {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {

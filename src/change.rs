@@ -70,6 +70,12 @@ pub(crate) trait Change {
     /// Whether this change is a directory, a file, a line, or a span.
     fn level(&self) -> ChangeLevel;
 
+    /// Whether this change adds, removes, or modifies.
+    ///
+    /// `1` adds, `-1` removes, and `0` modifies. The HTML writer uses this
+    /// for a line and for a span. The summary still counts lines separately.
+    fn direction(&self) -> i8;
+
     /// How widely this change applies.
     ///
     /// A change to one file returns that file. A change that covers several
@@ -249,8 +255,8 @@ pub(crate) trait Change {
     /// whitespace only: the dialect understood that line. A line the dialect
     /// did not read that way, a span that only inserts or deletes spaces, and
     /// a file or directory change describe the text or the tree. A caller
-    /// that paints the change uses this, together with the line counts, to
-    /// choose a color.
+    /// that paints the change uses this, together with [`Change::direction`],
+    /// to choose a color.
     fn is_semantic(&self) -> bool {
         false
     }
