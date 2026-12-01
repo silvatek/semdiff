@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, AddedFile, Content, Digest, Record, Replacement, Scope};
+use super::{applied_with_its_file, AddedFile, Content, Digest, Replacement, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -19,26 +19,30 @@ pub(crate) struct FileRenamed {
     pub(crate) hash: String,
 }
 
-impl Record for FileRenamed {
-    fn kind(&self) -> &'static str {
+impl FileRenamed {
+    pub(crate) fn kind(&self) -> &'static str {
         "file-renamed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.from, &self.to)
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "from", &self.from);
         write_detail(document, "to", &self.to);
         write_detail(document, "hash", &self.hash);
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn check_recorded_hash(
+        &self,
+        fs: &dyn FileSystem,
+        source: &Path,
+    ) -> Result<(), String> {
         let path = path_inside(source, &self.from)?;
         let bytes = fs
             .read(&path)
@@ -46,11 +50,11 @@ impl Record for FileRenamed {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.rename_file(source, &self.from, &self.to)
     }
 
-    fn changed_file(&self) -> Option<&str> {
+    pub(crate) fn changed_file(&self) -> Option<&str> {
         Some(&self.to)
     }
 }
@@ -68,30 +72,30 @@ pub(crate) struct FileMoved {
     pub(crate) hash: String,
 }
 
-impl Record for FileMoved {
-    fn kind(&self) -> &'static str {
+impl FileMoved {
+    pub(crate) fn kind(&self) -> &'static str {
         "file-moved"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.from, &self.to)
     }
 
-    fn file_move(&self) -> Option<&FileMoved> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "from", &self.from);
         write_detail(document, "to", &self.to);
         write_detail(document, "hash", &self.hash);
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn check_recorded_hash(
+        &self,
+        fs: &dyn FileSystem,
+        source: &Path,
+    ) -> Result<(), String> {
         let path = path_inside(source, &self.from)?;
         let bytes = fs
             .read(&path)
@@ -99,11 +103,11 @@ impl Record for FileMoved {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.rename_file(source, &self.from, &self.to)
     }
 
-    fn changed_file(&self) -> Option<&str> {
+    pub(crate) fn changed_file(&self) -> Option<&str> {
         Some(&self.to)
     }
 }
@@ -118,25 +122,29 @@ pub(crate) struct FileDeleted {
     pub(crate) hash: String,
 }
 
-impl Record for FileDeleted {
-    fn kind(&self) -> &'static str {
+impl FileDeleted {
+    pub(crate) fn kind(&self) -> &'static str {
         "file-deleted"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.path, "")
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "path", &self.path);
         write_detail(document, "hash", &self.hash);
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn check_recorded_hash(
+        &self,
+        fs: &dyn FileSystem,
+        source: &Path,
+    ) -> Result<(), String> {
         let path = path_inside(source, &self.path)?;
         let bytes = fs
             .read(&path)
@@ -144,11 +152,11 @@ impl Record for FileDeleted {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.delete_file(source, &self.path)
     }
 
-    fn changed_file(&self) -> Option<&str> {
+    pub(crate) fn changed_file(&self) -> Option<&str> {
         Some(&self.path)
     }
 }
@@ -164,39 +172,39 @@ pub(crate) struct FileAdded {
     pub(crate) contents: Vec<u8>,
 }
 
-impl Record for FileAdded {
-    fn kind(&self) -> &'static str {
+impl FileAdded {
+    pub(crate) fn kind(&self) -> &'static str {
         "file-added"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.path, "")
     }
 
-    fn added_file(&self) -> Option<&dyn AddedFile> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "path", &self.path);
         write_detail(document, "hash", &self.hash);
         write_file_contents(document, &self.contents);
     }
 
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn check_recorded_hash(
+        &self,
+        _fs: &dyn FileSystem,
+        source: &Path,
+    ) -> Result<(), String> {
         let path = path_inside(source, &self.path)?;
         require_recorded_hash(&path, &self.contents, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.write_file(source, &self.path, &self.contents)
     }
 
-    fn changed_file(&self) -> Option<&str> {
+    pub(crate) fn changed_file(&self) -> Option<&str> {
         Some(&self.path)
     }
 }
@@ -268,34 +276,30 @@ impl FileChanged {
     }
 }
 
-impl Record for FileChanged {
-    fn kind(&self) -> &'static str {
+impl FileChanged {
+    pub(crate) fn kind(&self) -> &'static str {
         "file-changed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn digest(&self) -> Option<&dyn Digest> {
+    pub(crate) fn digest(&self) -> Option<&dyn Digest> {
         match &self.body {
             FileChangedBody::Hashes(hashes) => Some(hashes),
             FileChangedBody::Contents(_) => None,
         }
     }
 
-    fn replacement(&self) -> Option<&dyn Replacement> {
+    pub(crate) fn replacement(&self) -> Option<&dyn Replacement> {
         match &self.body {
             FileChangedBody::Contents(contents) => Some(contents),
             FileChangedBody::Hashes(_) => None,
         }
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         match &self.body {
             FileChangedBody::Hashes(hashes) => {
                 write_detail(document, "old", &hashes.old_hash);
@@ -307,7 +311,7 @@ impl Record for FileChanged {
         }
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 }

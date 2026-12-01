@@ -15,8 +15,7 @@
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, ChangeClass, Content, LineEdit, LinePlan, LineStart, NamedBlock,
-    Record, Scope,
+    applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope,
 };
 
 use crate::dialect::BlockCategory;
@@ -49,18 +48,22 @@ fn line_count(text: &str) -> usize {
 
 /// Joins `next` onto `current` when it continues the same kind, scope, and flags.
 ///
-/// `old_len` and `new_len` are how far `current` already reaches. The next
-/// change continues it when each side's first line plus that length equals
-/// the next change's first line. The joined text is stored on `current`.
-/// A comment does not join a line that is not a comment, and a whitespace
-/// edit does not join a line that is not whitespace, so those stay two records.
+/// `kind` and `scope` are the edit being extended. The caller copies them
+/// before borrowing `current` to append. `old_len` and `new_len` are how far
+/// `current` already reaches. The next change continues it when each side's
+/// first line plus that length equals the next change's first line. The
+/// joined text is stored on `current`. A comment does not join a line that
+/// is not a comment, and a whitespace edit does not join a line that is not
+/// whitespace, so those stay two records.
 fn extend_following(
-    current: &mut dyn Record,
+    kind: &'static str,
+    scope: &Scope,
+    current: &mut dyn LineEdit,
     old_len: usize,
     new_len: usize,
     next: &Change,
 ) -> bool {
-    if next.kind() != current.kind() || next.scope() != current.scope() {
+    if next.kind() != kind || next.scope() != scope {
         return false;
     }
     let Some(line) = next.line_edit() else {
@@ -69,19 +72,9 @@ fn extend_following(
     let Some(following) = line.start() else {
         return false;
     };
-    let (old, new, current_is_comment, current_is_whitespace) = match current.line_edit() {
-        Some(current_line) => {
-            let (old, new) = current_line.position();
-            (
-                old,
-                new,
-                current_line.is_comment(),
-                current_line.is_whitespace(),
-            )
-        }
-        None => return false,
-    };
-    if line.is_comment() != current_is_comment || line.is_whitespace() != current_is_whitespace {
+    let (old, new) = current.position();
+    if line.is_comment() != current.is_comment() || line.is_whitespace() != current.is_whitespace()
+    {
         return false;
     }
     let Some(next_old) = old.checked_add(old_len) else {
@@ -96,10 +89,7 @@ fn extend_following(
     let Some(text) = line.text() else {
         return false;
     };
-    let Some(current_line) = current.line_edit_mut() else {
-        return false;
-    };
-    current_line.append_text(text)
+    current.append_text(text)
 }
 
 /// Stores another line on this edit, after the lines already there.
@@ -204,12 +194,7 @@ fn adjust_blank(
     lines: &[String],
     removal: bool,
 ) -> bool {
-    let class = if removal {
-        ChangeClass::LineRemoved
-    } else {
-        ChangeClass::LineAdded
-    };
-    let changed = single_kind_lines(changes, path, class, removal);
+    let changed = single_kind_lines(changes, path, removal);
     for gap in 1..=lines.len() {
         if changed.contains_key(&gap) || occupies_line(changes, path, gap, removal) {
             continue;
@@ -407,12 +392,16 @@ fn line_parts(change: &Change) -> (Scope, String, bool, bool) {
 fn single_kind_lines(
     changes: &super::ChangeList,
     path: &str,
-    class: ChangeClass,
     removal: bool,
 ) -> std::collections::BTreeMap<usize, usize> {
     let mut lines = std::collections::BTreeMap::new();
     for (index, change) in changes.into_iter().enumerate() {
-        if change.class() != class || change.scope() != path {
+        let same_kind = if removal {
+            matches!(change, Change::LineRemoved(_))
+        } else {
+            matches!(change, Change::LineAdded(_))
+        };
+        if !same_kind || change.scope() != path {
             continue;
         }
         let Some(line) = change.line_edit() else {
@@ -436,13 +425,13 @@ fn single_kind_lines(
 /// is inserted. A removal does not occupy a new line: its new number is the
 /// line that follows it.
 fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, removal: bool) -> bool {
-    let ignored = if removal {
-        ChangeClass::LineAdded
-    } else {
-        ChangeClass::LineRemoved
-    };
     changes.into_iter().any(|change| {
-        if change.class() == ignored || change.scope().path() != path {
+        let ignored = if removal {
+            matches!(change, Change::LineAdded(_))
+        } else {
+            matches!(change, Change::LineRemoved(_))
+        };
+        if ignored || change.scope().path() != path {
             return false;
         }
         covers_line(change, line_no, removal)
@@ -521,25 +510,25 @@ fn named_block_replacing(
     index: usize,
 ) -> Result<Option<BlockReplacement>, String> {
     let change = &changes[index];
-    let removal = match change.class() {
-        ChangeClass::LineAdded => false,
-        ChangeClass::LineRemoved => true,
-        ChangeClass::FileRenamed
-        | ChangeClass::FileMoved
-        | ChangeClass::FileDeleted
-        | ChangeClass::FileAdded
-        | ChangeClass::FileChanged
-        | ChangeClass::NamedBlockAdded
-        | ChangeClass::NamedBlockRemoved
-        | ChangeClass::LineModified
-        | ChangeClass::IdentifierRenamed
-        | ChangeClass::ImportMoved
-        | ChangeClass::ConstantChanged
-        | ChangeClass::ExpressionChanged
-        | ChangeClass::WhitespaceAdded
-        | ChangeClass::WhitespaceRemoved
-        | ChangeClass::DirectoryAdded
-        | ChangeClass::DirectoryDeleted => return Ok(None),
+    let removal = match change {
+        Change::LineAdded(_) => false,
+        Change::LineRemoved(_) => true,
+        Change::FileRenamed(_)
+        | Change::FileMoved(_)
+        | Change::FileDeleted(_)
+        | Change::FileAdded(_)
+        | Change::FileChanged(_)
+        | Change::NamedBlockAdded(_)
+        | Change::NamedBlockRemoved(_)
+        | Change::LineModified(_)
+        | Change::IdentifierRenamed(_)
+        | Change::ImportMoved(_)
+        | Change::ConstantChanged(_)
+        | Change::ExpressionChanged(_)
+        | Change::WhitespaceAdded(_)
+        | Change::WhitespaceRemoved(_)
+        | Change::DirectoryAdded(_)
+        | Change::DirectoryDeleted(_) => return Ok(None),
     };
     let Some(line) = change.line_edit() else {
         return Ok(None);
@@ -776,12 +765,12 @@ fn incorporated_changes(
 ///
 /// An addition is measured in the new file. A removal is measured in the old file.
 fn line_span<'a>(change: &'a Change, removal: bool, scope: &Scope) -> Option<(usize, &'a str)> {
-    let class = if removal {
-        ChangeClass::LineRemoved
+    let same_kind = if removal {
+        matches!(change, Change::LineRemoved(_))
     } else {
-        ChangeClass::LineAdded
+        matches!(change, Change::LineAdded(_))
     };
-    if change.class() != class || change.scope() != scope {
+    if !same_kind || change.scope() != scope {
         return None;
     }
     let line = change.line_edit()?;
@@ -817,36 +806,24 @@ impl LineAdded {
     }
 }
 
-impl Record for LineAdded {
-    fn kind(&self) -> &'static str {
+impl LineAdded {
+    pub(crate) fn kind(&self) -> &'static str {
         "line-added"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_line(document, &self.body, line_count(&self.body.text) as isize);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn lines_added(&self) -> usize {
+    pub(crate) fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
 }
@@ -884,8 +861,10 @@ impl LineEdit for LineAdded {
     }
 
     fn extend(&mut self, next: &Change) -> bool {
+        let kind = self.kind();
+        let scope = self.scope().clone();
         let new_len = line_count(&self.body.text);
-        extend_following(self, 0, new_len, next)
+        extend_following(kind, &scope, self, 0, new_len, next)
     }
 
     fn rebuild(
@@ -936,42 +915,30 @@ impl NamedBlockAdded {
     }
 }
 
-impl Record for NamedBlockAdded {
-    fn kind(&self) -> &'static str {
+impl NamedBlockAdded {
+    pub(crate) fn kind(&self) -> &'static str {
         "named-block-added"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_line(document, &self.body, line_count(&self.body.text) as isize);
         write_detail(document, "category", self.category.as_str());
         write_detail(document, "name", &self.name);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn lines_added(&self) -> usize {
+    pub(crate) fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
 
-    fn named_block(&self) -> Option<NamedBlock<'_>> {
+    pub(crate) fn named_block(&self) -> Option<NamedBlock<'_>> {
         Some(NamedBlock {
             category: self.category.as_str(),
             name: &self.name,
@@ -1054,43 +1021,31 @@ impl NamedBlockRemoved {
     }
 }
 
-impl Record for NamedBlockRemoved {
-    fn kind(&self) -> &'static str {
+impl NamedBlockRemoved {
+    pub(crate) fn kind(&self) -> &'static str {
         "named-block-removed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         let count = line_count(&self.body.text) as isize;
         write_line(document, &self.body, -count);
         write_detail(document, "category", self.category.as_str());
         write_detail(document, "name", &self.name);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn lines_removed(&self) -> usize {
+    pub(crate) fn lines_removed(&self) -> usize {
         line_count(&self.body.text)
     }
 
-    fn named_block(&self) -> Option<NamedBlock<'_>> {
+    pub(crate) fn named_block(&self) -> Option<NamedBlock<'_>> {
         Some(NamedBlock {
             category: self.category.as_str(),
             name: &self.name,
@@ -1168,37 +1123,25 @@ impl LineRemoved {
     }
 }
 
-impl Record for LineRemoved {
-    fn kind(&self) -> &'static str {
+impl LineRemoved {
+    pub(crate) fn kind(&self) -> &'static str {
         "line-removed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         let count = line_count(&self.body.text) as isize;
         write_line(document, &self.body, -count);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn lines_removed(&self) -> usize {
+    pub(crate) fn lines_removed(&self) -> usize {
         line_count(&self.body.text)
     }
 }
@@ -1236,8 +1179,10 @@ impl LineEdit for LineRemoved {
     }
 
     fn extend(&mut self, next: &Change) -> bool {
+        let kind = self.kind();
+        let scope = self.scope().clone();
         let old_len = line_count(&self.body.text);
-        extend_following(self, old_len, 0, next)
+        extend_following(kind, &scope, self, old_len, 0, next)
     }
 
     fn rebuild(
@@ -1283,32 +1228,20 @@ impl LineModified {
     }
 }
 
-impl Record for LineModified {
-    fn kind(&self) -> &'static str {
+impl LineModified {
+    pub(crate) fn kind(&self) -> &'static str {
         "line-modified"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_line(document, &self.body, 0);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 }
@@ -1346,8 +1279,10 @@ impl LineEdit for LineModified {
     }
 
     fn extend(&mut self, next: &Change) -> bool {
+        let kind = self.kind();
+        let scope = self.scope().clone();
         let count = line_count(&self.body.text);
-        extend_following(self, count, count, next)
+        extend_following(kind, &scope, self, count, count, next)
     }
 
     fn rebuild(

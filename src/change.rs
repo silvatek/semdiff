@@ -1,11 +1,11 @@
 //! The shared shape of every change record, including how apply rebuilds a file
 //! from one.
 //!
-//! Each kind of change is its own type and implements [`Record`]. [`Change`]
-//! is the enum of those kinds, and [`ChangeList`] stores that enum. A match
-//! on [`ChangeClass`] names every kind. A kind that also edits lines, replaces
-//! a file, or removes a directory implements that narrower trait and reveals
-//! it from [`Record`].
+//! Each kind of change is its own struct. [`Change`] is the enum of those
+//! kinds, and [`ChangeList`] stores that enum. Callers use the methods on
+//! [`Change`]. A method that is the same for every kind is written once
+//! there. A kind that also edits lines, replaces a file, or removes a
+//! directory implements that narrower trait, and [`Change`] reveals it.
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -34,195 +34,12 @@ pub(crate) use span::{
     ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
     WhitespaceAdded, WhitespaceRemoved,
 };
-pub(crate) use variants::{Change, ChangeClass};
+pub(crate) use variants::Change;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::filesystem::FileSystem;
 use crate::Strings;
-
-/// What every change kind implements.
-///
-/// [`Change`] stores one of these records. The methods here are the behavior
-/// of that kind. A kind reveals the narrower traits it implements. The
-/// defaults say that this kind does not.
-pub(crate) trait Record {
-    /// The semdif type name, such as `line-removed`.
-    fn kind(&self) -> &'static str;
-
-    /// How widely this change applies.
-    ///
-    /// A change to one file returns that file. A change that covers several
-    /// files returns the directory that limits where it is applied. A change
-    /// of the tree itself returns [`ScopeKind::Global`] unless a narrower scope was stored.
-    fn scope(&self) -> &Scope;
-
-    /// The pair used to order changes before they are written.
-    ///
-    /// A content edit is ordered by its file. A tree change overrides this
-    /// when it is ordered by a path in its details.
-    fn sort_key(&self) -> (&str, &str) {
-        (self.scope().as_str(), "")
-    }
-
-    /// Writes the detail lines, under a `details` key the driver already opened.
-    fn write_details(&self, document: &mut String);
-
-    /// Replays this change on its own.
-    ///
-    /// A content edit is replayed with the other edits of its file, so its
-    /// implementation reports that instead of changing anything.
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String>;
-
-    /// Confirms a recorded hash before [`Record::apply`].
-    ///
-    /// An added, deleted, or renamed file records the SHA-256 of its bytes.
-    /// A mismatch is an error, so apply leaves the tree unchanged. A change
-    /// with no hash succeeds. `--ignore-hash` skips this check and applies
-    /// the change anyway.
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// This change edits lines of its file, when it does.
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        None
-    }
-
-    /// The mutable line edit, when merging needs to append to it.
-    fn line_edit_mut(&mut self) -> Option<&mut dyn LineEdit> {
-        None
-    }
-
-    /// This change is applied with the other edits of its file, when it is.
-    fn content(&self) -> Option<&dyn Content> {
-        None
-    }
-
-    /// The old and new hashes of a changed file, when this change carries them.
-    fn digest(&self) -> Option<&dyn Digest> {
-        None
-    }
-
-    /// The bytes that replace a whole file, when this change carries them.
-    fn replacement(&self) -> Option<&dyn Replacement> {
-        None
-    }
-
-    /// The directory this change removes, when it removes one.
-    fn removed_directory(&self) -> Option<&dyn RemovedDirectory> {
-        None
-    }
-
-    /// The file this change adds, when adding that file must wait for a
-    /// directory at the same path to be removed.
-    fn added_file(&self) -> Option<&dyn AddedFile> {
-        None
-    }
-
-    /// This change moves a file, when it does.
-    ///
-    /// The content comparison reads the old bytes at [`FileMoved::from`] and
-    /// records the edit at [`FileMoved::to`].
-    fn file_move(&self) -> Option<&FileMoved> {
-        None
-    }
-
-    /// This change renames an identifier, when it does.
-    fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
-        None
-    }
-
-    /// The old piece and the new piece, when this change replaces one span.
-    ///
-    /// An identifier rename, a constant change, and an expression change
-    /// record both. A line edit records one side, so it returns none.
-    fn replaced_text(&self) -> Option<(&str, &str)> {
-        None
-    }
-
-    /// The category and identifier of a named block, when this change records one.
-    fn named_block(&self) -> Option<NamedBlock<'_>> {
-        None
-    }
-
-    /// Byte ranges of the old piece on this old line.
-    ///
-    /// `None` means this change is not a span. An empty list means `line` is
-    /// inside a multi-line span and does not hold the piece. A line that must
-    /// hold the piece, and does not, is an error.
-    fn old_ranges(
-        &self,
-        _line_no: usize,
-        _line: &str,
-    ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        Ok(None)
-    }
-
-    /// This change moves an import, when it does.
-    fn import_move(&self) -> Option<ImportMove<'_>> {
-        None
-    }
-
-    /// This change edits `path` when its file batch is applied.
-    ///
-    /// A content change edits the file it names. A directory-scoped rename
-    /// edits every file under that directory.
-    fn edits_file(&self, path: &str) -> bool {
-        self.content().is_some_and(|item| item.file() == path)
-    }
-
-    /// The directory a span rename covers, when the scope names no lines.
-    fn directory_scope(&self) -> Option<&str> {
-        None
-    }
-
-    /// The text this span writes in place of its old ranges.
-    ///
-    /// A whitespace addition returns the inserted spaces and tabs. A
-    /// whitespace removal returns an empty string. A rename, a constant, and
-    /// an expression store both pieces in [`Record::replaced_text`] and
-    /// return none here.
-    fn span_replacement(&self) -> Option<&str> {
-        None
-    }
-
-    /// More lines for the HTML summary, after the scope.
-    ///
-    /// A whitespace span names where it starts, and either the inserted text
-    /// or how many characters were removed.
-    fn summary_note(&self) -> Option<String> {
-        None
-    }
-
-    /// The file this change counts in the summary, when it names one file.
-    ///
-    /// A content edit names its file. An added or deleted file names its path.
-    /// A rename or a move names the path the file has afterwards. A directory
-    /// change and a directory-scoped rename name no file.
-    fn changed_file(&self) -> Option<&str> {
-        self.content()
-            .map(|item| item.file())
-            .filter(|file| !file.is_empty())
-    }
-
-    /// Lines this change adds.
-    ///
-    /// A line addition and a named-block addition add the line count already
-    /// stored on the record. Every other kind adds none.
-    fn lines_added(&self) -> usize {
-        0
-    }
-
-    /// Lines this change removes.
-    ///
-    /// A line removal and a named-block removal remove the line count already
-    /// stored on the record. Every other kind removes none.
-    fn lines_removed(&self) -> usize {
-        0
-    }
-}
 
 /// The names and old lines of one identifier rename.
 ///

@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeClass, ChangeList, LinePlan};
+use crate::change::{Change, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
 use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
@@ -865,7 +865,7 @@ fn rows_of<'a>(
     change: &'a Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    if change.class() == ChangeClass::IdentifierRenamed {
+    if matches!(change, Change::IdentifierRenamed(_)) {
         if let Some(directory) = change.directory_scope() {
             return directory_rename_rows(change, directory, old);
         }
@@ -1031,7 +1031,7 @@ fn modified_row<'a>(
     change: &'a Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if change.class() != ChangeClass::LineModified {
+    if !matches!(change, Change::LineModified(_)) {
         return Ok(None);
     }
     let Some(edit) = change.line_edit() else {
@@ -1124,7 +1124,7 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = span_class(change.class());
+    let class = span_class(change);
     let Some(old) = old else {
         return Ok(Some((
             file,
@@ -1159,26 +1159,26 @@ fn replaced_row<'a>(
 ///
 /// Added whitespace is green and removed whitespace is red. Every other
 /// kind is blue. A caller asks for a span, and a new kind picks its color here.
-fn span_class(class: ChangeClass) -> &'static str {
-    match class {
-        ChangeClass::WhitespaceAdded => "whitespace-added",
-        ChangeClass::WhitespaceRemoved => "whitespace-removed",
-        ChangeClass::FileRenamed
-        | ChangeClass::FileMoved
-        | ChangeClass::FileDeleted
-        | ChangeClass::FileAdded
-        | ChangeClass::FileChanged
-        | ChangeClass::LineAdded
-        | ChangeClass::NamedBlockAdded
-        | ChangeClass::NamedBlockRemoved
-        | ChangeClass::LineRemoved
-        | ChangeClass::LineModified
-        | ChangeClass::IdentifierRenamed
-        | ChangeClass::ImportMoved
-        | ChangeClass::ConstantChanged
-        | ChangeClass::ExpressionChanged
-        | ChangeClass::DirectoryAdded
-        | ChangeClass::DirectoryDeleted => "span-changed",
+fn span_class(change: &Change) -> &'static str {
+    match change {
+        Change::WhitespaceAdded(_) => "whitespace-added",
+        Change::WhitespaceRemoved(_) => "whitespace-removed",
+        Change::FileRenamed(_)
+        | Change::FileMoved(_)
+        | Change::FileDeleted(_)
+        | Change::FileAdded(_)
+        | Change::FileChanged(_)
+        | Change::LineAdded(_)
+        | Change::NamedBlockAdded(_)
+        | Change::NamedBlockRemoved(_)
+        | Change::LineRemoved(_)
+        | Change::LineModified(_)
+        | Change::IdentifierRenamed(_)
+        | Change::ImportMoved(_)
+        | Change::ConstantChanged(_)
+        | Change::ExpressionChanged(_)
+        | Change::DirectoryAdded(_)
+        | Change::DirectoryDeleted(_) => "span-changed",
     }
 }
 
@@ -1353,33 +1353,33 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = match change.class() {
-        ChangeClass::LineAdded => (
+    let (old, new, class) = match change {
+        Change::LineAdded(_) => (
             None,
             Some(text),
             line_class("line-added", edit.is_comment(), edit.is_whitespace()),
         ),
-        ChangeClass::NamedBlockAdded => (None, Some(text), "named-block-added"),
-        ChangeClass::LineRemoved => (
+        Change::NamedBlockAdded(_) => (None, Some(text), "named-block-added"),
+        Change::LineRemoved(_) => (
             Some(text),
             None,
             line_class("line-removed", edit.is_comment(), edit.is_whitespace()),
         ),
-        ChangeClass::NamedBlockRemoved => (Some(text), None, "named-block-removed"),
-        ChangeClass::FileRenamed
-        | ChangeClass::FileMoved
-        | ChangeClass::FileDeleted
-        | ChangeClass::FileAdded
-        | ChangeClass::FileChanged
-        | ChangeClass::LineModified
-        | ChangeClass::IdentifierRenamed
-        | ChangeClass::ImportMoved
-        | ChangeClass::ConstantChanged
-        | ChangeClass::ExpressionChanged
-        | ChangeClass::WhitespaceAdded
-        | ChangeClass::WhitespaceRemoved
-        | ChangeClass::DirectoryAdded
-        | ChangeClass::DirectoryDeleted => return None,
+        Change::NamedBlockRemoved(_) => (Some(text), None, "named-block-removed"),
+        Change::FileRenamed(_)
+        | Change::FileMoved(_)
+        | Change::FileDeleted(_)
+        | Change::FileAdded(_)
+        | Change::FileChanged(_)
+        | Change::LineModified(_)
+        | Change::IdentifierRenamed(_)
+        | Change::ImportMoved(_)
+        | Change::ConstantChanged(_)
+        | Change::ExpressionChanged(_)
+        | Change::WhitespaceAdded(_)
+        | Change::WhitespaceRemoved(_)
+        | Change::DirectoryAdded(_)
+        | Change::DirectoryDeleted(_) => return None,
     };
     let file = change.changed_file()?;
     let (old_line, new_line) = recorded_lines(change);
@@ -1411,23 +1411,23 @@ fn recorded_lines(change: &Change) -> (Option<usize>, Option<usize>) {
         }
         None => (None, None),
     };
-    match change.class() {
-        ChangeClass::LineAdded | ChangeClass::NamedBlockAdded => (None, new),
-        ChangeClass::LineRemoved | ChangeClass::NamedBlockRemoved => (old, None),
-        ChangeClass::LineModified
-        | ChangeClass::IdentifierRenamed
-        | ChangeClass::ConstantChanged
-        | ChangeClass::ExpressionChanged
-        | ChangeClass::WhitespaceAdded
-        | ChangeClass::WhitespaceRemoved => (old, new),
-        ChangeClass::FileRenamed
-        | ChangeClass::FileMoved
-        | ChangeClass::FileDeleted
-        | ChangeClass::FileAdded
-        | ChangeClass::FileChanged
-        | ChangeClass::ImportMoved
-        | ChangeClass::DirectoryAdded
-        | ChangeClass::DirectoryDeleted => (None, None),
+    match change {
+        Change::LineAdded(_) | Change::NamedBlockAdded(_) => (None, new),
+        Change::LineRemoved(_) | Change::NamedBlockRemoved(_) => (old, None),
+        Change::LineModified(_)
+        | Change::IdentifierRenamed(_)
+        | Change::ConstantChanged(_)
+        | Change::ExpressionChanged(_)
+        | Change::WhitespaceAdded(_)
+        | Change::WhitespaceRemoved(_) => (old, new),
+        Change::FileRenamed(_)
+        | Change::FileMoved(_)
+        | Change::FileDeleted(_)
+        | Change::FileAdded(_)
+        | Change::FileChanged(_)
+        | Change::ImportMoved(_)
+        | Change::DirectoryAdded(_)
+        | Change::DirectoryDeleted(_) => (None, None),
     }
 }
 

@@ -16,8 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan,
-    Record, Scope,
+    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -96,30 +95,26 @@ impl IdentifierRenamed {
     }
 }
 
-impl Record for IdentifierRenamed {
-    fn kind(&self) -> &'static str {
+impl IdentifierRenamed {
+    pub(crate) fn kind(&self) -> &'static str {
         "identifier-renamed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
             Extent::Directory { scope } => scope,
         }
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
+    pub(crate) fn content(&self) -> Option<&dyn Content> {
         match &self.extent {
             Extent::Lines { .. } => Some(self),
             Extent::Directory { .. } => None,
         }
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         if let Extent::Lines { new: Some(new), .. } = &self.extent {
             write_plain(document, "new", &new.to_string());
         }
@@ -127,11 +122,11 @@ impl Record for IdentifierRenamed {
         write_detail(document, "newname", &self.newname);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
+    pub(crate) fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
         let Extent::Lines { span, .. } = &self.extent else {
             return None;
         };
@@ -144,11 +139,11 @@ impl Record for IdentifierRenamed {
         })
     }
 
-    fn replaced_text(&self) -> Option<(&str, &str)> {
+    pub(crate) fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.oldname, &self.newname))
     }
 
-    fn old_ranges(
+    pub(crate) fn old_ranges(
         &self,
         line_no: usize,
         line: &str,
@@ -174,7 +169,7 @@ impl Record for IdentifierRenamed {
         Ok(Some(ranges))
     }
 
-    fn edits_file(&self, path: &str) -> bool {
+    pub(crate) fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
             Extent::Lines { span, .. } => span.path() == path,
             Extent::Directory { scope } => scope
@@ -183,7 +178,7 @@ impl Record for IdentifierRenamed {
         }
     }
 
-    fn directory_scope(&self) -> Option<&str> {
+    pub(crate) fn directory_scope(&self) -> Option<&str> {
         match &self.extent {
             Extent::Directory { scope } => scope.directory_path(),
             Extent::Lines { .. } => None,
@@ -372,30 +367,26 @@ impl ImportMoved {
     }
 }
 
-impl Record for ImportMoved {
-    fn kind(&self) -> &'static str {
+impl ImportMoved {
+    pub(crate) fn kind(&self) -> &'static str {
         "import-moved"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
             Extent::Directory { scope } => scope,
         }
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
+    pub(crate) fn content(&self) -> Option<&dyn Content> {
         match &self.extent {
             Extent::Lines { .. } => Some(self),
             Extent::Directory { .. } => None,
         }
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         if let Extent::Lines { new: Some(new), .. } = &self.extent {
             write_plain(document, "new", &new.to_string());
         }
@@ -403,11 +394,11 @@ impl Record for ImportMoved {
         write_detail(document, "newname", &self.newname);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
 
-    fn import_move(&self) -> Option<ImportMove<'_>> {
+    pub(crate) fn import_move(&self) -> Option<ImportMove<'_>> {
         let Extent::Lines { span, .. } = &self.extent else {
             return None;
         };
@@ -420,7 +411,7 @@ impl Record for ImportMoved {
         })
     }
 
-    fn edits_file(&self, path: &str) -> bool {
+    pub(crate) fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
             Extent::Lines { span, .. } => span.path() == path,
             Extent::Directory { scope } => scope
@@ -429,7 +420,7 @@ impl Record for ImportMoved {
         }
     }
 
-    fn directory_scope(&self) -> Option<&str> {
+    pub(crate) fn directory_scope(&self) -> Option<&str> {
         match &self.extent {
             Extent::Directory { scope } => scope.directory_path(),
             Extent::Lines { .. } => None,
@@ -603,28 +594,20 @@ impl ConstantChanged {
     }
 }
 
-impl Record for ConstantChanged {
-    fn kind(&self) -> &'static str {
+impl ConstantChanged {
+    pub(crate) fn kind(&self) -> &'static str {
         "constant-changed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.span
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn replaced_text(&self) -> Option<(&str, &str)> {
+    pub(crate) fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.old_value, &self.new_value))
     }
 
-    fn old_ranges(
+    pub(crate) fn old_ranges(
         &self,
         line_no: usize,
         line: &str,
@@ -644,19 +627,15 @@ impl Record for ConstantChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldvalue", &self.old_value);
         write_detail(document, "newvalue", &self.new_value);
         write_plain(document, "occurrence", &self.occurrence.to_string());
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
-    }
-
-    fn edits_file(&self, path: &str) -> bool {
-        self.span.path() == path
     }
 }
 
@@ -760,28 +739,20 @@ impl ExpressionChanged {
     }
 }
 
-impl Record for ExpressionChanged {
-    fn kind(&self) -> &'static str {
+impl ExpressionChanged {
+    pub(crate) fn kind(&self) -> &'static str {
         "expression-changed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.span
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn replaced_text(&self) -> Option<(&str, &str)> {
+    pub(crate) fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.old_text, &self.new_text))
     }
 
-    fn old_ranges(
+    pub(crate) fn old_ranges(
         &self,
         line_no: usize,
         line: &str,
@@ -796,19 +767,15 @@ impl Record for ExpressionChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldtext", &self.old_text);
         write_detail(document, "newtext", &self.new_text);
         write_plain(document, "occurrence", &self.occurrence.to_string());
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
-    }
-
-    fn edits_file(&self, path: &str) -> bool {
-        self.span.path() == path
     }
 }
 
@@ -914,28 +881,20 @@ impl WhitespaceAdded {
     }
 }
 
-impl Record for WhitespaceAdded {
-    fn kind(&self) -> &'static str {
+impl WhitespaceAdded {
+    pub(crate) fn kind(&self) -> &'static str {
         "whitespace-added"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.place.span
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn span_replacement(&self) -> Option<&str> {
+    pub(crate) fn span_replacement(&self) -> Option<&str> {
         Some(&self.text)
     }
 
-    fn summary_note(&self) -> Option<String> {
+    pub(crate) fn summary_note(&self) -> Option<String> {
         Some(format!(
             "start: {}\ntext: {}",
             self.place.start,
@@ -943,7 +902,7 @@ impl Record for WhitespaceAdded {
         ))
     }
 
-    fn old_ranges(
+    pub(crate) fn old_ranges(
         &self,
         line_no: usize,
         line: &str,
@@ -959,17 +918,13 @@ impl Record for WhitespaceAdded {
         Ok(Some(vec![(at, at)]))
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         self.place.write(document);
         write_detail(document, "text", &self.text);
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
-    }
-
-    fn edits_file(&self, path: &str) -> bool {
-        self.place.span.path() == path
     }
 }
 
@@ -1040,35 +995,27 @@ impl WhitespaceRemoved {
     }
 }
 
-impl Record for WhitespaceRemoved {
-    fn kind(&self) -> &'static str {
+impl WhitespaceRemoved {
+    pub(crate) fn kind(&self) -> &'static str {
         "whitespace-removed"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.place.span
     }
 
-    fn line_edit(&self) -> Option<&dyn LineEdit> {
-        Some(self)
-    }
-
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
-    }
-
-    fn span_replacement(&self) -> Option<&str> {
+    pub(crate) fn span_replacement(&self) -> Option<&str> {
         Some("")
     }
 
-    fn summary_note(&self) -> Option<String> {
+    pub(crate) fn summary_note(&self) -> Option<String> {
         Some(format!(
             "start: {}\ncount: {}",
             self.place.start, self.count
         ))
     }
 
-    fn old_ranges(
+    pub(crate) fn old_ranges(
         &self,
         line_no: usize,
         line: &str,
@@ -1079,17 +1026,13 @@ impl Record for WhitespaceRemoved {
         Ok(Some(vec![(from, to)]))
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         self.place.write(document);
         write_plain(document, "count", &self.count.to_string());
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
-    }
-
-    fn edits_file(&self, path: &str) -> bool {
-        self.place.span.path() == path
     }
 }
 

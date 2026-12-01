@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{Record, RemovedDirectory, Scope};
+use super::{RemovedDirectory, Scope};
 
 use crate::filesystem::FileSystem;
 use crate::semdif::write_detail;
@@ -12,24 +12,24 @@ pub(crate) struct DirectoryAdded {
     pub(crate) path: String,
 }
 
-impl Record for DirectoryAdded {
-    fn kind(&self) -> &'static str {
+impl DirectoryAdded {
+    pub(crate) fn kind(&self) -> &'static str {
         "directory-added"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.path, "")
     }
 
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "path", &self.path);
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.add_directory(source, &self.path)
     }
 }
@@ -39,28 +39,24 @@ pub(crate) struct DirectoryDeleted {
     pub(crate) path: String,
 }
 
-impl Record for DirectoryDeleted {
-    fn kind(&self) -> &'static str {
+impl DirectoryDeleted {
+    pub(crate) fn kind(&self) -> &'static str {
         "directory-deleted"
     }
 
-    fn scope(&self) -> &Scope {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
-    fn sort_key(&self) -> (&str, &str) {
+    pub(crate) fn sort_key(&self) -> (&str, &str) {
         (&self.path, "")
     }
 
-    fn removed_directory(&self) -> Option<&dyn RemovedDirectory> {
-        Some(self)
-    }
-
-    fn write_details(&self, document: &mut String) {
+    pub(crate) fn write_details(&self, document: &mut String) {
         write_detail(document, "path", &self.path);
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+    pub(crate) fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.remove_directory(source, &self.path)
     }
 }
