@@ -222,6 +222,7 @@ Dialects
   - JavaScript (.js)
   - ANSI C (.c, .h)
   - Java (.java)
+  - Go (.go)
 
   The language documentation describes how a dialect reads comments, blocks,
   and names. A file with another extension has no dialect. These files are
@@ -264,7 +265,7 @@ Limitations
   continued attribute or decorator between that line and the block leaves
   the annotation a line edit. An attribute or decorator on the header line,
   pub(in path), or impl<T> leaves the run a line edit. A JavaScript generator
-  written function* leaves the run a line edit. ANSI C lists no annotation
+  written function* leaves the run a line edit. Go and ANSI C list no annotation
   form.
 
   Bytes that are not UTF-8 stay one whole-file replacement. The record stores

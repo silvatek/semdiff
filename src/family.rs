@@ -423,6 +423,57 @@ mod tests {
     }
 
     #[test]
+    fn a_go_declaration_names_the_block_it_opens() {
+        assert_eq!(
+            opened(
+                "src/main.go",
+                "func shifted(n int) int {\n    return n + 1\n}"
+            ),
+            Some((BlockCategory::Function, "shifted".to_string()))
+        );
+        assert_eq!(
+            opened_in(
+                "src/main.go",
+                "func (count Count) step() int {\n    return count.by\n}",
+                ""
+            ),
+            Some((
+                BlockCategory::Method,
+                "step".to_string(),
+                Some("Count".to_string())
+            ))
+        );
+        assert_eq!(
+            opened_in(
+                "src/main.go",
+                "func (count *Count) step() int {\n    return count.by\n}",
+                ""
+            ),
+            Some((
+                BlockCategory::Method,
+                "step".to_string(),
+                Some("Count".to_string())
+            ))
+        );
+        assert_eq!(
+            opened("src/main.go", "type Step struct {\n    by int\n}"),
+            Some((BlockCategory::Structure, "Step".to_string()))
+        );
+        assert_eq!(
+            named_block("src/main.go", "type Reader interface {\n    Read()\n}"),
+            None
+        );
+        assert_eq!(
+            opened_in(
+                "src/main.go",
+                "    func inner() int {\n        return 1\n    }",
+                "func outer() int {"
+            ),
+            Some((BlockCategory::Function, "inner".to_string(), None))
+        );
+    }
+
+    #[test]
     fn an_ansi_c_struct_is_a_structure() {
         assert_eq!(
             opened("src/main.c", "struct Step {\n    int by;\n};"),
