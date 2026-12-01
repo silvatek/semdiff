@@ -1,6 +1,6 @@
 //! How a brace-delimited language opens, closes, and indents a named block.
 //!
-//! C, C++, Rust, Java, and JavaScript share this reader. A dialect supplies
+//! C, C++, Rust, Java, JavaScript, and Go share this reader. A dialect supplies
 //! the comment mark, the identifier characters, the keywords that open a
 //! named block, and whether a c-style function needs a type before its name.
 //! Braces mark a block, so a change of indentation is formatting.
@@ -20,7 +20,9 @@ pub(crate) fn margin_whitespace(old_line: &str, new_line: &str) -> bool {
 /// The named block in `text`, when this dialect's keywords or c-style form say so.
 ///
 /// The keyword form reads the first line for a listed qualifier, a keyword,
-/// and the name. The c-style form reads an identifier immediately before `(`.
+/// and the name. A dialect that sets `func_receivers` also reads
+/// `func (count Count) step()` as a method and `type Step struct` as a
+/// structure. The c-style form reads an identifier immediately before `(`.
 /// `enclosing` is present when the block sits in one of the dialect's method
 /// scopes. The whole text then has to be that one block: the dialect's start
 /// token opens it, the end token closes it, and only whitespace follows the
@@ -35,7 +37,97 @@ pub(super) fn named_block(
     if let Some(opened) = keyword_block(dialect, text) {
         return Some(opened);
     }
+    if let Some(opened) = receiver_or_struct(dialect, text) {
+        return Some(opened);
+    }
     c_style_function(dialect, text, enclosing)
+}
+
+/// A method with a receiver, or a struct opened by `type`, when this dialect records them.
+///
+/// `func (count Count) step()` is a method named `step` on `Count`. The type
+/// is the last identifier inside the parentheses, so a star or a package
+/// prefix is not part of the name. `type Step struct` is a structure. The
+/// word `struct` has to follow the name, so an interface and a type alias
+/// stay line edits. A dialect that clears `func_receivers` has neither form.
+/// The text has to be that one block.
+fn receiver_or_struct(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
+    if !dialect.func_receivers {
+        return None;
+    }
+    let line = text.split('\n').next().unwrap_or("");
+    if !dialect.line_comment.is_empty() && line.trim_start().starts_with(dialect.line_comment) {
+        return None;
+    }
+    if !one_block(dialect, text) || !line_contains_block_start(dialect, line) {
+        return None;
+    }
+    let header = skip_prefixes(dialect, line);
+    method_receiver(dialect, header).or_else(|| struct_type(dialect, header))
+}
+
+/// `func (count Count) step()` in `header`, when `func` is a callable keyword.
+fn method_receiver(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
+    let rest = trim_ascii_blank_start(header);
+    let (keyword, after_keyword) = next_word(&dialect.identifier_characters, rest)?;
+    if !super::keyword_is_callable(dialect, keyword) {
+        return None;
+    }
+    let after_keyword = trim_ascii_blank_start(after_keyword);
+    let inside = after_keyword.strip_prefix('(')?;
+    let close = inside.find(')')?;
+    let type_name = last_identifier(&dialect.identifier_characters, &inside[..close])?;
+    let name = super::identifier_after(&dialect.identifier_characters, &inside[close + 1..])?;
+    Some(NamedBlock {
+        category: BlockCategory::Method,
+        name: name.to_string(),
+        enclosing: Some(type_name.to_string()),
+    })
+}
+
+/// `type Step struct` in `header`.
+fn struct_type(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
+    let rest = trim_ascii_blank_start(header);
+    let (keyword, after_keyword) = next_word(&dialect.identifier_characters, rest)?;
+    if keyword != "type" {
+        return None;
+    }
+    let name = super::identifier_after(&dialect.identifier_characters, after_keyword)?;
+    let name_at = trim_ascii_blank_start(after_keyword);
+    let after_name = &name_at[name.len()..];
+    let followed = super::identifier_after(&dialect.identifier_characters, after_name)?;
+    if followed != "struct" {
+        return None;
+    }
+    Some(NamedBlock {
+        category: BlockCategory::Structure,
+        name: name.to_string(),
+        enclosing: None,
+    })
+}
+
+/// The last identifier in `text`.
+///
+/// A star, a dot, or brackets between names are skipped, so `count *pkg.Count`
+/// yields `Count`.
+fn last_identifier<'a>(characters: &IdentifierCharacters, text: &'a str) -> Option<&'a str> {
+    let mut rest = text;
+    let mut found = None;
+    while !rest.is_empty() {
+        let trimmed = trim_ascii_blank_start(rest);
+        if trimmed.len() != rest.len() {
+            rest = trimmed;
+            continue;
+        }
+        if let Some((word, after)) = next_word(characters, rest) {
+            found = Some(word);
+            rest = after;
+            continue;
+        }
+        let character = rest.chars().next()?;
+        rest = &rest[character.len_utf8()..];
+    }
+    found
 }
 
 /// The keyword block in `text`.

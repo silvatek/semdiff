@@ -11,15 +11,17 @@
 /// Every dialect semdiff knows.
 ///
 /// Each static is defined in its language file.
-const DIALECTS: &[&Dialect] = &[&RUST, &PYTHON, &JAVASCRIPT, &ANSI_C, &JAVA];
+const DIALECTS: &[&Dialect] = &[&RUST, &PYTHON, &JAVASCRIPT, &ANSI_C, &JAVA, &GO];
 
 mod ansi_c;
+mod go;
 mod java;
 mod javascript;
 mod python;
 mod rust;
 
 pub(crate) use ansi_c::ANSI_C;
+pub(crate) use go::GO;
 pub(crate) use java::JAVA;
 pub(crate) use javascript::JAVASCRIPT;
 pub(crate) use python::PYTHON;
@@ -28,7 +30,7 @@ pub(crate) use rust::RUST;
 /// The dialect for a file path, when semdiff knows that language.
 ///
 /// The path's extension is matched. A file with no known extension has no
-/// dialect, so its text is not read as Rust, Python, JavaScript, ANSI C, or Java.
+/// dialect, so its text is not read as Rust, Python, JavaScript, ANSI C, Java, or Go.
 pub(crate) fn dialect_for_path(path: &str) -> Option<&'static Dialect> {
     DIALECTS.iter().copied().find(|dialect| {
         dialect
@@ -122,6 +124,15 @@ pub(crate) struct Dialect {
     /// `int step(int n) {` is a function, and `step() {` is not. A method
     /// scope around either one records a method.
     pub c_fun_type_prefix: bool,
+    /// Whether `func (receiver) name` is a method and `type Name struct` is a structure.
+    ///
+    /// `baseline` clears this. Go sets it. The method name is the identifier
+    /// after the receiver. The receiver's type is the last identifier inside
+    /// the parentheses, so `func (count Count) step()` and
+    /// `func (count *Count) step()` are the method `step` on `Count`. A
+    /// `func` with no receiver stays a function. `struct` has to follow the
+    /// type name, so `type Reader interface` and a type alias stay line edits.
+    pub func_receivers: bool,
     /// Words that take the shape of a c-style function and are not one.
     ///
     /// `if (n) {` is a statement. ANSI C and JavaScript each list the words
@@ -157,8 +168,8 @@ impl Dialect {
     /// The shape is the C family: `//` and `/* */` comments, `{` `}` blocks,
     /// a `"` string escaped by `\`, and the shared identifier characters.
     /// Extensions are empty. Prefixes, the annotation form, named-block
-    /// keywords, method scopes, and c-style functions are off. A semicolon
-    /// after a closing brace is not part of the block. `return` can precede a
+    /// keywords, method scopes, c-style functions, and function receivers are
+    /// off. A semicolon after a closing brace is not part of the block. `return` can precede a
     /// negative integer. Boolean constants and import keywords are unlisted.
     /// A language static replaces the fields that differ.
     pub(crate) const fn baseline() -> Self {
@@ -188,6 +199,7 @@ impl Dialect {
             method_scopes: &[],
             c_style_functions: false,
             c_fun_type_prefix: false,
+            func_receivers: false,
             statement_keywords: &[],
             unary_minus_keywords: &["return"],
             boolean_constants: &[],
@@ -216,7 +228,7 @@ pub(crate) struct IdentifierCharacters {
 /// because its blocks are indentation rather than braces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Family {
-    /// C, C++, Rust, Java, JavaScript, and the other brace-delimited languages.
+    /// C, C++, Rust, Java, JavaScript, Go, and the other brace-delimited languages.
     CFamily,
     /// Python.
     Python,
@@ -361,7 +373,8 @@ pub(crate) enum BlockEdge {
 #[cfg(test)]
 mod tests {
     use super::{
-        dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, JAVA, JAVASCRIPT, PYTHON, RUST,
+        dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, GO, JAVA, JAVASCRIPT, PYTHON,
+        RUST,
     };
 
     #[test]
@@ -381,11 +394,13 @@ mod tests {
         assert_eq!(dialect_for_path("src/main.c"), Some(&ANSI_C));
         assert_eq!(dialect_for_path("src/fib.h"), Some(&ANSI_C));
         assert_eq!(dialect_for_path("src/Main.java"), Some(&JAVA));
+        assert_eq!(dialect_for_path("src/main.go"), Some(&GO));
         assert_eq!(dialect_for_path("notes.txt"), None);
         assert_eq!(dialect_for_path("notes.json"), None);
         assert_eq!(dialect_for_path("main.rs.bak"), None);
         assert_eq!(dialect_for_path("main.js.bak"), None);
         assert_eq!(dialect_for_path("main.c.bak"), None);
         assert_eq!(dialect_for_path("Main.java.bak"), None);
+        assert_eq!(dialect_for_path("main.go.bak"), None);
     }
 }
