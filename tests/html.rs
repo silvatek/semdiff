@@ -103,21 +103,27 @@ const PAGE_WITH_SUMMARY: &str = "\
       background: #e4d0f8;
     }
     .line-added.comment,
-    .line-added.whitespace,
-    .line-removed.comment,
-    .line-removed.whitespace,
-    .line-modified.comment,
-    .line-modified.whitespace,
-    .named-block-added,
-    .named-block-removed,
-    .span-changed {
-      background: #f6e2a8;
+    .line-added.whitespace {
+      background: #d8f5d0;
     }
+    .line-removed.comment,
+    .line-removed.whitespace {
+      background: #f8d0d0;
+    }
+    .line-modified.comment,
+    .line-modified.whitespace {
+      background: #d0e4f8;
+    }
+    .named-block-added,
     .whitespace-added {
       background: #d8f5d0;
     }
+    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
+    }
+    .span-changed {
+      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -160,12 +166,12 @@ const PAGE_WITH_SUMMARY: &str = "\
     <h2>Legend</h2>
     <dl class=\"legend\">
       <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">semantic comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">semantic comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">semantic comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">semantic named block added</dd>
-      <dd class=\"named-block-removed\">semantic named block removed</dd>
-      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -252,21 +258,27 @@ const PAGE_HEADER_ONLY: &str = "\
       background: #e4d0f8;
     }
     .line-added.comment,
-    .line-added.whitespace,
-    .line-removed.comment,
-    .line-removed.whitespace,
-    .line-modified.comment,
-    .line-modified.whitespace,
-    .named-block-added,
-    .named-block-removed,
-    .span-changed {
-      background: #f6e2a8;
+    .line-added.whitespace {
+      background: #d8f5d0;
     }
+    .line-removed.comment,
+    .line-removed.whitespace {
+      background: #f8d0d0;
+    }
+    .line-modified.comment,
+    .line-modified.whitespace {
+      background: #d0e4f8;
+    }
+    .named-block-added,
     .whitespace-added {
       background: #d8f5d0;
     }
+    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
+    }
+    .span-changed {
+      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -300,12 +312,12 @@ const PAGE_HEADER_ONLY: &str = "\
     <h2>Legend</h2>
     <dl class=\"legend\">
       <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">semantic comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">semantic comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">semantic comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">semantic named block added</dd>
-      <dd class=\"named-block-removed\">semantic named block removed</dd>
-      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
@@ -575,21 +587,27 @@ const PAGE_WITH_LINES: &str = "\
       background: #e4d0f8;
     }
     .line-added.comment,
-    .line-added.whitespace,
-    .line-removed.comment,
-    .line-removed.whitespace,
-    .line-modified.comment,
-    .line-modified.whitespace,
-    .named-block-added,
-    .named-block-removed,
-    .span-changed {
-      background: #f6e2a8;
+    .line-added.whitespace {
+      background: #d8f5d0;
     }
+    .line-removed.comment,
+    .line-removed.whitespace {
+      background: #f8d0d0;
+    }
+    .line-modified.comment,
+    .line-modified.whitespace {
+      background: #d0e4f8;
+    }
+    .named-block-added,
     .whitespace-added {
       background: #d8f5d0;
     }
+    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
+    }
+    .span-changed {
+      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -646,12 +664,12 @@ const PAGE_WITH_LINES: &str = "\
     <h2>Legend</h2>
     <dl class=\"legend\">
       <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">semantic comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">semantic comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">semantic comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">semantic named block added</dd>
-      <dd class=\"named-block-removed\">semantic named block removed</dd>
-      <dd><span class=\"span-changed\">semantic identifier, constant, or expression</span></dd>
+      <dd class=\"line-added comment\">comment or whitespace line added</dd>
+      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
+      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
+      <dd class=\"named-block-added\">named block added</dd>
+      <dd class=\"named-block-removed\">named block removed</dd>
+      <dd><span class=\"span-changed\">identifier, constant, or expression changed</span></dd>
       <dd><span class=\"whitespace-added\">whitespace added</span></dd>
       <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>

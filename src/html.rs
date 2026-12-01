@@ -104,21 +104,27 @@ const PAGE_START: &str = "\
       background: #e4d0f8;
     }
     .line-added.comment,
-    .line-added.whitespace,
-    .line-removed.comment,
-    .line-removed.whitespace,
-    .line-modified.comment,
-    .line-modified.whitespace,
-    .named-block-added,
-    .named-block-removed,
-    .span-changed {
-      background: #f6e2a8;
+    .line-added.whitespace {
+      background: #d8f5d0;
     }
+    .line-removed.comment,
+    .line-removed.whitespace {
+      background: #f8d0d0;
+    }
+    .line-modified.comment,
+    .line-modified.whitespace {
+      background: #d0e4f8;
+    }
+    .named-block-added,
     .whitespace-added {
       background: #d8f5d0;
     }
+    .named-block-removed,
     .whitespace-removed {
       background: #f8d0d0;
+    }
+    .span-changed {
+      background: #d0e4f8;
     }
     .line-skipped {
       color: #666;
@@ -290,36 +296,33 @@ fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
 
 /// The key to the colors on the page.
 ///
-/// A semantic change is amber. That includes a named block, a replaced
-/// span, and a line the dialect read as a comment or as whitespace. A
-/// plain-text line is purple. Inserted spaces on a span are green and
-/// deleted spaces are red. Each entry is drawn the way that change is drawn.
-/// A whole line paints the entry. A span paints only the words, so the entry
-/// stays white. The entries share the table's border, sit against one
-/// another, and are only as wide as the longest meaning.
+/// Each entry is the meaning, drawn the way that change is drawn. A whole
+/// line paints the entry. A span paints only the words, so the entry stays
+/// white. The entries share the table's border, sit against one another, and
+/// are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
     write_legend_line(page, "line added, removed or modified", "line-added");
     write_legend_line(
         page,
-        "semantic comment or whitespace line added",
+        "comment or whitespace line added",
         "line-added comment",
     );
     write_legend_line(
         page,
-        "semantic comment or whitespace line removed",
+        "comment or whitespace line removed",
         "line-removed comment",
     );
     write_legend_line(
         page,
-        "semantic comment or whitespace line modified",
+        "comment or whitespace line modified",
         "line-modified comment",
     );
-    write_legend_line(page, "semantic named block added", "named-block-added");
-    write_legend_line(page, "semantic named block removed", "named-block-removed");
+    write_legend_line(page, "named block added", "named-block-added");
+    write_legend_line(page, "named block removed", "named-block-removed");
     write_legend_span(
         page,
-        "semantic identifier, constant, or expression",
+        "identifier, constant, or expression changed",
         "span-changed",
     );
     write_legend_span(page, "whitespace added", "whitespace-added");
@@ -1032,8 +1035,7 @@ fn shown_row<'a>(
 ///
 /// The record stores the new text only. With an old source, the left cell is
 /// each old line the new text replaces. Without that source, the left cell
-/// stays blank. Both filled cells take the modified-line color, or the amber
-/// of a semantic change.
+/// stays blank. Both filled cells take the modified-line color.
 fn modified_row<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
@@ -1169,16 +1171,16 @@ fn replaced_row<'a>(
 
 /// The highlight class for a replaced span.
 ///
-/// A semantic change is amber. Plain text is green when it adds spaces or
-/// tabs and red when it removes them. A removal replaces its range with an
-/// empty string.
+/// A semantic span is blue. Added whitespace is green and removed whitespace
+/// is red. A removal replaces its range with an empty string.
 fn span_class(change: &dyn Change) -> &'static str {
     if change.is_semantic() {
         return "span-changed";
     }
     match change.span_replacement() {
         Some("") => "whitespace-removed",
-        _ => "whitespace-added",
+        Some(_) => "whitespace-added",
+        None => "span-changed",
     }
 }
 
@@ -1326,8 +1328,8 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
 
 /// The highlight class for one whole line.
 ///
-/// A named block is amber. A comment or a whitespace line is amber too,
-/// because the dialect read that line. Any other line is purple.
+/// A named block uses its own class. A comment or a whitespace line uses
+/// the line class for that flag. Any other line uses the plain line class.
 fn whole_line_class(
     change: &dyn Change,
     kind: &'static str,
@@ -1349,8 +1351,8 @@ fn whole_line_class(
 
 /// The highlight class for an added, removed, or modified line.
 ///
-/// A comment or a whitespace line is amber: the dialect read that line. A
-/// line with neither flag is purple.
+/// A comment or a whitespace line keeps the green, red, or blue of that
+/// kind. A line with neither flag is purple.
 fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static str {
     if !comment && !whitespace {
         return kind;
@@ -1371,11 +1373,8 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 
 /// An added or removed line, including a named block.
 ///
-/// A semantic change is amber, whether it is a named block or a line the
-/// dialect read as a comment or as whitespace. A plain-text line is purple.
-/// Which side is filled follows the line counts. The file is the path the
-/// record names. A method's scope still names that file, so the method stays
-/// in the file's section.
+/// The file is the path the record names. A method's scope still names that
+/// file, so the method stays in the file's section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
