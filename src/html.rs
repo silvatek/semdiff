@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeList, LinePlan};
+use crate::change::{Change, ChangeLevel, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
 use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
@@ -860,8 +860,24 @@ fn order_rows(rows: &mut [LineRow<'_>]) {
 /// The rows this change contributes.
 ///
 /// A directory-scoped identifier rename covers every file under that
-/// directory. Every other change contributes at most one row.
+/// directory. Every other span or line contributes at most one row. A file
+/// or a directory is not painted.
 fn rows_of<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    match change.level() {
+        ChangeLevel::Span => span_rows(change, old),
+        ChangeLevel::Line => line_rows(change, old),
+        ChangeLevel::Directory | ChangeLevel::File => Ok(Vec::new()),
+    }
+}
+
+/// The rows for a span.
+///
+/// A directory-scoped rename expands to one row per file. Any other span is
+/// one row, when it records a piece to mark.
+fn span_rows<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
@@ -870,7 +886,21 @@ fn rows_of<'a>(
             return directory_rename_rows(change, directory, old);
         }
     }
-    Ok(shown_row(change, old)?
+    Ok(replaced_row(change, old)?
+        .into_iter()
+        .map(|(file, row)| (file.to_string(), row))
+        .collect())
+}
+
+/// The row for a whole line, when the record stores that line.
+fn line_rows<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    if let Some((file, row)) = modified_row(change, old)? {
+        return Ok(vec![(file.to_string(), row)]);
+    }
+    Ok(added_or_removed(change)
         .into_iter()
         .map(|(file, row)| (file.to_string(), row))
         .collect())
@@ -1010,25 +1040,6 @@ fn rename_row<'a>(
             title: summary.to_string(),
         },
     )))
-}
-
-/// A row the page shows for this change.
-///
-/// A span that records both pieces fills both columns. When the old source is
-/// set, that span is placed in the old line. A modified line puts the new
-/// text on the right, and the old line on the left when that source is set.
-/// An added or removed line fills the side it carries. Anything else is left out.
-fn shown_row<'a>(
-    change: &'a dyn Change,
-    mut old: Option<&mut OldTree<'_>>,
-) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if let Some(row) = replaced_row(change, old.as_deref_mut())? {
-        return Ok(Some(row));
-    }
-    if let Some(row) = modified_row(change, old)? {
-        return Ok(Some(row));
-    }
-    Ok(added_or_removed(change))
 }
 
 /// A line whose new text replaced the old line.

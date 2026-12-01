@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
+    applied_with_its_file, Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit,
+    LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -98,6 +99,10 @@ impl IdentifierRenamed {
 impl Change for IdentifierRenamed {
     fn kind(&self) -> &'static str {
         "identifier-renamed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
     }
 
     fn is_semantic(&self) -> bool {
@@ -380,6 +385,10 @@ impl Change for ImportMoved {
         "import-moved"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -615,6 +624,10 @@ impl Change for ConstantChanged {
         "constant-changed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -776,6 +789,10 @@ impl Change for ExpressionChanged {
         "expression-changed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -934,6 +951,10 @@ impl Change for WhitespaceAdded {
         "whitespace-added"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
     fn scope(&self) -> &Scope {
         &self.place.span
     }
@@ -1058,6 +1079,10 @@ impl WhitespaceRemoved {
 impl Change for WhitespaceRemoved {
     fn kind(&self) -> &'static str {
         "whitespace-removed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
     }
 
     fn scope(&self) -> &Scope {

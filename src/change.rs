@@ -41,6 +41,23 @@ use std::path::Path;
 use crate::filesystem::FileSystem;
 use crate::Strings;
 
+/// The part of the source a change describes.
+///
+/// This is not the scope. A rename limited to a directory is still a span.
+/// The HTML writer paints a line as a whole cell and a span as the changed
+/// characters. A file or a directory is not painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeLevel {
+    /// A directory added to or removed from the tree.
+    Directory,
+    /// A file added, removed, renamed, moved, or replaced as a whole.
+    File,
+    /// A whole line, including a named block.
+    Line,
+    /// A piece of a line, including a rename across a directory.
+    Span,
+}
+
 /// What every change has.
 ///
 /// A list of changes holds `Box<dyn Change>`, so a rename, a line edit, and a
@@ -49,6 +66,9 @@ use crate::Strings;
 pub(crate) trait Change {
     /// The semdif type name, such as `line-removed`.
     fn kind(&self) -> &'static str;
+
+    /// Whether this change is a directory, a file, a line, or a span.
+    fn level(&self) -> ChangeLevel;
 
     /// How widely this change applies.
     ///

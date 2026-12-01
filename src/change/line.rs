@@ -15,7 +15,8 @@
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope,
+    applied_with_its_file, Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock,
+    Scope,
 };
 
 use crate::dialect::BlockCategory;
@@ -832,6 +833,10 @@ impl Change for LineAdded {
         "line-added"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Line
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -953,6 +958,10 @@ impl NamedBlockAdded {
 impl Change for NamedBlockAdded {
     fn kind(&self) -> &'static str {
         "named-block-added"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Line
     }
 
     fn is_semantic(&self) -> bool {
@@ -1077,6 +1086,10 @@ impl Change for NamedBlockRemoved {
         "named-block-removed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Line
+    }
+
     fn is_semantic(&self) -> bool {
         true
     }
@@ -1193,6 +1206,10 @@ impl LineRemoved {
 impl Change for LineRemoved {
     fn kind(&self) -> &'static str {
         "line-removed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Line
     }
 
     fn scope(&self) -> &Scope {
@@ -1312,6 +1329,10 @@ impl LineModified {
 impl Change for LineModified {
     fn kind(&self) -> &'static str {
         "line-modified"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Line
     }
 
     fn scope(&self) -> &Scope {
