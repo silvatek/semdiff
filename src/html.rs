@@ -12,9 +12,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeList, LinePlan};
+use crate::change::{Change, ChangeLevel, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
-use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{self, Header, Preamble, Summary};
 
@@ -322,7 +321,7 @@ fn write_legend(page: &mut String) {
     write_legend_line(page, "named block removed", "named-block-removed");
     write_legend_span(
         page,
-        "identifier, constant, or expression changed",
+        "identifier, import, constant, or expression changed",
         "span-changed",
     );
     write_legend_span(page, "whitespace added", "whitespace-added");
@@ -860,30 +859,60 @@ fn order_rows(rows: &mut [LineRow<'_>]) {
 /// The rows this change contributes.
 ///
 /// A directory-scoped identifier rename covers every file under that
-/// directory. Every other change contributes at most one row.
+/// directory. Every other span or line contributes at most one row. A file
+/// or a directory is not painted.
 fn rows_of<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    if change.kind() == "identifier-renamed" {
-        if let Some(directory) = change.directory_scope() {
-            return directory_rename_rows(change, directory, old);
+    match change.level() {
+        ChangeLevel::Span => span_rows(change, old),
+        ChangeLevel::Line => line_rows(change, old),
+        ChangeLevel::Directory | ChangeLevel::File => Ok(Vec::new()),
+    }
+}
+
+/// The rows for a span.
+///
+/// A directory-scoped span expands to one row per file. Any other span is
+/// one row, when it records a piece to mark.
+fn span_rows<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    if let Some(directory) = change.directory_scope() {
+        if change.replaced_text().is_some() {
+            return directory_rows(change, directory, old);
         }
     }
-    Ok(shown_row(change, old)?
+    Ok(replaced_row(change, old)?
         .into_iter()
         .map(|(file, row)| (file.to_string(), row))
         .collect())
 }
 
-/// Rows for an identifier rename whose scope is a directory.
+/// The row for a whole line, when the record stores that line.
+fn line_rows<'a>(
+    change: &'a dyn Change,
+    old: Option<&mut OldTree<'_>>,
+) -> Result<Vec<(String, LineRow<'a>)>, String> {
+    if let Some((file, row)) = modified_row(change, old)? {
+        return Ok(vec![(file.to_string(), row)]);
+    }
+    Ok(added_or_removed(change)
+        .into_iter()
+        .map(|(file, row)| (file.to_string(), row))
+        .collect())
+}
+
+/// Rows for a directory-scoped rename or import move.
 ///
-/// With an old source, each line under the directory that uses the old name
-/// is one row in that file, and only the name is marked. Without an old
-/// source, the two names are one row under the directory. A file with no
-/// dialect, and a file that is not text, is left out. No occurrence of the
-/// name is an error.
-fn directory_rename_rows<'a>(
+/// With an old source, each line under the directory that holds the old
+/// piece is one row in that file, and only the piece is marked. Without an
+/// old source, the two pieces are one row under the directory. A file with
+/// no dialect, and a file that is not text, is left out. No occurrence of
+/// the piece is an error.
+fn directory_rows<'a>(
     change: &'a dyn Change,
     directory: &str,
     old: Option<&mut OldTree<'_>>,
@@ -892,12 +921,15 @@ fn directory_rename_rows<'a>(
         return Ok(Vec::new());
     };
     let summary = change_summary(change);
+    let class = span_class(change);
     let Some(old) = old else {
-        return Ok(vec![name_row(directory, old_name, new_name, &summary)]);
+        return Ok(vec![name_row(
+            directory, old_name, new_name, &summary, class,
+        )]);
     };
     let mut rows = Vec::new();
     for file in files_under(old, directory)? {
-        rows.extend(rename_rows(&file, old, old_name, new_name, &summary)?);
+        rows.extend(rename_rows(change, &file, old, new_name, &summary, class)?);
     }
     if rows.is_empty() {
         return Err(format!(
@@ -908,12 +940,13 @@ fn directory_rename_rows<'a>(
     Ok(rows)
 }
 
-/// The two names of a directory-scoped rename, when the old source is absent.
+/// The two pieces of a directory-scoped span, when the old source is absent.
 fn name_row<'a>(
     directory: &str,
     old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> (String, LineRow<'a>) {
     (
         directory.to_string(),
@@ -922,7 +955,7 @@ fn name_row<'a>(
             new: Some(Side::Whole(Cow::Borrowed(new_name))),
             old_line: None,
             new_line: None,
-            class: "span-changed",
+            class,
             title: summary.to_string(),
         },
     )
@@ -947,13 +980,14 @@ fn file_under(directory: &str, file: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// One row for each line of `file` that uses `old_name`.
+/// One row for each line of `file` that holds this change's old piece.
 fn rename_rows<'a>(
+    change: &'a dyn Change,
     file: &str,
     old: &mut OldTree<'_>,
-    old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     let Some(lines) = old.text_lines(file)? else {
         return Ok(Vec::new());
@@ -961,31 +995,34 @@ fn rename_rows<'a>(
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         rows.extend(rename_row(
+            change,
             file,
             index + 1,
             line,
-            old_name,
             new_name,
             summary,
+            class,
         )?);
     }
     Ok(rows)
 }
 
-/// The row for one line that uses `old_name`, when it does.
+/// The row for one line that holds the old piece, when it does.
 ///
-/// The new side is that same line with the name replaced, so both columns
+/// The new side is that same line with the piece replaced, so both columns
 /// use `line_no`.
 fn rename_row<'a>(
+    change: &'a dyn Change,
     file: &str,
     line_no: usize,
     line: &str,
-    old_name: &'a str,
     new_name: &'a str,
     summary: &str,
+    class: &'static str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
-    let ranges = name_ranges(file, line, old_name)
-        .map_err(|message| format!("cannot rename {old_name} in {file}: {message}"))?;
+    let Some(ranges) = change.old_ranges(file, line_no, line)? else {
+        return Ok(None);
+    };
     if ranges.is_empty() {
         return Ok(None);
     }
@@ -997,29 +1034,10 @@ fn rename_row<'a>(
             new: Some(Side::Parts(new_parts)),
             old_line: Some(line_no),
             new_line: Some(line_no),
-            class: "span-changed",
+            class,
             title: summary.to_string(),
         },
     )))
-}
-
-/// A row the page shows for this change.
-///
-/// A span that records both pieces fills both columns. When the old source is
-/// set, that span is placed in the old line. A modified line puts the new
-/// text on the right, and the old line on the left when that source is set.
-/// An added or removed line fills the side it carries. Anything else is left out.
-fn shown_row<'a>(
-    change: &'a dyn Change,
-    mut old: Option<&mut OldTree<'_>>,
-) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if let Some(row) = replaced_row(change, old.as_deref_mut())? {
-        return Ok(Some(row));
-    }
-    if let Some(row) = modified_row(change, old)? {
-        return Ok(Some(row));
-    }
-    Ok(added_or_removed(change))
 }
 
 /// A line whose new text replaced the old line.
@@ -1031,20 +1049,25 @@ fn modified_row<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if change.kind() != "line-modified" {
+    let Some(edit) = change.line_edit() else {
+        return Ok(None);
+    };
+    if change.direction() != 0 {
         return Ok(None);
     }
-    let Some(edit) = change.line_edit() else {
-        return Err(format!("{} is missing text", change.kind()));
-    };
     let Some(text) = edit.text() else {
-        return Err(format!("{} is missing text", change.kind()));
+        return Ok(None);
     };
     let Some(file) = change.changed_file() else {
         return Err(format!("{} names no file", change.kind()));
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = line_class("line-modified", edit.is_comment(), edit.is_whitespace());
+    let class = whole_line_class(
+        change,
+        "line-modified",
+        edit.is_comment(),
+        edit.is_whitespace(),
+    );
     let Some(start) = old_line else {
         return Err(format!("line 0 is outside {file}"));
     };
@@ -1124,7 +1147,7 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = span_class(change.kind());
+    let class = span_class(change);
     let Some(old) = old else {
         return Ok(Some((
             file,
@@ -1157,13 +1180,15 @@ fn replaced_row<'a>(
 
 /// The highlight class for a replaced span.
 ///
-/// Added whitespace is green and removed whitespace is red. Every other
-/// span is blue.
-fn span_class(kind: &str) -> &'static str {
-    match kind {
-        "whitespace-added" => "whitespace-added",
-        "whitespace-removed" => "whitespace-removed",
-        _ => "span-changed",
+/// An addition is green and a removal is red. A modification is blue.
+/// Direction `1` adds and direction `-1` removes.
+fn span_class(change: &dyn Change) -> &'static str {
+    if change.direction() > 0 {
+        "whitespace-added"
+    } else if change.direction() < 0 {
+        "whitespace-removed"
+    } else {
+        "span-changed"
     }
 }
 
@@ -1188,7 +1213,7 @@ fn line_sides(
     for line_no in start..=end {
         let line = old.line(file, line_no)?;
         let ranges = change
-            .old_ranges(line_no, &line)?
+            .old_ranges(file, line_no, &line)?
             .ok_or_else(|| format!("line {line_no} is outside {file}"))?;
         if !ranges.is_empty() {
             marked = true;
@@ -1309,6 +1334,29 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
     parts.extend(line);
 }
 
+/// The highlight class for one whole line.
+///
+/// A named block uses its own class. A comment or a whitespace line uses
+/// the line class for that flag. Any other line uses the plain line class.
+fn whole_line_class(
+    change: &dyn Change,
+    kind: &'static str,
+    comment: bool,
+    whitespace: bool,
+) -> &'static str {
+    if change.named_block().is_some() {
+        return if change.direction() > 0 {
+            "named-block-added"
+        } else {
+            "named-block-removed"
+        };
+    }
+    if change.is_semantic() {
+        return line_class(kind, comment, whitespace);
+    }
+    kind
+}
+
 /// The highlight class for an added, removed, or modified line.
 ///
 /// A comment or a whitespace line keeps the green, red, or blue of that
@@ -1338,20 +1386,24 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = match change.kind() {
-        "line-added" => (
-            None,
-            Some(text),
-            line_class("line-added", edit.is_comment(), edit.is_whitespace()),
-        ),
-        "named-block-added" => (None, Some(text), "named-block-added"),
-        "line-removed" => (
-            Some(text),
-            None,
-            line_class("line-removed", edit.is_comment(), edit.is_whitespace()),
-        ),
-        "named-block-removed" => (Some(text), None, "named-block-removed"),
-        _ => return None,
+    let (old, new, class) = if change.direction() > 0 {
+        let class = whole_line_class(
+            change,
+            "line-added",
+            edit.is_comment(),
+            edit.is_whitespace(),
+        );
+        (None, Some(text), class)
+    } else if change.direction() < 0 {
+        let class = whole_line_class(
+            change,
+            "line-removed",
+            edit.is_comment(),
+            edit.is_whitespace(),
+        );
+        (Some(text), None, class)
+    } else {
+        return None;
     };
     let file = change.changed_file()?;
     let (old_line, new_line) = recorded_lines(change);
@@ -1382,12 +1434,12 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     let (old, new) = edit.position();
     let old = nonzero(old);
     let new = nonzero(new);
-    match change.kind() {
-        "line-added" | "named-block-added" => (None, new),
-        "line-removed" | "named-block-removed" => (old, None),
-        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed"
-        | "whitespace-added" | "whitespace-removed" => (old, new),
-        _ => (None, None),
+    if change.level() == ChangeLevel::Line && change.direction() > 0 {
+        (None, new)
+    } else if change.level() == ChangeLevel::Line && change.direction() < 0 {
+        (old, None)
+    } else {
+        (old, new)
     }
 }
 

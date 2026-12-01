@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, AddedFile, Change, Content, Digest, Replacement, Scope};
+use super::{
+    applied_with_its_file, AddedFile, Change, ChangeLevel, Content, Digest, Replacement, Scope,
+};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -22,6 +24,14 @@ pub(crate) struct FileRenamed {
 impl Change for FileRenamed {
     fn kind(&self) -> &'static str {
         "file-renamed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {
@@ -71,6 +81,14 @@ pub(crate) struct FileMoved {
 impl Change for FileMoved {
     fn kind(&self) -> &'static str {
         "file-moved"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {
@@ -123,6 +141,14 @@ impl Change for FileDeleted {
         "file-deleted"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        -1
+    }
+
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -167,6 +193,14 @@ pub(crate) struct FileAdded {
 impl Change for FileAdded {
     fn kind(&self) -> &'static str {
         "file-added"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        1
     }
 
     fn scope(&self) -> &Scope {
@@ -271,6 +305,14 @@ impl FileChanged {
 impl Change for FileChanged {
     fn kind(&self) -> &'static str {
         "file-changed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn direction(&self) -> i8 {
+        0
     }
 
     fn scope(&self) -> &Scope {

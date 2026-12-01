@@ -41,6 +41,23 @@ use std::path::Path;
 use crate::filesystem::FileSystem;
 use crate::Strings;
 
+/// The part of the source a change describes.
+///
+/// This is not the scope. A rename limited to a directory is still a span.
+/// The HTML writer paints a line as a whole cell and a span as the changed
+/// characters. A file or a directory is not painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeLevel {
+    /// A directory added to or removed from the tree.
+    Directory,
+    /// A file added, removed, renamed, moved, or replaced as a whole.
+    File,
+    /// A whole line, including a named block.
+    Line,
+    /// A piece of a line, including a rename across a directory.
+    Span,
+}
+
 /// What every change has.
 ///
 /// A list of changes holds `Box<dyn Change>`, so a rename, a line edit, and a
@@ -49,6 +66,15 @@ use crate::Strings;
 pub(crate) trait Change {
     /// The semdif type name, such as `line-removed`.
     fn kind(&self) -> &'static str;
+
+    /// Whether this change is a directory, a file, a line, or a span.
+    fn level(&self) -> ChangeLevel;
+
+    /// Whether this change adds, removes, or modifies.
+    ///
+    /// `1` adds, `-1` removes, and `0` modifies. The HTML writer uses this
+    /// for a line and for a span. The summary still counts lines separately.
+    fn direction(&self) -> i8;
 
     /// How widely this change applies.
     ///
@@ -135,8 +161,9 @@ pub(crate) trait Change {
 
     /// The old piece and the new piece, when this change replaces one span.
     ///
-    /// An identifier rename, a constant change, and an expression change
-    /// record both. A line edit records one side, so it returns none.
+    /// An identifier rename, an import move, a constant change, and an
+    /// expression change record both. A line edit records one side, so it
+    /// returns none.
     fn replaced_text(&self) -> Option<(&str, &str)> {
         None
     }
@@ -146,13 +173,15 @@ pub(crate) trait Change {
         None
     }
 
-    /// Byte ranges of the old piece on this old line.
+    /// Byte ranges of the old piece on this old line of `path`.
     ///
-    /// `None` means this change is not a span. An empty list means `line` is
-    /// inside a multi-line span and does not hold the piece. A line that must
-    /// hold the piece, and does not, is an error.
+    /// `None` means this change is not a span. An empty list means `line`
+    /// does not hold the piece. A line span that must hold the piece, and
+    /// does not, is an error. A directory span uses `path` as the file under
+    /// that directory.
     fn old_ranges(
         &self,
+        _path: &str,
         _line_no: usize,
         _line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
@@ -220,6 +249,18 @@ pub(crate) trait Change {
     /// stored on the record. Every other kind removes none.
     fn lines_removed(&self) -> usize {
         0
+    }
+
+    /// Whether the dialect understood this change.
+    ///
+    /// A named block, an identifier rename, an import move, a constant, an
+    /// expression, and a span that inserts or deletes spaces do. So does a
+    /// line the dialect read as a comment or as whitespace only. A line the
+    /// dialect did not read that way, and a file or directory change, do not.
+    /// The HTML writer uses this with [`Change::direction`] to choose a
+    /// line's color. A span's color follows its direction.
+    fn is_semantic(&self) -> bool {
+        false
     }
 }
 

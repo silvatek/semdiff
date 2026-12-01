@@ -16,11 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
+    applied_with_its_file, Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit,
+    LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
-use crate::diff::import_line::{import_occurrence, replace_import, replace_import_every};
+use crate::diff::import_line::{
+    import_occurrence, import_range, replace_import, replace_import_every,
+};
 use crate::diff::span_changes::constant::{
     boolean_range, integer_range, is_integer, replace_boolean, replace_integer,
 };
@@ -100,6 +103,18 @@ impl Change for IdentifierRenamed {
         "identifier-renamed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
@@ -149,25 +164,24 @@ impl Change for IdentifierRenamed {
 
     fn old_ranges(
         &self,
+        path: &str,
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let Extent::Lines { span, .. } = &self.extent else {
-            return Ok(None);
+        let (file, single) = match &self.extent {
+            Extent::Lines { span, .. } => (span.path(), span.is_single()),
+            Extent::Directory { .. } => (path, false),
         };
-        let ranges = name_ranges(span.path(), line, &self.oldname).map_err(|message| {
+        let ranges = name_ranges(file, line, &self.oldname).map_err(|message| {
             format!(
-                "cannot rename {} on line {line_no} in {}: {message}",
-                self.oldname,
-                span.path()
+                "cannot rename {} on line {line_no} in {file}: {message}",
+                self.oldname
             )
         })?;
-        if span.is_single() && ranges.len() != 1 {
+        if single && ranges.len() != 1 {
             return Err(format!(
-                "cannot rename {} on line {line_no} in {}: {} does not occur once",
-                self.oldname,
-                span.path(),
-                self.oldname
+                "cannot rename {} on line {line_no} in {file}: {} does not occur once",
+                self.oldname, self.oldname
             ));
         }
         Ok(Some(ranges))
@@ -376,6 +390,18 @@ impl Change for ImportMoved {
         "import-moved"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         match &self.extent {
             Extent::Lines { span, .. } => span,
@@ -404,6 +430,36 @@ impl Change for ImportMoved {
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
+    }
+
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        Some((&self.oldname, &self.newname))
+    }
+
+    fn old_ranges(
+        &self,
+        path: &str,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let (file, single) = match &self.extent {
+            Extent::Lines { span, .. } => (span.path(), span.is_single()),
+            Extent::Directory { .. } => (path, false),
+        };
+        let range = import_range(file, line, &self.oldname).map_err(|message| {
+            format!(
+                "cannot move import {} on line {line_no} in {file}: {message}",
+                self.oldname
+            )
+        })?;
+        match range {
+            Some((start, end)) => Ok(Some(vec![(start, end)])),
+            None if single => Err(format!(
+                "cannot move import {} on line {line_no} in {file}: {} is not the import on this line",
+                self.oldname, self.oldname
+            )),
+            None => Ok(Some(Vec::new())),
+        }
     }
 
     fn import_move(&self) -> Option<ImportMove<'_>> {
@@ -607,6 +663,18 @@ impl Change for ConstantChanged {
         "constant-changed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.span
     }
@@ -625,6 +693,7 @@ impl Change for ConstantChanged {
 
     fn old_ranges(
         &self,
+        _path: &str,
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
@@ -764,6 +833,18 @@ impl Change for ExpressionChanged {
         "expression-changed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.span
     }
@@ -782,6 +863,7 @@ impl Change for ExpressionChanged {
 
     fn old_ranges(
         &self,
+        _path: &str,
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
@@ -918,6 +1000,18 @@ impl Change for WhitespaceAdded {
         "whitespace-added"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        1
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.place.span
     }
@@ -944,6 +1038,7 @@ impl Change for WhitespaceAdded {
 
     fn old_ranges(
         &self,
+        _path: &str,
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
@@ -1044,6 +1139,18 @@ impl Change for WhitespaceRemoved {
         "whitespace-removed"
     }
 
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        -1
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.place.span
     }
@@ -1069,6 +1176,7 @@ impl Change for WhitespaceRemoved {
 
     fn old_ranges(
         &self,
+        _path: &str,
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
@@ -1729,7 +1837,8 @@ fn directory_occurrences_covered(
 mod tests {
     use super::{
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-        IdentifierRenamed, ImportMoved, SourceText,
+        Change, ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
+        WhitespaceAdded, WhitespaceRemoved,
     };
     use crate::change::{ChangeList, Scope};
 
@@ -1778,6 +1887,89 @@ mod tests {
                 .map(str::to_string)
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_span_is_semantic() {
+        let line = Scope::line("src/main.rs", 1);
+        assert!(Change::is_semantic(&rename(1, "alpha", "beta")));
+        assert_eq!(Change::direction(&rename(1, "alpha", "beta")), 0);
+        assert!(Change::is_semantic(&ImportMoved::new(
+            line.clone(),
+            1,
+            "old::Item".to_string(),
+            "new::Item".to_string(),
+        )));
+        assert!(Change::is_semantic(&ConstantChanged::new(
+            line.clone(),
+            1,
+            "1".to_string(),
+            "2".to_string(),
+            1,
+        )));
+        assert!(Change::is_semantic(&ExpressionChanged::new(
+            line.clone(),
+            1,
+            "a + b".to_string(),
+            "a - b".to_string(),
+            1,
+        )));
+        assert!(Change::is_semantic(&WhitespaceAdded::new(
+            line.clone(),
+            1,
+            0,
+            " ".to_string(),
+        )));
+        assert_eq!(
+            Change::direction(&WhitespaceAdded::new(line.clone(), 1, 0, " ".to_string())),
+            1
+        );
+        assert!(Change::is_semantic(&WhitespaceRemoved::new(line, 1, 0, 1)));
+        assert_eq!(
+            Change::direction(&WhitespaceRemoved::new(
+                Scope::line("src/main.rs", 1),
+                1,
+                0,
+                1,
+            )),
+            -1
+        );
+    }
+
+    #[test]
+    fn an_import_move_marks_the_import_name() {
+        let line = "use old::path::Item;";
+        let moved = ImportMoved::new(
+            Scope::line("src/main.rs", 1),
+            1,
+            "old::path::Item".to_string(),
+            "new::place::Item".to_string(),
+        );
+        assert_eq!(
+            Change::replaced_text(&moved),
+            Some(("old::path::Item", "new::place::Item"))
+        );
+        let ranges = Change::old_ranges(&moved, "src/main.rs", 1, line)
+            .expect("range")
+            .expect("span");
+        assert_eq!(&line[ranges[0].0..ranges[0].1], "old::path::Item");
+        assert!(
+            Change::old_ranges(&moved, "src/main.rs", 1, "let item = old::path::Item;").is_err()
+        );
+
+        let directory = ImportMoved::directory(
+            Scope::directory("src"),
+            "old::path::Item".to_string(),
+            "new::place::Item".to_string(),
+        );
+        let ranges = Change::old_ranges(&directory, "src/lib.rs", 1, line)
+            .expect("range")
+            .expect("span");
+        assert_eq!(&line[ranges[0].0..ranges[0].1], "old::path::Item");
+        let absent = Change::old_ranges(&directory, "src/lib.rs", 2, "let item = 1;")
+            .expect("range")
+            .expect("span");
+        assert!(absent.is_empty());
     }
 
     #[test]
