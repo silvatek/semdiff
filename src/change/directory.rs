@@ -38,7 +38,8 @@ impl Change for DirectoryAdded {
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.add_directory(source, &self.path)
+        fs.add_directory(source, &self.path)?;
+        Ok(())
     }
 }
 
@@ -77,7 +78,8 @@ impl Change for DirectoryDeleted {
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.remove_directory(source, &self.path)
+        fs.remove_directory(source, &self.path)?;
+        Ok(())
     }
 }
 

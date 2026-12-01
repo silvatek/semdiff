@@ -3,7 +3,7 @@
 use std::env;
 use std::path::Path;
 
-use crate::filesystem::{FileSystem, StdFileSystem};
+use crate::filesystem::{Error, FileSystem, NodeKind, StdFileSystem};
 use crate::Strings;
 
 /// The path that means the standard stream.
@@ -84,6 +84,10 @@ pub(crate) fn parse_args() -> Command {
             eprintln!("sources must both be files or both be directories");
             std::process::exit(1);
         }
+        Err(CliError::Filesystem(error)) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -93,6 +97,13 @@ enum CliError {
     NotDirectory(String),
     NotFile(String),
     MixedSources,
+    Filesystem(Error),
+}
+
+impl From<Error> for CliError {
+    fn from(error: Error) -> Self {
+        Self::Filesystem(error)
+    }
 }
 
 /// The command described by the arguments.
@@ -166,7 +177,7 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
         if path.is_empty() || found.is_some() {
             return Err(CliError::Usage);
         }
-        if !StdFileSystem::new().is_file(Path::new(path)) {
+        if !is_file(path)? {
             return Err(CliError::NotFile(path.to_string()));
         }
         found = Some(path.to_string());
@@ -200,13 +211,12 @@ fn parse_html(args: Strings) -> Result<Command, CliError> {
     };
     let semdif = paths.remove(0);
     let output = paths.remove(0);
-    let fs = StdFileSystem::new();
     if let Some(old) = &old {
-        if !fs.is_dir(Path::new(old)) {
+        if !is_dir(old)? {
             return Err(CliError::NotDirectory(old.clone()));
         }
     }
-    if semdif != STANDARD_STREAM && !fs.is_file(Path::new(&semdif)) {
+    if semdif != STANDARD_STREAM && !is_file(&semdif)? {
         return Err(CliError::NotFile(semdif));
     }
     Ok(Command::Html {
@@ -244,11 +254,10 @@ fn parse_apply(args: Strings) -> Result<Command, CliError> {
     }
     let semdif = paths.remove(0);
     let source = paths.remove(0);
-    let fs = StdFileSystem::new();
-    if semdif != STANDARD_STREAM && !fs.is_file(Path::new(&semdif)) {
+    if semdif != STANDARD_STREAM && !is_file(&semdif)? {
         return Err(CliError::NotFile(semdif));
     }
-    if !fs.is_dir(Path::new(&source)) {
+    if !is_dir(&source)? {
         return Err(CliError::NotDirectory(source));
     }
     Ok(Command::Apply {
@@ -263,11 +272,9 @@ fn parse_apply(args: Strings) -> Result<Command, CliError> {
 ///
 /// A missing path cannot be compared.
 fn require_source(path: &str) -> Result<(), CliError> {
-    let fs = StdFileSystem::new();
-    if fs.is_file(Path::new(path)) || fs.is_dir(Path::new(path)) {
-        Ok(())
-    } else {
-        Err(CliError::NotSource(path.to_string()))
+    match kind_of(path)? {
+        Some(_) => Ok(()),
+        None => Err(CliError::NotSource(path.to_string())),
     }
 }
 
@@ -275,10 +282,26 @@ fn require_source(path: &str) -> Result<(), CliError> {
 ///
 /// A file and a directory are different comparison units, so they are not paired.
 fn require_same_kind(left: &str, right: &str) -> Result<(), CliError> {
-    let fs = StdFileSystem::new();
-    if fs.is_dir(Path::new(left)) == fs.is_dir(Path::new(right)) {
+    if is_dir(left)? == is_dir(right)? {
         Ok(())
     } else {
         Err(CliError::MixedSources)
     }
+}
+
+/// Whether `path` is a file. A missing path is not.
+fn is_file(path: &str) -> Result<bool, Error> {
+    StdFileSystem::new().is_file(Path::new(path))
+}
+
+/// Whether `path` is a directory. A missing path is not.
+fn is_dir(path: &str) -> Result<bool, Error> {
+    StdFileSystem::new().is_dir(Path::new(path))
+}
+
+/// The file or directory at `path`, or none when the path is absent.
+fn kind_of(path: &str) -> Result<Option<NodeKind>, Error> {
+    StdFileSystem::new()
+        .kind(Path::new(path))
+        .map_err(|source| Error::read(Path::new(path), source))
 }
