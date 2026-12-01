@@ -1182,16 +1182,15 @@ fn replaced_row<'a>(
 
 /// The highlight class for a replaced span.
 ///
-/// A semantic span is blue. Added whitespace is green and removed whitespace
-/// is red. An addition has direction `1` and a removal has direction `-1`.
+/// An addition is green and a removal is red. A modification is blue.
+/// Direction `1` adds and direction `-1` removes.
 fn span_class(change: &dyn Change) -> &'static str {
-    if change.is_semantic() || change.direction() == 0 {
-        return "span-changed";
-    }
-    if change.direction() < 0 {
+    if change.direction() > 0 {
+        "whitespace-added"
+    } else if change.direction() < 0 {
         "whitespace-removed"
     } else {
-        "whitespace-added"
+        "span-changed"
     }
 }
 

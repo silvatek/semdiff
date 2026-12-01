@@ -975,6 +975,10 @@ impl Change for WhitespaceAdded {
         1
     }
 
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
     fn scope(&self) -> &Scope {
         &self.place.span
     }
@@ -1107,6 +1111,10 @@ impl Change for WhitespaceRemoved {
 
     fn direction(&self) -> i8 {
         -1
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
     }
 
     fn scope(&self) -> &Scope {
@@ -1847,7 +1855,7 @@ mod tests {
     }
 
     #[test]
-    fn a_span_that_names_code_is_semantic() {
+    fn a_span_is_semantic() {
         let line = Scope::line("src/main.rs", 1);
         assert!(Change::is_semantic(&rename(1, "alpha", "beta")));
         assert_eq!(Change::direction(&rename(1, "alpha", "beta")), 0);
@@ -1871,7 +1879,7 @@ mod tests {
             "a - b".to_string(),
             1,
         )));
-        assert!(!Change::is_semantic(&WhitespaceAdded::new(
+        assert!(Change::is_semantic(&WhitespaceAdded::new(
             line.clone(),
             1,
             0,
@@ -1881,7 +1889,7 @@ mod tests {
             Change::direction(&WhitespaceAdded::new(line.clone(), 1, 0, " ".to_string())),
             1
         );
-        assert!(!Change::is_semantic(&WhitespaceRemoved::new(line, 1, 0, 1)));
+        assert!(Change::is_semantic(&WhitespaceRemoved::new(line, 1, 0, 1)));
         assert_eq!(
             Change::direction(&WhitespaceRemoved::new(
                 Scope::line("src/main.rs", 1),

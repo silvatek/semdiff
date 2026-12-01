@@ -248,15 +248,14 @@ pub(crate) trait Change {
         0
     }
 
-    /// Whether this change describes the code rather than the raw text.
+    /// Whether the dialect understood this change.
     ///
-    /// A named block, an identifier rename, an import move, a constant, and
-    /// an expression do. So does a line the dialect read as a comment or as
-    /// whitespace only: the dialect understood that line. A line the dialect
-    /// did not read that way, a span that only inserts or deletes spaces, and
-    /// a file or directory change describe the text or the tree. A caller
-    /// that paints the change uses this, together with [`Change::direction`],
-    /// to choose a color.
+    /// A named block, an identifier rename, an import move, a constant, an
+    /// expression, and a span that inserts or deletes spaces do. So does a
+    /// line the dialect read as a comment or as whitespace only. A line the
+    /// dialect did not read that way, and a file or directory change, do not.
+    /// The HTML writer uses this with [`Change::direction`] to choose a
+    /// line's color. A span's color follows its direction.
     fn is_semantic(&self) -> bool {
         false
     }
