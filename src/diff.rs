@@ -86,9 +86,9 @@ pub(crate) fn find_differences(
         &right_files,
     ));
     directory_changes::place_replacement_files(&mut changes);
-    let right_root = fs.source_base(Path::new(&sources.right));
+    let right_root = fs.source_base(Path::new(&sources.right))?;
     let right_texts = source_texts(fs, right_root, &paired_files, &changes, ComparedSide::Right)?;
-    let left_root = fs.source_base(Path::new(&sources.left));
+    let left_root = fs.source_base(Path::new(&sources.left))?;
     let old_paths = changes.old_text_paths(&left_files);
     let texts = source_texts(fs, left_root, &old_paths, &changes, ComparedSide::Left)?;
     whitespace_match_adjustment(&right_texts, &texts, &mut changes);

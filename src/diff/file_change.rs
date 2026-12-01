@@ -30,8 +30,8 @@ pub(crate) fn file_changes(
     left_only: &[String],
     right_only: &[String],
 ) -> Result<ChangeList, String> {
-    let left_root = fs.source_base(Path::new(&sources.left));
-    let right_root = fs.source_base(Path::new(&sources.right));
+    let left_root = fs.source_base(Path::new(&sources.left))?;
+    let right_root = fs.source_base(Path::new(&sources.right))?;
     let mut left_by_path = HashMap::<&str, [u8; 32]>::new();
     let mut left_hashes = HashMap::<[u8; 32], Vec<&String>>::new();
     for path in left_only {
@@ -140,8 +140,8 @@ pub(crate) fn paired_changes(
     paired_files: &[String],
     recorded: &ChangeList,
 ) -> Result<ChangeList, String> {
-    let left_root = fs.source_base(Path::new(&sources.left));
-    let right_root = fs.source_base(Path::new(&sources.right));
+    let left_root = fs.source_base(Path::new(&sources.left))?;
+    let right_root = fs.source_base(Path::new(&sources.right))?;
     let mut changes = ChangeList::new();
     for path in paired_files {
         changes.append(paired_change(fs, left_root, right_root, path, recorded)?);

@@ -11,7 +11,7 @@ mod help;
 mod html;
 mod semdif;
 
-pub use filesystem::{FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
+pub use filesystem::{Error, FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
 
 pub(crate) use args::Sources;
 

@@ -20,16 +20,154 @@ pub enum NodeKind {
     Directory,
 }
 
+/// A filesystem operation that failed.
+///
+/// The text is the sentence the command prints. An operating-system failure
+/// keeps that error as its source, so the path and the cause stay together.
+#[derive(Debug)]
+pub enum Error {
+    /// Reading or stating `path` failed.
+    Read { path: PathBuf, source: io::Error },
+    /// Writing `path` failed.
+    Write { path: PathBuf, source: io::Error },
+    /// Deleting the file at `path` failed.
+    Delete { path: PathBuf, source: io::Error },
+    /// Moving `from` to `to` failed.
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+        source: io::Error,
+    },
+    /// Creating the directory at `path` failed.
+    Create { path: PathBuf, source: io::Error },
+    /// Removing the directory at `path` failed.
+    Remove { path: PathBuf, source: io::Error },
+    /// `path` has no file name to record.
+    Name { path: PathBuf },
+    /// `path` is not under the root it was walked from.
+    Relativize { path: PathBuf },
+    /// A change path leaves the source directory.
+    Outside { relative: String },
+}
+
+impl Error {
+    pub(crate) fn read(path: &Path, source: io::Error) -> Self {
+        Self::Read {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn write(path: &Path, source: io::Error) -> Self {
+        Self::Write {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn delete(path: &Path, source: io::Error) -> Self {
+        Self::Delete {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn rename(from: &Path, to: &Path, source: io::Error) -> Self {
+        Self::Rename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            source,
+        }
+    }
+
+    fn create(path: &Path, source: io::Error) -> Self {
+        Self::Create {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn remove(path: &Path, source: io::Error) -> Self {
+        Self::Remove {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+
+    fn name(path: &Path) -> Self {
+        Self::Name {
+            path: path.to_path_buf(),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read { path, source } => {
+                write!(formatter, "cannot read {}: {source}", path.display())
+            }
+            Self::Write { path, source } => {
+                write!(formatter, "cannot write {}: {source}", path.display())
+            }
+            Self::Delete { path, source } => {
+                write!(formatter, "cannot delete {}: {source}", path.display())
+            }
+            Self::Rename { from, to, source } => write!(
+                formatter,
+                "cannot rename {} to {}: {source}",
+                from.display(),
+                to.display()
+            ),
+            Self::Create { path, source } => {
+                write!(formatter, "cannot create {}: {source}", path.display())
+            }
+            Self::Remove { path, source } => {
+                write!(formatter, "cannot remove {}: {source}", path.display())
+            }
+            Self::Name { path } => write!(formatter, "cannot name {}", path.display()),
+            Self::Relativize { path } => {
+                write!(formatter, "cannot relativize {}", path.display())
+            }
+            Self::Outside { relative } => write!(
+                formatter,
+                "change path must stay inside the source directory: {relative}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read { source, .. }
+            | Self::Write { source, .. }
+            | Self::Delete { source, .. }
+            | Self::Rename { source, .. }
+            | Self::Create { source, .. }
+            | Self::Remove { source, .. } => Some(source),
+            Self::Name { .. } | Self::Relativize { .. } | Self::Outside { .. } => None,
+        }
+    }
+}
+
+impl From<Error> for String {
+    fn from(error: Error) -> Self {
+        error.to_string()
+    }
+}
+
 /// The operations compare and apply perform on a tree.
 ///
-/// `kind` is `Ok(None)` when the path is absent. A `kind` error counts as neither
-/// a file nor a directory. `read` drains [`FileSystem::open`]. `read_text` is that
-/// read decoded as UTF-8. [`FileSystem::ignores`] lists relative paths a source
-/// walk leaves out. An entry matches that path and everything under it.
-/// `create_dir` creates missing parents. `remove_dir` removes an empty directory
-/// and fails when the directory still contains something. `rename` moves a file.
-/// The edit methods reject a path that leaves the source. `write_file` and
-/// `rename_file` create the destination's parent and leave the source root alone.
+/// `kind` is `Ok(None)` when the path is absent. `is_file` and `is_dir` return
+/// a `kind` error instead of treating it as absence. `read` drains
+/// [`FileSystem::open`]. `read_text` is that read decoded as UTF-8.
+/// [`FileSystem::ignores`] lists relative paths a source walk leaves out. An
+/// entry matches that path and everything under it. `create_dir` creates
+/// missing parents. `remove_dir` removes an empty directory and fails when the
+/// directory still contains something. `rename` moves a file. The edit methods
+/// reject a path that leaves the source. `write_file` and `rename_file` create
+/// the destination's parent and leave the source root alone.
 pub trait FileSystem {
     fn kind(&self, path: &Path) -> io::Result<Option<NodeKind>>;
 
@@ -76,14 +214,24 @@ pub trait FileSystem {
         Ok(hasher.finalize().into())
     }
 
-    /// Whether `kind` reports a file. An error counts as no.
-    fn is_file(&self, path: &Path) -> bool {
-        matches!(self.kind(path).ok().flatten(), Some(NodeKind::File))
+    /// Whether `kind` reports a file.
+    ///
+    /// Absence is `Ok(false)`. A `kind` error is returned with `path`.
+    fn is_file(&self, path: &Path) -> Result<bool, Error> {
+        match self.kind(path) {
+            Ok(kind) => Ok(kind == Some(NodeKind::File)),
+            Err(source) => Err(Error::read(path, source)),
+        }
     }
 
-    /// Whether `kind` reports a directory. An error counts as no.
-    fn is_dir(&self, path: &Path) -> bool {
-        matches!(self.kind(path).ok().flatten(), Some(NodeKind::Directory))
+    /// Whether `kind` reports a directory.
+    ///
+    /// Absence is `Ok(false)`. A `kind` error is returned with `path`.
+    fn is_dir(&self, path: &Path) -> Result<bool, Error> {
+        match self.kind(path) {
+            Ok(kind) => Ok(kind == Some(NodeKind::Directory)),
+            Err(source) => Err(Error::read(path, source)),
+        }
     }
 
     /// Whether a source-relative path is covered by [`FileSystem::ignores`].
@@ -99,13 +247,15 @@ pub trait FileSystem {
     /// The directory from which a source's relative paths are read.
     ///
     /// A single file and a directory tree can then be read in the same way.
-    fn source_base<'a>(&self, path: &'a Path) -> &'a Path {
-        if self.is_file(path) {
-            path.parent()
+    /// A `kind` error is the same error [`FileSystem::is_file`] returns.
+    fn source_base<'a>(&self, path: &'a Path) -> Result<&'a Path, Error> {
+        if self.is_file(path)? {
+            Ok(path
+                .parent()
                 .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or(Path::new("."))
+                .unwrap_or(Path::new(".")))
         } else {
-            path
+            Ok(path)
         }
     }
 
@@ -113,11 +263,9 @@ pub trait FileSystem {
     ///
     /// A directory contributes the files under it, and a file contributes itself.
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
-    fn collect_files(&self, root: &Path) -> Result<Strings, String> {
-        if self.is_file(root) {
-            let name = root
-                .file_name()
-                .ok_or_else(|| format!("cannot name {}", root.display()))?;
+    fn collect_files(&self, root: &Path) -> Result<Strings, Error> {
+        if self.is_file(root)? {
+            let name = root.file_name().ok_or_else(|| Error::name(root))?;
             return Ok(vec![name.to_string_lossy().into_owned()]);
         }
         let mut files = Vec::new();
@@ -129,8 +277,8 @@ pub trait FileSystem {
     ///
     /// Empty directories are part of the tree even though they contain no files.
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
-    fn collect_directories(&self, root: &Path) -> Result<Strings, String> {
-        if self.is_file(root) {
+    fn collect_directories(&self, root: &Path) -> Result<Strings, Error> {
+        if self.is_file(root)? {
             return Ok(Vec::new());
         }
         let mut directories = Vec::new();
@@ -141,55 +289,50 @@ pub trait FileSystem {
     /// Writes one file in the source directory.
     ///
     /// An added file is created. A changed file is replaced with the recorded bytes.
-    fn write_file(&self, root: &Path, relative: &str, contents: &[u8]) -> Result<(), String> {
+    fn write_file(&self, root: &Path, relative: &str, contents: &[u8]) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         create_parent(self, root, &path)?;
         self.write(&path, contents)
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))
+            .map_err(|source| Error::write(&path, source))
     }
 
     /// Removes one file from the source directory.
     ///
     /// The semdif records the path relative to that directory.
-    fn delete_file(&self, root: &Path, relative: &str) -> Result<(), String> {
+    fn delete_file(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_file(&path)
-            .map_err(|error| format!("cannot delete {}: {error}", path.display()))
+            .map_err(|source| Error::delete(&path, source))
     }
 
     /// Moves one file inside the source directory.
     ///
     /// The semdif records the old and new paths relative to that directory.
-    fn rename_file(&self, root: &Path, from: &str, to: &str) -> Result<(), String> {
+    fn rename_file(&self, root: &Path, from: &str, to: &str) -> Result<(), Error> {
         let from_path = path_inside(root, from)?;
         let to_path = path_inside(root, to)?;
         create_parent(self, root, &to_path)?;
-        self.rename(&from_path, &to_path).map_err(|error| {
-            format!(
-                "cannot rename {} to {}: {error}",
-                from_path.display(),
-                to_path.display()
-            )
-        })
+        self.rename(&from_path, &to_path)
+            .map_err(|source| Error::rename(&from_path, &to_path, source))
     }
 
     /// Creates one directory in the source.
     ///
     /// The semdif records an empty directory that exists only on the other side.
-    fn add_directory(&self, root: &Path, relative: &str) -> Result<(), String> {
+    fn add_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.create_dir(&path)
-            .map_err(|error| format!("cannot create {}: {error}", path.display()))
+            .map_err(|source| Error::create(&path, source))
     }
 
     /// Removes one empty directory from the source.
     ///
     /// Files inside it have already been moved or deleted. A directory that still
     /// holds something is left in place and reported.
-    fn remove_directory(&self, root: &Path, relative: &str) -> Result<(), String> {
+    fn remove_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_dir(&path)
-            .map_err(|error| format!("cannot remove {}: {error}", path.display()))
+            .map_err(|source| Error::remove(&path, source))
     }
 
     /// The whole contents of a file, decoded as UTF-8.
@@ -464,10 +607,10 @@ fn visit_files(
     root: &Path,
     dir: &Path,
     files: &mut Strings,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+        .map_err(|source| Error::read(dir, source))?;
     for (name, kind) in entries {
         let path = dir.join(&name);
         let relative = relative_to(root, &path)?;
@@ -487,10 +630,10 @@ fn visit_directories(
     root: &Path,
     dir: &Path,
     directories: &mut Strings,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+        .map_err(|source| Error::read(dir, source))?;
     for (name, kind) in entries {
         if kind != NodeKind::Directory {
             continue;
@@ -506,18 +649,18 @@ fn visit_directories(
     Ok(())
 }
 
-fn relative_to(root: &Path, path: &Path) -> Result<String, String> {
-    let relative = path
-        .strip_prefix(root)
-        .map_err(|_| format!("cannot relativize {}", path.display()))?;
+fn relative_to(root: &Path, path: &Path) -> Result<String, Error> {
+    let relative = path.strip_prefix(root).map_err(|_| Error::Relativize {
+        path: path.to_path_buf(),
+    })?;
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
-fn create_parent(fs: &(impl FileSystem + ?Sized), root: &Path, path: &Path) -> Result<(), String> {
+fn create_parent(fs: &(impl FileSystem + ?Sized), root: &Path, path: &Path) -> Result<(), Error> {
     if let Some(parent) = path.parent() {
         if parent != root && !parent.as_os_str().is_empty() {
             fs.create_dir(parent)
-                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+                .map_err(|source| Error::create(parent, source))?;
         }
     }
     Ok(())
@@ -526,7 +669,7 @@ fn create_parent(fs: &(impl FileSystem + ?Sized), root: &Path, path: &Path) -> R
 /// A path that stays inside the source directory.
 ///
 /// Change paths come from the semdif file, so a path that leaves the directory is rejected.
-pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, Error> {
     let path = Path::new(relative);
     if relative.is_empty()
         || path.is_absolute()
@@ -534,9 +677,9 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, String
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(format!(
-            "change path must stay inside the source directory: {relative}"
-        ));
+        return Err(Error::Outside {
+            relative: relative.to_string(),
+        });
     }
     Ok(root.join(path))
 }
@@ -688,5 +831,67 @@ mod tests {
         assert!(fs.is_ignored("target/skip.txt"));
         assert!(fs.is_ignored("build.txt"));
         assert!(!fs.is_ignored("src/main.rs"));
+    }
+
+    /// A filesystem whose `kind` always fails.
+    ///
+    /// `collect_files` must report that failure. Falling through to `read_dir`
+    /// would name a different operation.
+    struct Unreadable;
+
+    impl FileSystem for Unreadable {
+        fn kind(&self, _path: &Path) -> io::Result<Option<NodeKind>> {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "permission denied",
+            ))
+        }
+
+        fn read_dir(&self, path: &Path) -> io::Result<Vec<(String, NodeKind)>> {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("read_dir {}", path.display()),
+            ))
+        }
+
+        fn open(&self, _path: &Path) -> io::Result<Box<dyn Read>> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn write(&self, _path: &Path, _bytes: &[u8]) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn create_dir(&self, _path: &Path) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn remove_file(&self, _path: &Path) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn remove_dir(&self, _path: &Path) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::Other, "unused"))
+        }
+
+        fn ignores(&self) -> &[String] {
+            &[]
+        }
+    }
+
+    #[test]
+    fn a_root_that_cannot_be_stated_reports_that_error() {
+        let fs = Unreadable;
+        let error = fs.collect_files(Path::new("secret")).unwrap_err();
+        assert_eq!(error.to_string(), "cannot read secret: permission denied");
+        let Error::Read { path, source } = error else {
+            panic!("stat failure was reported as another error");
+        };
+        assert_eq!(path, Path::new("secret"));
+        assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
     }
 }
