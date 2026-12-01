@@ -859,6 +859,10 @@ impl Change for LineAdded {
     fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
+
+    fn is_semantic(&self) -> bool {
+        self.body.is_comment || self.body.is_whitespace
+    }
 }
 
 impl Content for LineAdded {
@@ -1219,6 +1223,10 @@ impl Change for LineRemoved {
     fn lines_removed(&self) -> usize {
         line_count(&self.body.text)
     }
+
+    fn is_semantic(&self) -> bool {
+        self.body.is_comment || self.body.is_whitespace
+    }
 }
 
 impl Content for LineRemoved {
@@ -1329,6 +1337,10 @@ impl Change for LineModified {
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
+
+    fn is_semantic(&self) -> bool {
+        self.body.is_comment || self.body.is_whitespace
+    }
 }
 
 impl Content for LineModified {
@@ -1387,9 +1399,10 @@ impl LineEdit for LineModified {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ChangeList, Scope, SourceText};
+    use super::super::{Change, ChangeList, Scope, SourceText};
     use super::{
-        merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineRemoved,
+        merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
+        LineRemoved,
     };
 
     /// A change list holding these changes, in order.
@@ -1444,6 +1457,31 @@ mod tests {
             is_comment,
             is_whitespace,
         )
+    }
+
+    /// A modified line.
+    fn modified(text: &str, is_comment: bool, is_whitespace: bool) -> LineModified {
+        LineModified::new(
+            Scope::file("src/main.rs"),
+            1,
+            1,
+            text.to_string(),
+            is_comment,
+            is_whitespace,
+        )
+    }
+
+    #[test]
+    fn a_comment_or_whitespace_line_is_semantic() {
+        assert!(added(1, "// note", true, false).is_semantic());
+        assert!(added(1, "", false, true).is_semantic());
+        assert!(added(1, "// note", true, true).is_semantic());
+        assert!(!added(1, "let n = 1;", false, false).is_semantic());
+        assert!(removed(1, "// gone", true, false).is_semantic());
+        assert!(!removed(1, "let n = 1;", false, false).is_semantic());
+        assert!(modified("// note", true, false).is_semantic());
+        assert!(modified("", false, true).is_semantic());
+        assert!(!modified("let n = 1;", false, false).is_semantic());
     }
 
     #[test]

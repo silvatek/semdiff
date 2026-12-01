@@ -104,17 +104,11 @@ const PAGE_START: &str = "\
       background: #e4d0f8;
     }
     .line-added.comment,
-    .line-added.whitespace {
-      background: #d8f5d0;
-    }
+    .line-added.whitespace,
     .line-removed.comment,
-    .line-removed.whitespace {
-      background: #f8d0d0;
-    }
+    .line-removed.whitespace,
     .line-modified.comment,
-    .line-modified.whitespace {
-      background: #d0e4f8;
-    }
+    .line-modified.whitespace,
     .named-block-added,
     .named-block-removed,
     .span-changed {
@@ -296,28 +290,29 @@ fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
 
 /// The key to the colors on the page.
 ///
-/// A semantic change is amber. A plain-text line is purple, or green, red,
-/// or blue when it is a comment or only whitespace. Inserted spaces are
-/// green and deleted spaces are red. Each entry is drawn the way that change
-/// is drawn. A whole line paints the entry. A span paints only the words, so
-/// the entry stays white. The entries share the table's border, sit against
-/// one another, and are only as wide as the longest meaning.
+/// A semantic change is amber. That includes a named block, a replaced
+/// span, and a line the dialect read as a comment or as whitespace. A
+/// plain-text line is purple. Inserted spaces on a span are green and
+/// deleted spaces are red. Each entry is drawn the way that change is drawn.
+/// A whole line paints the entry. A span paints only the words, so the entry
+/// stays white. The entries share the table's border, sit against one
+/// another, and are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
     write_legend_line(page, "line added, removed or modified", "line-added");
     write_legend_line(
         page,
-        "comment or whitespace line added",
+        "semantic comment or whitespace line added",
         "line-added comment",
     );
     write_legend_line(
         page,
-        "comment or whitespace line removed",
+        "semantic comment or whitespace line removed",
         "line-removed comment",
     );
     write_legend_line(
         page,
-        "comment or whitespace line modified",
+        "semantic comment or whitespace line modified",
         "line-modified comment",
     );
     write_legend_line(page, "semantic named block added", "named-block-added");
@@ -1056,11 +1051,12 @@ fn modified_row<'a>(
         return Err(format!("{} names no file", change.kind()));
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = if change.is_semantic() {
-        "span-changed"
-    } else {
-        line_class("line-modified", edit.is_comment(), edit.is_whitespace())
-    };
+    let class = whole_line_class(
+        change,
+        "line-modified",
+        edit.is_comment(),
+        edit.is_whitespace(),
+    );
     let Some(start) = old_line else {
         return Err(format!("line 0 is outside {file}"));
     };
@@ -1328,10 +1324,33 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
     parts.extend(line);
 }
 
+/// The highlight class for one whole line.
+///
+/// A named block is amber. A comment or a whitespace line is amber too,
+/// because the dialect read that line. Any other line is purple.
+fn whole_line_class(
+    change: &dyn Change,
+    kind: &'static str,
+    comment: bool,
+    whitespace: bool,
+) -> &'static str {
+    if change.named_block().is_some() {
+        return if change.lines_added() > 0 {
+            "named-block-added"
+        } else {
+            "named-block-removed"
+        };
+    }
+    if change.is_semantic() {
+        return line_class(kind, comment, whitespace);
+    }
+    kind
+}
+
 /// The highlight class for an added, removed, or modified line.
 ///
-/// A comment or a whitespace line keeps the green, red, or blue of that
-/// kind. A line with neither flag is purple.
+/// A comment or a whitespace line is amber: the dialect read that line. A
+/// line with neither flag is purple.
 fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static str {
     if !comment && !whitespace {
         return kind;
@@ -1352,27 +1371,29 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 
 /// An added or removed line, including a named block.
 ///
-/// A semantic change is amber. A plain-text line uses the line color,
-/// including the paler color of a comment or a whitespace line. Which side
-/// is filled follows the line counts. The file is the path the record names.
-/// A method's scope still names that file, so the method stays in the file's
-/// section.
+/// A semantic change is amber, whether it is a named block or a line the
+/// dialect read as a comment or as whitespace. A plain-text line is purple.
+/// Which side is filled follows the line counts. The file is the path the
+/// record names. A method's scope still names that file, so the method stays
+/// in the file's section.
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
     let (old, new, class) = if change.lines_added() > 0 {
-        let class = if change.is_semantic() {
-            "named-block-added"
-        } else {
-            line_class("line-added", edit.is_comment(), edit.is_whitespace())
-        };
+        let class = whole_line_class(
+            change,
+            "line-added",
+            edit.is_comment(),
+            edit.is_whitespace(),
+        );
         (None, Some(text), class)
     } else if change.lines_removed() > 0 {
-        let class = if change.is_semantic() {
-            "named-block-removed"
-        } else {
-            line_class("line-removed", edit.is_comment(), edit.is_whitespace())
-        };
+        let class = whole_line_class(
+            change,
+            "line-removed",
+            edit.is_comment(),
+            edit.is_whitespace(),
+        );
         (Some(text), None, class)
     } else {
         return None;

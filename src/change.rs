@@ -222,13 +222,15 @@ pub(crate) trait Change {
         0
     }
 
-    /// Whether this change describes the code rather than the text.
+    /// Whether this change describes the code rather than the raw text.
     ///
     /// A named block, an identifier rename, an import move, a constant, and
-    /// an expression do. A line, inserted or deleted spaces or tabs, and a
-    /// file or directory change describe the text or the tree. A caller that
-    /// paints the change uses this, together with the line counts, to choose
-    /// a color.
+    /// an expression do. So does a line the dialect read as a comment or as
+    /// whitespace only: the dialect understood that line. A line the dialect
+    /// did not read that way, a span that only inserts or deletes spaces, and
+    /// a file or directory change describe the text or the tree. A caller
+    /// that paints the change uses this, together with the line counts, to
+    /// choose a color.
     fn is_semantic(&self) -> bool {
         false
     }
