@@ -865,8 +865,8 @@ fn rows_of<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    if change.kind() == "identifier-renamed" {
-        if let Some(directory) = change.directory_scope() {
+    if let Some(directory) = change.directory_scope() {
+        if change.replaced_text().is_some() {
             return directory_rename_rows(change, directory, old);
         }
     }
@@ -1031,14 +1031,14 @@ fn modified_row<'a>(
     change: &'a dyn Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if change.kind() != "line-modified" {
+    let Some(edit) = change.line_edit() else {
+        return Ok(None);
+    };
+    if change.lines_added() > 0 || change.lines_removed() > 0 {
         return Ok(None);
     }
-    let Some(edit) = change.line_edit() else {
-        return Err(format!("{} is missing text", change.kind()));
-    };
     let Some(text) = edit.text() else {
-        return Err(format!("{} is missing text", change.kind()));
+        return Ok(None);
     };
     let Some(file) = change.changed_file() else {
         return Err(format!("{} names no file", change.kind()));
@@ -1124,7 +1124,7 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = span_class(change.kind());
+    let class = span_class(change);
     let Some(old) = old else {
         return Ok(Some((
             file,
@@ -1157,13 +1157,13 @@ fn replaced_row<'a>(
 
 /// The highlight class for a replaced span.
 ///
-/// Added whitespace is green and removed whitespace is red. Every other
-/// span is blue.
-fn span_class(kind: &str) -> &'static str {
-    match kind {
-        "whitespace-added" => "whitespace-added",
-        "whitespace-removed" => "whitespace-removed",
-        _ => "span-changed",
+/// Added whitespace is green and removed whitespace is red. A removal
+/// replaces its range with an empty string. Every other span is blue.
+fn span_class(change: &dyn Change) -> &'static str {
+    match change.span_replacement() {
+        Some("") => "whitespace-removed",
+        Some(_) => "whitespace-added",
+        None => "span-changed",
     }
 }
 
@@ -1338,20 +1338,22 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = match change.kind() {
-        "line-added" => (
-            None,
-            Some(text),
-            line_class("line-added", edit.is_comment(), edit.is_whitespace()),
-        ),
-        "named-block-added" => (None, Some(text), "named-block-added"),
-        "line-removed" => (
-            Some(text),
-            None,
-            line_class("line-removed", edit.is_comment(), edit.is_whitespace()),
-        ),
-        "named-block-removed" => (Some(text), None, "named-block-removed"),
-        _ => return None,
+    let (old, new, class) = if change.lines_added() > 0 {
+        let class = if change.named_block().is_some() {
+            "named-block-added"
+        } else {
+            line_class("line-added", edit.is_comment(), edit.is_whitespace())
+        };
+        (None, Some(text), class)
+    } else if change.lines_removed() > 0 {
+        let class = if change.named_block().is_some() {
+            "named-block-removed"
+        } else {
+            line_class("line-removed", edit.is_comment(), edit.is_whitespace())
+        };
+        (Some(text), None, class)
+    } else {
+        return None;
     };
     let file = change.changed_file()?;
     let (old_line, new_line) = recorded_lines(change);
@@ -1382,12 +1384,14 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     let (old, new) = edit.position();
     let old = nonzero(old);
     let new = nonzero(new);
-    match change.kind() {
-        "line-added" | "named-block-added" => (None, new),
-        "line-removed" | "named-block-removed" => (old, None),
-        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed"
-        | "whitespace-added" | "whitespace-removed" => (old, new),
-        _ => (None, None),
+    if change.lines_added() > 0 {
+        (None, new)
+    } else if change.lines_removed() > 0 {
+        (old, None)
+    } else if change.import_move().is_some() {
+        (None, None)
+    } else {
+        (old, new)
     }
 }
 

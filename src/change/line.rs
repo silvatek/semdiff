@@ -203,12 +203,7 @@ fn adjust_blank(
     lines: &[String],
     removal: bool,
 ) -> bool {
-    let kind = if removal {
-        "line-removed"
-    } else {
-        "line-added"
-    };
-    let changed = single_kind_lines(changes, path, kind, removal);
+    let changed = single_kind_lines(changes, path, removal);
     for gap in 1..=lines.len() {
         if changed.contains_key(&gap) || occupies_line(changes, path, gap, removal) {
             continue;
@@ -414,18 +409,18 @@ fn line_parts(change: &dyn Change) -> (Scope, String, bool, bool) {
     (change.scope().clone(), text, is_comment, is_whitespace)
 }
 
-/// Single-line records of `kind` in `path`, keyed by the line they occupy.
+/// Single-line additions or removals in `path`, keyed by the line they occupy.
 ///
 /// An addition is keyed by its new line. A removal is keyed by its old line.
+/// A named block is left out: it is already one record.
 fn single_kind_lines(
     changes: &super::ChangeList,
     path: &str,
-    kind: &str,
     removal: bool,
 ) -> std::collections::BTreeMap<usize, usize> {
     let mut lines = std::collections::BTreeMap::new();
     for (index, change) in changes.into_iter().enumerate() {
-        if change.kind() != kind || change.scope() != path {
+        if !plain_line_change(change, removal) || change.scope() != path {
             continue;
         }
         let Some(line) = change.line_edit() else {
@@ -449,13 +444,8 @@ fn single_kind_lines(
 /// is inserted. A removal does not occupy a new line: its new number is the
 /// line that follows it.
 fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, removal: bool) -> bool {
-    let ignored = if removal {
-        "line-added"
-    } else {
-        "line-removed"
-    };
     changes.into_iter().any(|change| {
-        if change.kind() == ignored || change.scope().path() != path {
+        if plain_line_change(change, !removal) || change.scope().path() != path {
             return false;
         }
         covers_line(change, line_no, removal)
@@ -534,10 +524,8 @@ fn named_block_replacing(
     index: usize,
 ) -> Result<Option<BlockReplacement>, String> {
     let change = &changes[index];
-    let removal = match change.kind() {
-        "line-added" => false,
-        "line-removed" => true,
-        _ => return Ok(None),
+    let Some(removal) = plain_line_removal(change) else {
+        return Ok(None);
     };
     let Some(line) = change.line_edit() else {
         return Ok(None);
@@ -770,19 +758,40 @@ fn incorporated_changes(
     }
 }
 
-fn kind_name(removal: bool) -> &'static str {
-    if removal {
-        "line-removed"
-    } else {
-        "line-added"
+/// Whether `change` is a line addition or a line removal, and which.
+///
+/// `Some(true)` removes lines. `Some(false)` adds lines. A named block is
+/// neither: it has already been recorded as its own change.
+fn plain_line_removal(change: &dyn Change) -> Option<bool> {
+    if change.named_block().is_some() {
+        return None;
     }
+    if change.lines_removed() > 0 {
+        Some(true)
+    } else if change.lines_added() > 0 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Whether `change` is the plain line addition or removal `removal` selects.
+///
+/// A named block is left out. An addition is selected when `removal` is false.
+fn plain_line_change(change: &dyn Change, removal: bool) -> bool {
+    let selected = if removal {
+        change.lines_removed() > 0
+    } else {
+        change.lines_added() > 0
+    };
+    selected && change.named_block().is_none()
 }
 
 /// The first line and text of one addition or removal in `scope`.
 ///
 /// An addition is measured in the new file. A removal is measured in the old file.
 fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option<(usize, &'a str)> {
-    if change.kind() != kind_name(removal) || change.scope() != scope {
+    if !plain_line_change(change, removal) || change.scope() != scope {
         return None;
     }
     let line = change.line_edit()?;
