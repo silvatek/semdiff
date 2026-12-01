@@ -15,7 +15,8 @@
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope,
+    applied_with_its_file, Change, ChangeClass, Content, LineEdit, LinePlan, LineStart, NamedBlock,
+    Record, Scope,
 };
 
 use crate::dialect::BlockCategory;
@@ -54,10 +55,10 @@ fn line_count(text: &str) -> usize {
 /// A comment does not join a line that is not a comment, and a whitespace
 /// edit does not join a line that is not whitespace, so those stay two records.
 fn extend_following(
-    current: &mut dyn Change,
+    current: &mut dyn Record,
     old_len: usize,
     new_len: usize,
-    next: &dyn Change,
+    next: &Change,
 ) -> bool {
     if next.kind() != current.kind() || next.scope() != current.scope() {
         return false;
@@ -203,12 +204,12 @@ fn adjust_blank(
     lines: &[String],
     removal: bool,
 ) -> bool {
-    let kind = if removal {
-        "line-removed"
+    let class = if removal {
+        ChangeClass::LineRemoved
     } else {
-        "line-added"
+        ChangeClass::LineAdded
     };
-    let changed = single_kind_lines(changes, path, kind, removal);
+    let changed = single_kind_lines(changes, path, class, removal);
     for gap in 1..=lines.len() {
         if changed.contains_key(&gap) || occupies_line(changes, path, gap, removal) {
             continue;
@@ -378,14 +379,7 @@ fn place_added(changes: &mut super::ChangeList, index: usize, old: usize, new: u
     let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
     changes.replace(
         index,
-        Box::new(LineAdded::new(
-            path,
-            old,
-            new,
-            text,
-            is_comment,
-            is_whitespace,
-        )),
+        LineAdded::new(path, old, new, text, is_comment, is_whitespace).into(),
     );
 }
 
@@ -394,19 +388,12 @@ fn place_removed(changes: &mut super::ChangeList, index: usize, old: usize, new:
     let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
     changes.replace(
         index,
-        Box::new(LineRemoved::new(
-            path,
-            old,
-            new,
-            text,
-            is_comment,
-            is_whitespace,
-        )),
+        LineRemoved::new(path, old, new, text, is_comment, is_whitespace).into(),
     );
 }
 
 /// The scope, text, and flags of one line edit.
-fn line_parts(change: &dyn Change) -> (Scope, String, bool, bool) {
+fn line_parts(change: &Change) -> (Scope, String, bool, bool) {
     let line = change.line_edit();
     let text = line.and_then(|edit| edit.text()).unwrap_or("").to_string();
     let is_comment = line.is_some_and(|edit| edit.is_comment());
@@ -420,12 +407,12 @@ fn line_parts(change: &dyn Change) -> (Scope, String, bool, bool) {
 fn single_kind_lines(
     changes: &super::ChangeList,
     path: &str,
-    kind: &str,
+    class: ChangeClass,
     removal: bool,
 ) -> std::collections::BTreeMap<usize, usize> {
     let mut lines = std::collections::BTreeMap::new();
     for (index, change) in changes.into_iter().enumerate() {
-        if change.kind() != kind || change.scope() != path {
+        if change.class() != class || change.scope() != path {
             continue;
         }
         let Some(line) = change.line_edit() else {
@@ -450,12 +437,12 @@ fn single_kind_lines(
 /// line that follows it.
 fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, removal: bool) -> bool {
     let ignored = if removal {
-        "line-added"
+        ChangeClass::LineAdded
     } else {
-        "line-removed"
+        ChangeClass::LineRemoved
     };
     changes.into_iter().any(|change| {
-        if change.kind() == ignored || change.scope().path() != path {
+        if change.class() == ignored || change.scope().path() != path {
             return false;
         }
         covers_line(change, line_no, removal)
@@ -463,7 +450,7 @@ fn occupies_line(changes: &super::ChangeList, path: &str, line_no: usize, remova
 }
 
 /// Whether this change's line span includes `line_no` on the side `removal` names.
-fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
+fn covers_line(change: &Change, line_no: usize, removal: bool) -> bool {
     let Some(line) = change.line_edit() else {
         return false;
     };
@@ -521,7 +508,7 @@ pub(crate) fn promote_named_blocks(
 
 /// A named block that takes the place of the line changes inside it.
 struct BlockReplacement {
-    change: Box<dyn Change>,
+    change: Change,
     /// Line changes, other than the header, whose lines are inside the block.
     drop: Vec<usize>,
 }
@@ -534,10 +521,25 @@ fn named_block_replacing(
     index: usize,
 ) -> Result<Option<BlockReplacement>, String> {
     let change = &changes[index];
-    let removal = match change.kind() {
-        "line-added" => false,
-        "line-removed" => true,
-        _ => return Ok(None),
+    let removal = match change.class() {
+        ChangeClass::LineAdded => false,
+        ChangeClass::LineRemoved => true,
+        ChangeClass::FileRenamed
+        | ChangeClass::FileMoved
+        | ChangeClass::FileDeleted
+        | ChangeClass::FileAdded
+        | ChangeClass::FileChanged
+        | ChangeClass::NamedBlockAdded
+        | ChangeClass::NamedBlockRemoved
+        | ChangeClass::LineModified
+        | ChangeClass::IdentifierRenamed
+        | ChangeClass::ImportMoved
+        | ChangeClass::ConstantChanged
+        | ChangeClass::ExpressionChanged
+        | ChangeClass::WhitespaceAdded
+        | ChangeClass::WhitespaceRemoved
+        | ChangeClass::DirectoryAdded
+        | ChangeClass::DirectoryDeleted => return Ok(None),
     };
     let Some(line) = change.line_edit() else {
         return Ok(None);
@@ -576,8 +578,8 @@ fn named_block_replacing(
             .map_err(|scope| scope.tighten_error("tighten to a named block"))?,
         None => change.scope().clone(),
     };
-    let record: Box<dyn Change> = if removal {
-        Box::new(NamedBlockRemoved::new(
+    let record = if removal {
+        Change::from(NamedBlockRemoved::new(
             scope,
             old,
             new,
@@ -586,7 +588,7 @@ fn named_block_replacing(
             block.named.name,
         ))
     } else {
-        Box::new(NamedBlockAdded::new(
+        Change::from(NamedBlockAdded::new(
             scope,
             old,
             new,
@@ -770,19 +772,16 @@ fn incorporated_changes(
     }
 }
 
-fn kind_name(removal: bool) -> &'static str {
-    if removal {
-        "line-removed"
-    } else {
-        "line-added"
-    }
-}
-
 /// The first line and text of one addition or removal in `scope`.
 ///
 /// An addition is measured in the new file. A removal is measured in the old file.
-fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option<(usize, &'a str)> {
-    if change.kind() != kind_name(removal) || change.scope() != scope {
+fn line_span<'a>(change: &'a Change, removal: bool, scope: &Scope) -> Option<(usize, &'a str)> {
+    let class = if removal {
+        ChangeClass::LineRemoved
+    } else {
+        ChangeClass::LineAdded
+    };
+    if change.class() != class || change.scope() != scope {
         return None;
     }
     let line = change.line_edit()?;
@@ -818,7 +817,7 @@ impl LineAdded {
     }
 }
 
-impl Change for LineAdded {
+impl Record for LineAdded {
     fn kind(&self) -> &'static str {
         "line-added"
     }
@@ -884,7 +883,7 @@ impl LineEdit for LineAdded {
         self.body.is_whitespace
     }
 
-    fn extend(&mut self, next: &dyn Change) -> bool {
+    fn extend(&mut self, next: &Change) -> bool {
         let new_len = line_count(&self.body.text);
         extend_following(self, 0, new_len, next)
     }
@@ -937,7 +936,7 @@ impl NamedBlockAdded {
     }
 }
 
-impl Change for NamedBlockAdded {
+impl Record for NamedBlockAdded {
     fn kind(&self) -> &'static str {
         "named-block-added"
     }
@@ -1055,7 +1054,7 @@ impl NamedBlockRemoved {
     }
 }
 
-impl Change for NamedBlockRemoved {
+impl Record for NamedBlockRemoved {
     fn kind(&self) -> &'static str {
         "named-block-removed"
     }
@@ -1169,7 +1168,7 @@ impl LineRemoved {
     }
 }
 
-impl Change for LineRemoved {
+impl Record for LineRemoved {
     fn kind(&self) -> &'static str {
         "line-removed"
     }
@@ -1236,7 +1235,7 @@ impl LineEdit for LineRemoved {
         self.body.is_whitespace
     }
 
-    fn extend(&mut self, next: &dyn Change) -> bool {
+    fn extend(&mut self, next: &Change) -> bool {
         let old_len = line_count(&self.body.text);
         extend_following(self, old_len, 0, next)
     }
@@ -1284,7 +1283,7 @@ impl LineModified {
     }
 }
 
-impl Change for LineModified {
+impl Record for LineModified {
     fn kind(&self) -> &'static str {
         "line-modified"
     }
@@ -1346,7 +1345,7 @@ impl LineEdit for LineModified {
         self.body.is_whitespace
     }
 
-    fn extend(&mut self, next: &dyn Change) -> bool {
+    fn extend(&mut self, next: &Change) -> bool {
         let count = line_count(&self.body.text);
         extend_following(self, count, count, next)
     }
@@ -1376,7 +1375,7 @@ mod tests {
     };
 
     /// A change list holding these changes, in order.
-    fn listed<T: super::Change + 'static>(items: impl IntoIterator<Item = T>) -> ChangeList {
+    fn listed<T: Into<super::Change>>(items: impl IntoIterator<Item = T>) -> ChangeList {
         let mut changes = ChangeList::new();
         for item in items {
             changes.add(item);

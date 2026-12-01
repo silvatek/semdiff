@@ -11,9 +11,10 @@ use crate::Strings;
 /// by its index when it will move or replace that change. Adding, sorting,
 /// moving, replacing, merging, or removing a change goes through this list.
 /// A pass also asks the list for a moved file, the new paths those moves add,
-/// or the paths of the old text.
+/// or the paths of the old text. Each entry is one [`Change`] variant, so a
+/// rename, a line edit, and a directory deletion sit in the same list.
 pub(crate) struct ChangeList {
-    changes: Vec<Box<dyn Change>>,
+    changes: Vec<Change>,
 }
 
 impl ChangeList {
@@ -23,7 +24,7 @@ impl ChangeList {
     }
 
     /// A list holding these changes.
-    pub(crate) fn of(changes: Vec<Box<dyn Change>>) -> Self {
+    pub(crate) fn of(changes: Vec<Change>) -> Self {
         Self { changes }
     }
 
@@ -34,10 +35,9 @@ impl ChangeList {
 
     /// Adds one change at the end of the list.
     ///
-    /// The change is boxed here so a rename, a line edit, and a directory
-    /// deletion can sit together.
-    pub(crate) fn add(&mut self, change: impl Change + 'static) {
-        self.changes.push(Box::new(change));
+    /// A file, line, or directory record converts into its [`Change`] variant.
+    pub(crate) fn add(&mut self, change: impl Into<Change>) {
+        self.changes.push(change.into());
     }
 
     /// Orders the changes by the pair each change uses to sort.
@@ -109,13 +109,13 @@ impl ChangeList {
     pub(crate) fn with_next<R>(
         &mut self,
         index: usize,
-        decide: impl FnOnce(&mut dyn Change, &dyn Change) -> R,
+        decide: impl FnOnce(&mut Change, &Change) -> R,
     ) -> Option<R> {
         if index + 1 >= self.changes.len() {
             return None;
         }
         let (earlier, later) = self.changes.split_at_mut(index + 1);
-        Some(decide(earlier[index].as_mut(), later[0].as_ref()))
+        Some(decide(&mut earlier[index], &later[0]))
     }
 
     /// Moves the change at `from` so it sits at `to`.
@@ -134,12 +134,12 @@ impl ChangeList {
     }
 
     /// Puts `change` at `index` in place of the change already there.
-    pub(crate) fn replace(&mut self, index: usize, change: Box<dyn Change>) {
+    pub(crate) fn replace(&mut self, index: usize, change: Change) {
         self.changes[index] = change;
     }
 
     /// Removes the change at `index` and returns it.
-    pub(crate) fn remove(&mut self, index: usize) -> Box<dyn Change> {
+    pub(crate) fn remove(&mut self, index: usize) -> Change {
         self.changes.remove(index)
     }
 
@@ -147,7 +147,7 @@ impl ChangeList {
     ///
     /// `change` is the merged change. `drop` lists the other changes folded
     /// into it. Each of those indexes is later in the list than `index`.
-    pub(crate) fn merge(&mut self, index: usize, drop: &[usize], change: Box<dyn Change>) {
+    pub(crate) fn merge(&mut self, index: usize, drop: &[usize], change: Change) {
         self.replace(index, change);
         let mut later = drop.to_vec();
         later.sort_unstable();
@@ -209,28 +209,28 @@ impl ChangeList {
 }
 
 impl std::ops::Index<usize> for ChangeList {
-    type Output = dyn Change;
+    type Output = Change;
 
     fn index(&self, index: usize) -> &Self::Output {
-        self.changes[index].as_ref()
+        &self.changes[index]
     }
 }
 
 /// Walks a change list from first to last.
 pub(crate) struct ChangeListIter<'a> {
-    inner: std::slice::Iter<'a, Box<dyn Change>>,
+    inner: std::slice::Iter<'a, Change>,
 }
 
 impl<'a> Iterator for ChangeListIter<'a> {
-    type Item = &'a dyn Change;
+    type Item = &'a Change;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|change| change.as_ref())
+        self.inner.next()
     }
 }
 
 impl<'a> IntoIterator for &'a ChangeList {
-    type Item = &'a dyn Change;
+    type Item = &'a Change;
     type IntoIter = ChangeListIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {

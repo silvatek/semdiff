@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
+    applied_with_its_file, Change, Content, IdentifierRename, ImportMove, LineEdit, LinePlan,
+    Record, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -95,7 +96,7 @@ impl IdentifierRenamed {
     }
 }
 
-impl Change for IdentifierRenamed {
+impl Record for IdentifierRenamed {
     fn kind(&self) -> &'static str {
         "identifier-renamed"
     }
@@ -371,7 +372,7 @@ impl ImportMoved {
     }
 }
 
-impl Change for ImportMoved {
+impl Record for ImportMoved {
     fn kind(&self) -> &'static str {
         "import-moved"
     }
@@ -602,7 +603,7 @@ impl ConstantChanged {
     }
 }
 
-impl Change for ConstantChanged {
+impl Record for ConstantChanged {
     fn kind(&self) -> &'static str {
         "constant-changed"
     }
@@ -759,7 +760,7 @@ impl ExpressionChanged {
     }
 }
 
-impl Change for ExpressionChanged {
+impl Record for ExpressionChanged {
     fn kind(&self) -> &'static str {
         "expression-changed"
     }
@@ -913,7 +914,7 @@ impl WhitespaceAdded {
     }
 }
 
-impl Change for WhitespaceAdded {
+impl Record for WhitespaceAdded {
     fn kind(&self) -> &'static str {
         "whitespace-added"
     }
@@ -1039,7 +1040,7 @@ impl WhitespaceRemoved {
     }
 }
 
-impl Change for WhitespaceRemoved {
+impl Record for WhitespaceRemoved {
     fn kind(&self) -> &'static str {
         "whitespace-removed"
     }
@@ -1258,7 +1259,7 @@ pub(crate) fn merge_identifier_spans(
             })
         },
         occurrence_count,
-        |span, oldname, newname| Box::new(IdentifierRenamed::merged(span, oldname, newname)),
+        |span, oldname, newname| IdentifierRenamed::merged(span, oldname, newname).into(),
     )
 }
 
@@ -1288,7 +1289,7 @@ pub(crate) fn merge_import_spans(
             })
         },
         import_occurrence,
-        |span, oldname, newname| Box::new(ImportMoved::merged(span, oldname, newname)),
+        |span, oldname, newname| ImportMoved::merged(span, oldname, newname).into(),
     )
 }
 
@@ -1310,9 +1311,9 @@ fn merge_line_moves(
     file: &Scope,
     old_lines: &[String],
     changes: &mut super::ChangeList,
-    select: impl Fn(&dyn Change) -> Option<MoveKey>,
+    select: impl Fn(&Change) -> Option<MoveKey>,
     occurs: impl Fn(&str, &str, &str) -> Option<usize>,
-    build: impl Fn(Scope, String, String) -> Box<dyn Change>,
+    build: impl Fn(Scope, String, String) -> Change,
 ) -> Result<(), String> {
     let path = file.path();
     let mut groups: BTreeMap<(String, String), Vec<Candidate>> = BTreeMap::new();
@@ -1471,11 +1472,7 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
         },
         occurrence_count,
         |scope, oldname, newname| {
-            Box::new(IdentifierRenamed::directory(
-                Scope::directory(&scope),
-                oldname,
-                newname,
-            ))
+            IdentifierRenamed::directory(Scope::directory(&scope), oldname, newname).into()
         },
     );
 }
@@ -1502,11 +1499,7 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
         },
         import_occurrence,
         |scope, oldname, newname| {
-            Box::new(ImportMoved::directory(
-                Scope::directory(&scope),
-                oldname,
-                newname,
-            ))
+            ImportMoved::directory(Scope::directory(&scope), oldname, newname).into()
         },
     );
 }
@@ -1529,9 +1522,9 @@ struct FileMoveKey {
 fn merge_file_moves(
     sources: &[SourceText],
     changes: &mut super::ChangeList,
-    select: impl Fn(&dyn Change) -> Option<FileMoveKey>,
+    select: impl Fn(&Change) -> Option<FileMoveKey>,
     occurs: impl Fn(&str, &str, &str) -> Option<usize>,
-    build: impl Fn(String, String, String) -> Box<dyn Change>,
+    build: impl Fn(String, String, String) -> Change,
 ) {
     let mut groups: BTreeMap<(String, String), Vec<FileCandidate>> = BTreeMap::new();
     for index in 0..changes.len() {
@@ -1599,10 +1592,7 @@ fn merge_file_moves(
 /// whose first change is furthest down the list runs first. Removing the
 /// changes it folded in shifts every remaining index that followed one of
 /// those removals.
-fn apply_merges(
-    changes: &mut super::ChangeList,
-    mut pending: Vec<(usize, Vec<usize>, Box<dyn Change>)>,
-) {
+fn apply_merges(changes: &mut super::ChangeList, mut pending: Vec<(usize, Vec<usize>, Change)>) {
     pending.sort_by_key(|merge| merge.0);
     while let Some((index, folded, change)) = pending.pop() {
         let removed = folded.clone();

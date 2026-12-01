@@ -150,7 +150,7 @@ fn write_summary(document: &mut String, summary: &Summary) {
     document.push_str(&format!("  lines-removed: {}\n", summary.lines_removed));
 }
 
-fn write_change(document: &mut String, change: &dyn Change) {
+fn write_change(document: &mut String, change: &Change) {
     document.push_str(&format!("  - type: {}\n", change.kind()));
     document.push_str(&format!(
         "    scope: {}\n",

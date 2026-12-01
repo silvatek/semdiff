@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{applied_with_its_file, AddedFile, Change, Content, Digest, Replacement, Scope};
+use super::{applied_with_its_file, AddedFile, Content, Digest, Record, Replacement, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -19,7 +19,7 @@ pub(crate) struct FileRenamed {
     pub(crate) hash: String,
 }
 
-impl Change for FileRenamed {
+impl Record for FileRenamed {
     fn kind(&self) -> &'static str {
         "file-renamed"
     }
@@ -68,7 +68,7 @@ pub(crate) struct FileMoved {
     pub(crate) hash: String,
 }
 
-impl Change for FileMoved {
+impl Record for FileMoved {
     fn kind(&self) -> &'static str {
         "file-moved"
     }
@@ -118,7 +118,7 @@ pub(crate) struct FileDeleted {
     pub(crate) hash: String,
 }
 
-impl Change for FileDeleted {
+impl Record for FileDeleted {
     fn kind(&self) -> &'static str {
         "file-deleted"
     }
@@ -164,7 +164,7 @@ pub(crate) struct FileAdded {
     pub(crate) contents: Vec<u8>,
 }
 
-impl Change for FileAdded {
+impl Record for FileAdded {
     fn kind(&self) -> &'static str {
         "file-added"
     }
@@ -268,7 +268,7 @@ impl FileChanged {
     }
 }
 
-impl Change for FileChanged {
+impl Record for FileChanged {
     fn kind(&self) -> &'static str {
         "file-changed"
     }

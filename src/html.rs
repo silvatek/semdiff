@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeList, LinePlan};
+use crate::change::{Change, ChangeClass, ChangeList, LinePlan};
 use crate::dialect::dialect_for_path;
 use crate::diff::span_changes::identifier::name_ranges;
 use crate::filesystem::{path_inside, FileSystem};
@@ -584,7 +584,7 @@ fn write_title(page: &mut String, title: &str) {
 /// The type and the scope come first. A comment or a whitespace edit says so.
 /// A named block then gives its type and its name. The changed text is left
 /// out, because the pointer is already on it.
-fn change_summary(change: &dyn Change) -> String {
+fn change_summary(change: &Change) -> String {
     let mut summary = String::new();
     summary.push_str(change.kind());
     summary.push('\n');
@@ -862,10 +862,10 @@ fn order_rows(rows: &mut [LineRow<'_>]) {
 /// A directory-scoped identifier rename covers every file under that
 /// directory. Every other change contributes at most one row.
 fn rows_of<'a>(
-    change: &'a dyn Change,
+    change: &'a Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    if change.kind() == "identifier-renamed" {
+    if change.class() == ChangeClass::IdentifierRenamed {
         if let Some(directory) = change.directory_scope() {
             return directory_rename_rows(change, directory, old);
         }
@@ -884,7 +884,7 @@ fn rows_of<'a>(
 /// dialect, and a file that is not text, is left out. No occurrence of the
 /// name is an error.
 fn directory_rename_rows<'a>(
-    change: &'a dyn Change,
+    change: &'a Change,
     directory: &str,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
@@ -1010,7 +1010,7 @@ fn rename_row<'a>(
 /// text on the right, and the old line on the left when that source is set.
 /// An added or removed line fills the side it carries. Anything else is left out.
 fn shown_row<'a>(
-    change: &'a dyn Change,
+    change: &'a Change,
     mut old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
     if let Some(row) = replaced_row(change, old.as_deref_mut())? {
@@ -1028,10 +1028,10 @@ fn shown_row<'a>(
 /// each old line the new text replaces. Without that source, the left cell
 /// stays blank. Both filled cells take the modified-line color.
 fn modified_row<'a>(
-    change: &'a dyn Change,
+    change: &'a Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
-    if change.kind() != "line-modified" {
+    if change.class() != ChangeClass::LineModified {
         return Ok(None);
     }
     let Some(edit) = change.line_edit() else {
@@ -1101,7 +1101,7 @@ fn joined_old_lines(
 /// A rename, a constant, and an expression store both pieces. A whitespace
 /// span stores the inserted text, or an empty string when characters were
 /// removed, and the old piece is read from the line.
-fn span_pieces<'a>(change: &'a dyn Change) -> Option<(Option<&'a str>, &'a str)> {
+fn span_pieces<'a>(change: &'a Change) -> Option<(Option<&'a str>, &'a str)> {
     if let Some((old_text, new_text)) = change.replaced_text() {
         return Some((Some(old_text), new_text));
     }
@@ -1114,7 +1114,7 @@ fn span_pieces<'a>(change: &'a dyn Change) -> Option<(Option<&'a str>, &'a str)>
 /// file, so it has no row. With an old source, the row is the old line and
 /// that line with the piece replaced. Only the piece is marked.
 fn replaced_row<'a>(
-    change: &'a dyn Change,
+    change: &'a Change,
     old: Option<&mut OldTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
     let Some((old_text, new_text)) = span_pieces(change) else {
@@ -1124,7 +1124,7 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (old_line, new_line) = recorded_lines(change);
-    let class = span_class(change.kind());
+    let class = span_class(change.class());
     let Some(old) = old else {
         return Ok(Some((
             file,
@@ -1158,12 +1158,27 @@ fn replaced_row<'a>(
 /// The highlight class for a replaced span.
 ///
 /// Added whitespace is green and removed whitespace is red. Every other
-/// span is blue.
-fn span_class(kind: &str) -> &'static str {
-    match kind {
-        "whitespace-added" => "whitespace-added",
-        "whitespace-removed" => "whitespace-removed",
-        _ => "span-changed",
+/// kind is blue. A caller asks for a span, and a new kind picks its color here.
+fn span_class(class: ChangeClass) -> &'static str {
+    match class {
+        ChangeClass::WhitespaceAdded => "whitespace-added",
+        ChangeClass::WhitespaceRemoved => "whitespace-removed",
+        ChangeClass::FileRenamed
+        | ChangeClass::FileMoved
+        | ChangeClass::FileDeleted
+        | ChangeClass::FileAdded
+        | ChangeClass::FileChanged
+        | ChangeClass::LineAdded
+        | ChangeClass::NamedBlockAdded
+        | ChangeClass::NamedBlockRemoved
+        | ChangeClass::LineRemoved
+        | ChangeClass::LineModified
+        | ChangeClass::IdentifierRenamed
+        | ChangeClass::ImportMoved
+        | ChangeClass::ConstantChanged
+        | ChangeClass::ExpressionChanged
+        | ChangeClass::DirectoryAdded
+        | ChangeClass::DirectoryDeleted => "span-changed",
     }
 }
 
@@ -1172,7 +1187,7 @@ fn span_class(kind: &str) -> &'static str {
 /// A span of several lines is every line in that range. A line that does not
 /// hold the piece stays plain. A span that holds the piece nowhere is an error.
 fn line_sides(
-    change: &dyn Change,
+    change: &Change,
     old: &mut OldTree<'_>,
     file: &str,
     new_text: &str,
@@ -1335,23 +1350,36 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 ///
 /// The file is the path the record names. A method's scope still names that
 /// file, so the method stays in the file's section.
-fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
+fn added_or_removed(change: &Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = match change.kind() {
-        "line-added" => (
+    let (old, new, class) = match change.class() {
+        ChangeClass::LineAdded => (
             None,
             Some(text),
             line_class("line-added", edit.is_comment(), edit.is_whitespace()),
         ),
-        "named-block-added" => (None, Some(text), "named-block-added"),
-        "line-removed" => (
+        ChangeClass::NamedBlockAdded => (None, Some(text), "named-block-added"),
+        ChangeClass::LineRemoved => (
             Some(text),
             None,
             line_class("line-removed", edit.is_comment(), edit.is_whitespace()),
         ),
-        "named-block-removed" => (Some(text), None, "named-block-removed"),
-        _ => return None,
+        ChangeClass::NamedBlockRemoved => (Some(text), None, "named-block-removed"),
+        ChangeClass::FileRenamed
+        | ChangeClass::FileMoved
+        | ChangeClass::FileDeleted
+        | ChangeClass::FileAdded
+        | ChangeClass::FileChanged
+        | ChangeClass::LineModified
+        | ChangeClass::IdentifierRenamed
+        | ChangeClass::ImportMoved
+        | ChangeClass::ConstantChanged
+        | ChangeClass::ExpressionChanged
+        | ChangeClass::WhitespaceAdded
+        | ChangeClass::WhitespaceRemoved
+        | ChangeClass::DirectoryAdded
+        | ChangeClass::DirectoryDeleted => return None,
     };
     let file = change.changed_file()?;
     let (old_line, new_line) = recorded_lines(change);
@@ -1375,19 +1403,31 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
 /// separate new line, that number is the old line, and both sides show it.
 /// A new line that differs keeps its own number. Zero means the record has
 /// no such number.
-fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
-    let Some(edit) = change.line_edit() else {
-        return (None, None);
+fn recorded_lines(change: &Change) -> (Option<usize>, Option<usize>) {
+    let (old, new) = match change.line_edit() {
+        Some(edit) => {
+            let (old, new) = edit.position();
+            (nonzero(old), nonzero(new))
+        }
+        None => (None, None),
     };
-    let (old, new) = edit.position();
-    let old = nonzero(old);
-    let new = nonzero(new);
-    match change.kind() {
-        "line-added" | "named-block-added" => (None, new),
-        "line-removed" | "named-block-removed" => (old, None),
-        "line-modified" | "identifier-renamed" | "constant-changed" | "expression-changed"
-        | "whitespace-added" | "whitespace-removed" => (old, new),
-        _ => (None, None),
+    match change.class() {
+        ChangeClass::LineAdded | ChangeClass::NamedBlockAdded => (None, new),
+        ChangeClass::LineRemoved | ChangeClass::NamedBlockRemoved => (old, None),
+        ChangeClass::LineModified
+        | ChangeClass::IdentifierRenamed
+        | ChangeClass::ConstantChanged
+        | ChangeClass::ExpressionChanged
+        | ChangeClass::WhitespaceAdded
+        | ChangeClass::WhitespaceRemoved => (old, new),
+        ChangeClass::FileRenamed
+        | ChangeClass::FileMoved
+        | ChangeClass::FileDeleted
+        | ChangeClass::FileAdded
+        | ChangeClass::FileChanged
+        | ChangeClass::ImportMoved
+        | ChangeClass::DirectoryAdded
+        | ChangeClass::DirectoryDeleted => (None, None),
     }
 }
 

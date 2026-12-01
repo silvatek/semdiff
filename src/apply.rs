@@ -93,7 +93,7 @@ fn apply_file(
 fn apply_change(
     fs: &dyn FileSystem,
     source: &Path,
-    change: &dyn Change,
+    change: &Change,
     ignore_hash: bool,
 ) -> Result<(), String> {
     if !ignore_hash {
@@ -110,7 +110,7 @@ fn apply_content(
     fs: &dyn FileSystem,
     root: &Path,
     relative: &str,
-    batch: &[&dyn Change],
+    batch: &[&Change],
 ) -> Result<(), String> {
     let path = path_inside(root, relative)?;
     let bytes = fs
@@ -131,7 +131,7 @@ fn apply_content(
     Ok(())
 }
 
-fn file_digest(batch: &[&dyn Change]) -> Result<Option<(String, String)>, String> {
+fn file_digest(batch: &[&Change]) -> Result<Option<(String, String)>, String> {
     let mut found = None;
     for change in batch {
         let hashes = change
@@ -161,7 +161,7 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
     Ok(())
 }
 
-fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
+fn new_contents(path: &Path, bytes: &[u8], batch: &[&Change]) -> Result<Vec<u8>, String> {
     let mut replacement = None;
     let mut lines = Vec::new();
     for change in batch {

@@ -1,12 +1,11 @@
 //! The shared shape of every change record, including how apply rebuilds a file
 //! from one.
 //!
-//! Each kind of change is its own type and implements [`Change`]. That trait is
-//! what every kind has: its semdif type, how widely it applies, the details it
-//! writes, and how it is replayed on its own. [`ChangeList`] holds the
-//! changes from one comparison. A kind that also edits lines, replaces a file,
-//! or removes a directory implements that narrower trait and reveals it from
-//! [`Change`].
+//! Each kind of change is its own type and implements [`Record`]. [`Change`]
+//! is the enum of those kinds, and [`ChangeList`] stores that enum. A match
+//! on [`ChangeClass`] names every kind. A kind that also edits lines, replaces
+//! a file, or removes a directory implements that narrower trait and reveals
+//! it from [`Record`].
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -20,6 +19,7 @@ mod file;
 mod line;
 mod scope;
 mod span;
+mod variants;
 
 pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{DirectoryAdded, DirectoryDeleted};
@@ -34,6 +34,7 @@ pub(crate) use span::{
     ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
     WhitespaceAdded, WhitespaceRemoved,
 };
+pub(crate) use variants::{Change, ChangeClass};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -41,12 +42,12 @@ use std::path::Path;
 use crate::filesystem::FileSystem;
 use crate::Strings;
 
-/// What every change has.
+/// What every change kind implements.
 ///
-/// A list of changes holds `Box<dyn Change>`, so a rename, a line edit, and a
-/// directory deletion can sit together. A kind reveals the narrower traits it
-/// implements. The defaults say that this kind does not.
-pub(crate) trait Change {
+/// [`Change`] stores one of these records. The methods here are the behavior
+/// of that kind. A kind reveals the narrower traits it implements. The
+/// defaults say that this kind does not.
+pub(crate) trait Record {
     /// The semdif type name, such as `line-removed`.
     fn kind(&self) -> &'static str;
 
@@ -74,7 +75,7 @@ pub(crate) trait Change {
     /// implementation reports that instead of changing anything.
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String>;
 
-    /// Confirms a recorded hash before [`Change::apply`].
+    /// Confirms a recorded hash before [`Record::apply`].
     ///
     /// An added, deleted, or renamed file records the SHA-256 of its bytes.
     /// A mismatch is an error, so apply leaves the tree unchanged. A change
@@ -181,7 +182,7 @@ pub(crate) trait Change {
     ///
     /// A whitespace addition returns the inserted spaces and tabs. A
     /// whitespace removal returns an empty string. A rename, a constant, and
-    /// an expression store both pieces in [`Change::replaced_text`] and
+    /// an expression store both pieces in [`Record::replaced_text`] and
     /// return none here.
     fn span_replacement(&self) -> Option<&str> {
         None
@@ -300,7 +301,7 @@ pub(crate) trait LineEdit {
     ) -> Result<(), String>;
 
     /// Joins `next` onto this edit when the two are one adjacent run.
-    fn extend(&mut self, _next: &dyn Change) -> bool {
+    fn extend(&mut self, _next: &Change) -> bool {
         false
     }
 
