@@ -14,6 +14,8 @@
 
 use std::path::Path;
 
+use crate::diff::span_changes::whitespace::only_ascii_blank;
+
 use super::{
     applied_with_its_file, Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock,
     Scope,
@@ -216,7 +218,7 @@ fn adjust_blank(
             continue;
         }
         let gap_text = &lines[gap - 1];
-        if !blank_line(gap_text) {
+        if !only_ascii_blank(gap_text) {
             continue;
         }
         let start = run_edge(&changed, before_gap, false);
@@ -467,14 +469,6 @@ fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
     (at..=end).contains(&line_no)
 }
 
-/// Whether `line` holds only ASCII spaces and tabs.
-///
-/// An empty line is blank. A comment is not, even when spaces precede it.
-fn blank_line(line: &str) -> bool {
-    line.chars()
-        .all(|character| character == ' ' || character == '\t')
-}
-
 /// Records a line addition or removal as a named block when that line starts one.
 ///
 /// This runs before adjacent line edits are merged. The block is the text of
@@ -617,7 +611,7 @@ fn file_block(path: &str, lines: &[String], start: usize) -> Option<FileBlock> {
     let mut last = start;
     let mut cursor = start + 1;
     while cursor <= lines.len() {
-        if blank_line(&lines[cursor - 1]) {
+        if only_ascii_blank(&lines[cursor - 1]) {
             cursor += 1;
             continue;
         }

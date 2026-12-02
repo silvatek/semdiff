@@ -7,9 +7,9 @@
 
 use super::NamedBlock;
 use crate::dialect::{BlockCategory, BlockEdge, Dialect};
+use crate::diff::span_changes::whitespace::{strip_ascii_blank, trim_ascii_blank_start};
 use crate::diff::span_changes::{
-    contains_identifier, identifier_before_paren, last_identifier, next_word, strip_ascii_blank,
-    trim_ascii_blank_start,
+    contains_identifier, identifier_before_paren, last_identifier, next_word,
 };
 
 /// Whether the edit is only an insignificant margin.

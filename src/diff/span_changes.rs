@@ -986,7 +986,7 @@ pub(crate) fn last_identifier<'a>(
     let mut rest = text;
     let mut found = None;
     while !rest.is_empty() {
-        let trimmed = trim_ascii_blank_start(rest);
+        let trimmed = whitespace::trim_ascii_blank_start(rest);
         if trimmed.len() != rest.len() {
             rest = trimmed;
             continue;
@@ -1028,7 +1028,7 @@ pub(crate) fn identifier_before_paren<'a>(
     let mut end = paren;
     while end > 0 {
         let last = header[..end].chars().next_back()?;
-        if !is_ascii_blank(last) {
+        if !whitespace::is_ascii_blank(last) {
             break;
         }
         end -= last.len_utf8();
@@ -1049,32 +1049,6 @@ pub(crate) fn identifier_before_paren<'a>(
         return None;
     }
     Some((name, &header[..start]))
-}
-
-/// `text` without leading ASCII spaces and tabs.
-pub(crate) fn trim_ascii_blank_start(text: &str) -> &str {
-    text.trim_start_matches(is_ascii_blank)
-}
-
-/// Whether `character` is an ASCII space or tab.
-pub(crate) fn is_ascii_blank(character: char) -> bool {
-    character == ' ' || character == '\t'
-}
-
-/// `text` without ASCII spaces and tabs at either end.
-pub(crate) fn strip_ascii_blank(text: &str) -> &str {
-    text.trim_matches(is_ascii_blank)
-}
-
-/// Whether `text` is empty or only ASCII spaces and tabs.
-pub(crate) fn only_ascii_blank(text: &str) -> bool {
-    text.chars().all(is_ascii_blank)
-}
-
-/// The leading ASCII spaces and tabs of `text`.
-pub(crate) fn leading_ascii_blank(text: &str) -> &str {
-    let rest = trim_ascii_blank_start(text);
-    &text[..text.len() - rest.len()]
 }
 
 /// `line` up to its line comment.

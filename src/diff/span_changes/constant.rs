@@ -128,7 +128,7 @@ pub(crate) fn integer_range(
 /// sequence. `+1`, `--1`, and a trailing space are not integers.
 pub(crate) fn is_integer(text: &str) -> bool {
     let digits = match text.strip_prefix('-') {
-        Some(rest) => rest.trim_start_matches([' ', '\t']),
+        Some(rest) => super::whitespace::trim_ascii_blank_start(rest),
         None => text,
     };
     !digits.is_empty() && digits.chars().all(|character| character.is_ascii_digit())
@@ -360,7 +360,7 @@ fn previous_character(line: &str, index: usize) -> Option<(char, usize)> {
         }
         let character = line[..cursor].chars().next_back()?;
         let start = cursor - character.len_utf8();
-        if character == ' ' || character == '\t' {
+        if super::whitespace::is_ascii_blank(character) {
             cursor = start;
             continue;
         }
