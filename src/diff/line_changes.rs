@@ -2,7 +2,9 @@
 
 use super::import_line::import_move;
 use super::span_changes::whitespace::record as record_whitespace;
-use super::span_changes::{find_spans, record, record_line_parts};
+use super::span_changes::{
+    find_spans, leading_ascii_blank, only_ascii_blank, record, record_line_parts,
+};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
     LineRemoved, Scope,
@@ -401,9 +403,10 @@ fn leading_indent_only(path: &str, old_line: &str, new_line: &str) -> bool {
     if dialect.block_start != BlockEdge::Indentation {
         return false;
     }
-    let old_body = old_line.trim_start_matches([' ', '\t']);
-    let new_body = new_line.trim_start_matches([' ', '\t']);
-    old_body == new_body && old_line.len() - old_body.len() != new_line.len() - new_body.len()
+    let old_indent = leading_ascii_blank(old_line);
+    let new_indent = leading_ascii_blank(new_line);
+    old_line[old_indent.len()..] == new_line[new_indent.len()..]
+        && old_indent.len() != new_indent.len()
 }
 
 /// Whether `line` introduces this dialect's line comment before any other text.
@@ -440,12 +443,6 @@ fn blank_line(path: &str, text: &str) -> bool {
         return false;
     }
     text.split('\n').all(only_ascii_blank)
-}
-
-/// Whether `line` contains nothing but ASCII spaces and tabs.
-fn only_ascii_blank(line: &str) -> bool {
-    line.chars()
-        .all(|character| character == ' ' || character == '\t')
 }
 
 /// Whether changing `old_line` into `new_line` touches only an insignificant margin.

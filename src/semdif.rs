@@ -14,7 +14,7 @@ use crate::change::{
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
-use crate::diff::span_changes::whitespace::only_spaces_and_tabs;
+use crate::diff::span_changes::only_ascii_blank;
 use crate::diff::Differences;
 use crate::filesystem::FileSystem;
 
@@ -813,7 +813,7 @@ fn parse_whitespace_added(
 ) -> Result<(), String> {
     let span = one_line(&scope, "whitespace-added")?;
     let text = required(&fields, "text", "whitespace-added")?;
-    if !only_spaces_and_tabs(&text) {
+    if text.is_empty() || !only_ascii_blank(&text) {
         return Err(format!("whitespace-added has invalid text {text}"));
     }
     changes.add(WhitespaceAdded::new(
@@ -1552,6 +1552,21 @@ changes:
             Ok(_) => panic!("code was accepted as whitespace"),
         };
         assert!(message.contains("invalid text let"), "{message}");
+
+        let blank = "\
+changes:
+  - type: whitespace-added
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      start: 0
+      text: \"\"
+";
+        let message = match parse_changes(blank) {
+            Err(message) => message,
+            Ok(_) => panic!("empty whitespace was accepted"),
+        };
+        assert!(message.contains("invalid text"), "{message}");
 
         let empty = "\
 changes:

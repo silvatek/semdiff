@@ -1096,8 +1096,20 @@ mod tests {
     use super::constant::{boolean_constant, integer_constant};
     use super::find_spans;
     use super::identifier::identifier_rename;
+    use super::only_ascii_blank;
     use super::{line_parts, nth_range, span_in_comment, span_in_string, LinePart};
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+
+    #[test]
+    fn a_blank_text_is_empty_or_spaces_and_tabs() {
+        assert!(only_ascii_blank(""));
+        assert!(only_ascii_blank(" "));
+        assert!(only_ascii_blank("\t"));
+        assert!(only_ascii_blank(" \t "));
+        assert!(!only_ascii_blank(" a"));
+        assert!(!only_ascii_blank("\n"));
+        assert!(!only_ascii_blank("\u{00a0}"));
+    }
 
     #[test]
     fn an_integer_inside_a_comment_stays_a_modification() {

@@ -29,7 +29,7 @@ use crate::diff::span_changes::constant::{
 };
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::nth_range;
-use crate::diff::span_changes::whitespace::only_spaces_and_tabs;
+use crate::diff::span_changes::only_ascii_blank;
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;
@@ -1085,7 +1085,7 @@ impl LineEdit for WhitespaceAdded {
         plan: &mut LinePlan,
     ) -> Result<(), String> {
         let (line_no, line) = self.place.line(file, source_lines)?;
-        if !only_spaces_and_tabs(&self.text) {
+        if self.text.is_empty() || !only_ascii_blank(&self.text) {
             return Err(whitespace_error(
                 "add whitespace",
                 line_no,
@@ -1252,7 +1252,8 @@ fn removed_bytes(line: &str, start: usize, count: usize) -> Result<(usize, usize
         .ok_or("the position is outside the line")?;
     let from = character_index(line, start).ok_or("the position is outside the line")?;
     let to = character_index(line, end).ok_or("the position is outside the line")?;
-    if !only_spaces_and_tabs(&line[from..to]) {
+    let removed = &line[from..to];
+    if removed.is_empty() || !only_ascii_blank(removed) {
         return Err("the characters are not spaces or tabs");
     }
     Ok((from, to))

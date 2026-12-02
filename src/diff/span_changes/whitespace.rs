@@ -44,33 +44,25 @@ pub(crate) fn line_whitespace(old_line: &str, new_line: &str) -> Option<LineWhit
     }
     let old_mid = &old[prefix..old.len() - suffix];
     let new_mid = &new[prefix..new.len() - suffix];
-    if old_mid.is_empty() && is_blank_run(new_mid) {
+    if old_mid.is_empty()
+        && !new_mid.is_empty()
+        && new_mid.iter().copied().all(super::is_ascii_blank)
+    {
         return Some(LineWhitespace::Added {
             start: prefix,
             text: new_mid.iter().collect(),
         });
     }
-    if new_mid.is_empty() && is_blank_run(old_mid) {
+    if new_mid.is_empty()
+        && !old_mid.is_empty()
+        && old_mid.iter().copied().all(super::is_ascii_blank)
+    {
         return Some(LineWhitespace::Removed {
             start: prefix,
             count: old_mid.len(),
         });
     }
     None
-}
-
-/// Whether `text` is one or more ASCII spaces or tabs.
-pub(crate) fn only_spaces_and_tabs(text: &str) -> bool {
-    is_blank_run(&text.chars().collect::<Vec<_>>())
-}
-
-/// Whether `characters` is a non-empty run of ASCII spaces and tabs.
-fn is_blank_run(characters: &[char]) -> bool {
-    !characters.is_empty() && characters.iter().copied().all(is_space_or_tab)
-}
-
-fn is_space_or_tab(character: char) -> bool {
-    character == ' ' || character == '\t'
 }
 
 /// Records the whitespace span on line `old` of `file`, when that is the whole edit.
@@ -106,7 +98,7 @@ pub(crate) fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::{line_whitespace, only_spaces_and_tabs, LineWhitespace};
+    use super::{line_whitespace, LineWhitespace};
 
     #[test]
     fn an_inserted_run_is_added_at_the_character_before_it() {
@@ -170,16 +162,5 @@ mod tests {
         assert!(line_whitespace("let value = 1;", "let value = 1;\r").is_none());
         assert!(line_whitespace("let value = 1;", "let\u{00a0}value = 1;").is_none());
         assert!(line_whitespace("same", "same").is_none());
-    }
-
-    #[test]
-    fn a_blank_run_is_spaces_and_tabs_only() {
-        assert!(only_spaces_and_tabs(" "));
-        assert!(only_spaces_and_tabs("\t"));
-        assert!(only_spaces_and_tabs(" \t "));
-        assert!(!only_spaces_and_tabs(""));
-        assert!(!only_spaces_and_tabs(" a"));
-        assert!(!only_spaces_and_tabs("\n"));
-        assert!(!only_spaces_and_tabs("\u{00a0}"));
     }
 }

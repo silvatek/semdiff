@@ -98,7 +98,7 @@ pub(crate) fn annotation_line(path: &str, line: &str) -> bool {
     let Some(annotation) = dialect.annotation else {
         return false;
     };
-    let rest = line.trim_start_matches(|character: char| character == ' ' || character == '\t');
+    let rest = trim_ascii_blank_start(line);
     if annotation
         .except
         .iter()
