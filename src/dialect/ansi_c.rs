@@ -11,7 +11,7 @@ use super::{BlockCategory, Dialect, NamedBlockKeyword};
 /// is a C-family language. A string runs from `"` to `"`, and `\` escapes the
 /// next character. A block of code starts with `{` and ends with
 /// `}`. An identifier starts with a letter or `_` and continues with letters,
-/// digits, or `_`. A c-style function has a type before its name, as in
+/// digits, or `_`. A keywordless function has a type before its name, as in
 /// `int fib(int n) {`, optionally after `static` or `extern`. `step() {` stays
 /// a line edit. `if`, `while`, `for`, and `switch` stay line edits. A named
 /// block is also opened by `struct`, which is a structure. A listed qualifier
@@ -26,8 +26,8 @@ pub(crate) static ANSI_C: Dialect = Dialect {
         keyword: "struct",
         category: BlockCategory::Structure,
     }],
-    c_style_functions: true,
-    c_fun_type_prefix: true,
+    keywordless_functions: true,
+    function_type_prefix: true,
     trailing_semicolon: true,
     statement_keywords: &["if", "while", "for", "switch"],
     unary_minus_keywords: &["return", "case", "sizeof", "if", "while"],

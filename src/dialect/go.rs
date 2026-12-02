@@ -1,6 +1,6 @@
 //! Go's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{BlockCategory, Dialect, NamedBlockKeyword};
+use super::{BlockCategory, Dialect, FollowedName, NamedBlockKeyword};
 
 /// The Go dialect.
 ///
@@ -24,6 +24,11 @@ pub(crate) static GO: Dialect = Dialect {
         category: BlockCategory::Function,
     }],
     func_receivers: true,
+    followed_names: &[FollowedName {
+        introducer: "type",
+        word: "struct",
+        category: BlockCategory::Structure,
+    }],
     boolean_constants: &["true", "false"],
     import_keywords: &["import"],
     ..Dialect::baseline()

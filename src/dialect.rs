@@ -80,7 +80,7 @@ pub(crate) struct Dialect {
     /// The semicolon is part of the block. Whitespace may sit on either side
     /// of it. A second semicolon, or any other text, is another statement, so
     /// the text is not one block. `baseline` leaves this clear. ANSI C sets
-    /// it, so `struct Step { int by; };` is one structure. A c-style function
+    /// it, so `struct Step { int by; };` is one structure. A keywordless function
     /// with the same tail is still that function.
     pub trailing_semicolon: bool,
     /// Characters that can appear in an identifier.
@@ -111,29 +111,39 @@ pub(crate) struct Dialect {
     /// callable wrapped around the new one. A `fn`, `def`, or `function`
     /// inside another callable stays a function.
     pub method_scopes: &'static [&'static str],
-    /// Whether this dialect records a c-style function.
+    /// Whether a function can be named by the identifier before `(`, with no block keyword.
     ///
-    /// The name is the identifier immediately before `(`. `baseline` clears
-    /// this, so Rust and Python leave it out and a block of that shape stays
-    /// a line edit. ANSI C and JavaScript set it.
-    pub c_style_functions: bool,
-    /// Whether a c-style function has a type before its name.
+    /// `baseline` leaves this clear, so Rust and Go leave the form out and a
+    /// block of that shape stays a line edit. ANSI C, Java, and JavaScript set
+    /// it. `step()` and `int step(int n)` are the two shapes.
+    /// [`Dialect::function_type_prefix`] says which of them this dialect records.
+    pub keywordless_functions: bool,
+    /// Whether a keywordless function requires a type before its name.
     ///
-    /// `baseline` clears this. JavaScript leaves it out. `step() {` is a
-    /// function, and a type before the name is not this form. ANSI C sets it.
+    /// This applies when [`Dialect::keywordless_functions`] is set. `baseline`
+    /// leaves it clear. JavaScript leaves it clear: `step() {` is a function,
+    /// and a type before the name is not this form. ANSI C and Java set it:
     /// `int step(int n) {` is a function, and `step() {` is not. A method
     /// scope around either one records a method.
-    pub c_fun_type_prefix: bool,
-    /// Whether `func (receiver) name` is a method and `type Name struct` is a structure.
+    pub function_type_prefix: bool,
+    /// Whether a callable keyword may have a parenthesized receiver before the name.
     ///
-    /// `baseline` clears this. Go sets it. The method name is the identifier
+    /// `baseline` leaves this clear. Go sets it. The method name is the identifier
     /// after the receiver. The receiver's type is the last identifier inside
     /// the parentheses, so `func (count Count) step()` and
     /// `func (count *Count) step()` are the method `step` on `Count`. A
-    /// `func` with no receiver stays a function. `struct` has to follow the
-    /// type name, so `type Reader interface` and a type alias stay line edits.
+    /// `func` with no receiver stays a function. The keyword is one this
+    /// dialect already lists as a callable. A word that must follow a name is
+    /// [`Dialect::followed_names`], not this flag.
     pub func_receivers: bool,
-    /// Words that take the shape of a c-style function and are not one.
+    /// Blocks whose name sits between an introducer and a required word.
+    ///
+    /// Each row is the introducer, the word that must follow the name, and the
+    /// category. `baseline` lists none. Go lists `type`, `struct`, and
+    /// structure, so `type Step struct` is a structure. `type Reader interface`
+    /// stays a line edit, because `interface` is not the required word.
+    pub followed_names: &'static [FollowedName],
+    /// Words that take the shape of a keywordless function and are not one.
     ///
     /// `if (n) {` is a statement. ANSI C and JavaScript each list the words
     /// they use. `baseline` leaves the list empty.
@@ -168,8 +178,8 @@ impl Dialect {
     /// The shape is the C family: `//` and `/* */` comments, `{` `}` blocks,
     /// a `"` string escaped by `\`, and the shared identifier characters.
     /// Extensions are empty. Prefixes, the annotation form, named-block
-    /// keywords, method scopes, c-style functions, and function receivers are
-    /// off. A semicolon after a closing brace is not part of the block. `return` can precede a
+    /// keywords, method scopes, keywordless functions, and function receivers are
+    /// off. No word is required after a name. A semicolon after a closing brace is not part of the block. `return` can precede a
     /// negative integer. Boolean constants and import keywords are unlisted.
     /// A language static replaces the fields that differ.
     pub(crate) const fn baseline() -> Self {
@@ -197,9 +207,10 @@ impl Dialect {
             annotation: None,
             named_block_keywords: &[],
             method_scopes: &[],
-            c_style_functions: false,
-            c_fun_type_prefix: false,
+            keywordless_functions: false,
+            function_type_prefix: false,
             func_receivers: false,
+            followed_names: &[],
             statement_keywords: &[],
             unary_minus_keywords: &["return"],
             boolean_constants: &[],
@@ -355,6 +366,20 @@ pub(crate) struct NamedBlockKeyword {
     /// The word in source, such as `fn` or `struct`.
     pub keyword: &'static str,
     /// The shared category that keyword selects.
+    pub category: BlockCategory,
+}
+
+/// A named block whose category word follows the name.
+///
+/// The introducer, the name, and the required word are three separate words.
+/// `type Step struct` uses the introducer `type` and the word `struct`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FollowedName {
+    /// The word before the name, such as `type`.
+    pub introducer: &'static str,
+    /// The word that must follow the name, such as `struct`.
+    pub word: &'static str,
+    /// The category selected when that word follows the name.
     pub category: BlockCategory,
 }
 

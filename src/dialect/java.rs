@@ -15,7 +15,7 @@ const IDENTIFIER_CONTINUE: &str =
 /// `$` and continues with letters, digits, `_`, or `$`. A named block is
 /// opened by `class`, which is a class, optionally after a listed qualifier
 /// such as `public`, `protected`, `private`, `static`, `final`, or
-/// `abstract`. A method is a c-style function with a type before its name, as
+/// `abstract`. A method is a keywordless function with a type before its name, as
 /// in `int step()` or `static int shifted(int n)`. Inside `class` it is a
 /// method. `Count()` has no type, so a constructor stays a line edit.
 /// `interface`, `enum`, and `record` stay line edits. `if`, `while`, `for`,
@@ -52,8 +52,8 @@ pub(crate) static JAVA: Dialect = Dialect {
         category: BlockCategory::Class,
     }],
     method_scopes: &["class"],
-    c_style_functions: true,
-    c_fun_type_prefix: true,
+    keywordless_functions: true,
+    function_type_prefix: true,
     statement_keywords: &["if", "while", "for", "switch", "catch", "do"],
     unary_minus_keywords: &["return", "throw", "case", "if", "while"],
     boolean_constants: &["true", "false"],
