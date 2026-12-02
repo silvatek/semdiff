@@ -136,8 +136,7 @@ pub(super) fn keyword_is_method_scope(dialect: &Dialect, word: &str) -> bool {
 
 /// The identifier that follows a keyword, when an ASCII space or tab separates them.
 ///
-/// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing. The
-/// name stops at the first character that cannot continue an identifier, so
+/// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing.
 /// `class Count(Bar)` yields `Count`.
 pub(super) fn identifier_after<'a>(
     characters: &IdentifierCharacters,
@@ -152,8 +151,7 @@ pub(super) fn identifier_after<'a>(
 
 /// The category and name of the block opened by `line`.
 ///
-/// Both readers use this. The keyword table and the qualifiers come from the
-/// dialect. How the block's body is bounded stays with each reader.
+/// Both readers use this. Each reader still decides where the block's body ends.
 pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedBlock<'a>> {
     let mut rest = trim_ascii_blank_start(line);
     loop {
