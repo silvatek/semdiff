@@ -134,7 +134,7 @@ pub(super) fn keyword_is_method_scope(dialect: &Dialect, word: &str) -> bool {
     dialect.method_scopes.iter().any(|scope| *scope == word)
 }
 
-/// The identifier that follows a keyword, when whitespace separates them.
+/// The identifier that follows a keyword, when an ASCII space or tab separates them.
 ///
 /// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing. The
 /// name stops at the first character that cannot continue an identifier, so
