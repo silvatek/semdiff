@@ -146,7 +146,7 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
             .next()
             .expect("index is on a character");
         if characters.starts(character) {
-            let end = end_of_name(characters, line, index + character.len_utf8());
+            let end = super::end_of_name(characters, line, index + character.len_utf8());
             found.push(Piece {
                 identifier: true,
                 text: &line[index..end],
@@ -160,20 +160,6 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
         index = end;
     }
     found
-}
-
-fn end_of_name(characters: &IdentifierCharacters, line: &str, mut index: usize) -> usize {
-    while index < line.len() {
-        let character = line[index..]
-            .chars()
-            .next()
-            .expect("index is on a character");
-        if !characters.continues(character) {
-            break;
-        }
-        index += character.len_utf8();
-    }
-    index
 }
 
 fn push_other<'a>(pieces: &mut Vec<Piece<'a>>, line: &'a str, start: usize, end: usize) {

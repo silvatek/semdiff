@@ -16,7 +16,7 @@
 //! stays an identifier rename. ANSI C lists none. `span_changes` makes that
 //! decision from the one changed span.
 
-use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters};
+use crate::dialect::{dialect_for_path, Dialect};
 
 /// The old integer, the new integer, and which digit sequence on the old line changed.
 ///
@@ -254,7 +254,7 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
             break;
         };
         if characters.starts(character) {
-            let end = end_of_name(characters, line, index + character.len_utf8());
+            let end = super::end_of_name(characters, line, index + character.len_utf8());
             let text = &line[index..end];
             if dialect
                 .boolean_constants
@@ -269,20 +269,6 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
         index += character.len_utf8();
     }
     tokens
-}
-
-/// The byte index just after the identifier that starts before `index`.
-fn end_of_name(characters: &IdentifierCharacters, line: &str, mut index: usize) -> usize {
-    while index < line.len() {
-        let Some(character) = line[index..].chars().next() else {
-            break;
-        };
-        if !characters.continues(character) {
-            break;
-        }
-        index += character.len_utf8();
-    }
-    index
 }
 
 /// The 0-based index of the digit run that starts at `digits`.

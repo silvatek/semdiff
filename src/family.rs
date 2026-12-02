@@ -7,7 +7,10 @@
 pub(crate) mod c_family;
 pub(crate) mod python;
 
-use crate::dialect::{dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters};
+use crate::dialect::{
+    dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
+};
+use crate::diff::span_changes::{next_word, trim_ascii_blank_start};
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,32 +134,64 @@ pub(super) fn keyword_is_method_scope(dialect: &Dialect, word: &str) -> bool {
     dialect.method_scopes.iter().any(|scope| *scope == word)
 }
 
-/// The identifier that follows a keyword, when whitespace separates them.
+/// The identifier that follows a keyword, when an ASCII space or tab separates them.
 ///
-/// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing. The
-/// name stops at the first character that cannot continue an identifier, so
+/// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing.
 /// `class Count(Bar)` yields `Count`.
 pub(super) fn identifier_after<'a>(
     characters: &IdentifierCharacters,
     after: &'a str,
 ) -> Option<&'a str> {
-    let name_at = after.trim_start_matches(|character: char| character == ' ' || character == '\t');
+    let name_at = trim_ascii_blank_start(after);
     if name_at.len() == after.len() {
         return None;
     }
-    let mut chars = name_at.char_indices();
-    let (_, first) = chars.next()?;
-    if !characters.starts(first) {
-        return None;
-    }
-    let mut end = first.len_utf8();
-    for (index, character) in chars {
-        if !characters.continues(character) {
-            break;
+    next_word(characters, name_at).map(|(name, _)| name)
+}
+
+/// The category and name of the block opened by `line`.
+///
+/// Both readers use this. Each reader still decides where the block's body ends.
+pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedBlock<'a>> {
+    let mut rest = trim_ascii_blank_start(line);
+    loop {
+        if let Some((word, after)) = next_word(&dialect.identifier_characters, rest) {
+            if let Some(category) = keyword_category(dialect.named_block_keywords, word) {
+                let name_at = trim_ascii_blank_start(after);
+                if name_at.len() == after.len() {
+                    return None;
+                }
+                let (name, _) = next_word(&dialect.identifier_characters, name_at)?;
+                return Some(OpenedBlock { category, name });
+            }
         }
-        end = index + character.len_utf8();
+        let Some(qualifier) =
+            matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)
+        else {
+            return None;
+        };
+        let after = &rest[qualifier.len()..];
+        let next = trim_ascii_blank_start(after);
+        if next.len() == after.len() {
+            return None;
+        }
+        rest = next;
     }
-    Some(&name_at[..end])
+}
+
+/// A named block found on one line, before the name is copied.
+pub(super) struct OpenedBlock<'a> {
+    /// The category selected by the keyword.
+    pub(super) category: BlockCategory,
+    /// The identifier that follows the keyword.
+    pub(super) name: &'a str,
+}
+
+fn keyword_category(keywords: &[NamedBlockKeyword], word: &str) -> Option<BlockCategory> {
+    keywords
+        .iter()
+        .find(|item| item.keyword == word)
+        .map(|item| item.category)
 }
 
 /// The named block in `text`, when the dialect's reader sees one.

@@ -6,7 +6,11 @@
 //! Braces mark a block, so a change of indentation is formatting.
 
 use super::NamedBlock;
-use crate::dialect::{BlockCategory, BlockEdge, Dialect, IdentifierCharacters, NamedBlockKeyword};
+use crate::dialect::{BlockCategory, BlockEdge, Dialect};
+use crate::diff::span_changes::{
+    contains_identifier, identifier_before_paren, last_identifier, next_word, strip_ascii_blank,
+    trim_ascii_blank_start,
+};
 
 /// Whether the edit is only an insignificant margin.
 ///
@@ -127,30 +131,6 @@ fn block_header<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     Some(skip_prefixes(dialect, line))
 }
 
-/// The last identifier in `text`.
-///
-/// A star, a dot, or brackets between names are skipped, so `count *pkg.Count`
-/// yields `Count`.
-fn last_identifier<'a>(characters: &IdentifierCharacters, text: &'a str) -> Option<&'a str> {
-    let mut rest = text;
-    let mut found = None;
-    while !rest.is_empty() {
-        let trimmed = trim_ascii_blank_start(rest);
-        if trimmed.len() != rest.len() {
-            rest = trimmed;
-            continue;
-        }
-        if let Some((word, after)) = next_word(characters, rest) {
-            found = Some(word);
-            rest = after;
-            continue;
-        }
-        let character = rest.chars().next()?;
-        rest = &rest[character.len_utf8()..];
-    }
-    found
-}
-
 /// The keyword block in `text`.
 ///
 /// A dialect with no named-block keywords has none. The first line is read
@@ -163,7 +143,7 @@ fn keyword_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
     if !dialect.line_comment.is_empty() && line.trim_start().starts_with(dialect.line_comment) {
         return None;
     }
-    let opened = block_name(dialect, line)?;
+    let opened = super::block_name(dialect, line)?;
     if !one_block(dialect, text) {
         return None;
     }
@@ -240,56 +220,6 @@ fn skip_prefixes<'a>(dialect: &Dialect, line: &'a str) -> &'a str {
         }
         rest = next;
     }
-}
-
-/// The identifier that ends immediately before the first `(`, and the text before it.
-///
-/// Whitespace may sit between the name and the parenthesis. `int *step(void)`
-/// yields `step` and the text `int *`.
-fn identifier_before_paren<'a>(
-    characters: &IdentifierCharacters,
-    header: &'a str,
-) -> Option<(&'a str, &'a str)> {
-    let paren = header.find('(')?;
-    let mut end = paren;
-    while end > 0 {
-        let last = header[..end].chars().next_back()?;
-        if !is_ascii_blank(last) {
-            break;
-        }
-        end -= last.len_utf8();
-    }
-    let mut start = end;
-    for (index, character) in header[..end].char_indices().rev() {
-        if !characters.continues(character) {
-            break;
-        }
-        start = index;
-    }
-    if start == end {
-        return None;
-    }
-    let name = &header[start..end];
-    let first = name.chars().next()?;
-    if !characters.starts(first) {
-        return None;
-    }
-    Some((name, &header[..start]))
-}
-
-/// Whether `text` holds an identifier.
-fn contains_identifier(characters: &IdentifierCharacters, text: &str) -> bool {
-    let mut rest = text;
-    while !rest.is_empty() {
-        if next_word(characters, rest).is_some() {
-            return true;
-        }
-        let Some(character) = rest.chars().next() else {
-            return false;
-        };
-        rest = &rest[character.len_utf8()..];
-    }
-    false
 }
 
 /// Whether `text` is one complete block bounded by the dialect's tokens.
@@ -567,76 +497,4 @@ fn enclosing_of(stack: &[Option<super::BlockRole>]) -> Option<super::EnclosingBl
         }
     }
     None
-}
-
-/// The category and name of the block opened by `line`.
-fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedBlock<'a>> {
-    let mut rest = trim_ascii_blank_start(line);
-    loop {
-        if let Some((word, after)) = next_word(&dialect.identifier_characters, rest) {
-            if let Some(category) = keyword_category(dialect.named_block_keywords, word) {
-                let name_at = trim_ascii_blank_start(after);
-                if name_at.len() == after.len() {
-                    return None;
-                }
-                let (name, _) = next_word(&dialect.identifier_characters, name_at)?;
-                return Some(OpenedBlock { category, name });
-            }
-        }
-        let Some(qualifier) =
-            super::matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)
-        else {
-            return None;
-        };
-        let after = &rest[qualifier.len()..];
-        let next = trim_ascii_blank_start(after);
-        if next.len() == after.len() {
-            return None;
-        }
-        rest = next;
-    }
-}
-
-/// A named block found on one line, before the name is copied.
-struct OpenedBlock<'a> {
-    category: BlockCategory,
-    name: &'a str,
-}
-
-fn keyword_category(keywords: &[NamedBlockKeyword], word: &str) -> Option<BlockCategory> {
-    keywords
-        .iter()
-        .find(|item| item.keyword == word)
-        .map(|item| item.category)
-}
-
-/// The next identifier in `line`, and the text that follows it.
-fn next_word<'a>(characters: &IdentifierCharacters, line: &'a str) -> Option<(&'a str, &'a str)> {
-    let mut chars = line.char_indices();
-    let (_, first) = chars.next()?;
-    if !characters.starts(first) {
-        return None;
-    }
-    let mut end = first.len_utf8();
-    for (index, character) in chars {
-        if !characters.continues(character) {
-            end = index;
-            break;
-        }
-        end = index + character.len_utf8();
-    }
-    Some((&line[..end], &line[end..]))
-}
-
-fn trim_ascii_blank_start(line: &str) -> &str {
-    line.trim_start_matches(is_ascii_blank)
-}
-
-fn is_ascii_blank(character: char) -> bool {
-    character == ' ' || character == '\t'
-}
-
-/// `line` without ASCII spaces and tabs at either end.
-fn strip_ascii_blank(line: &str) -> &str {
-    line.trim_matches(is_ascii_blank)
 }
