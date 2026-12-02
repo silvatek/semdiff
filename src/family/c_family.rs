@@ -2,7 +2,7 @@
 //!
 //! C, C++, Rust, Java, JavaScript, and Go share this reader. A dialect supplies
 //! the comment mark, the identifier characters, the keywords that open a
-//! named block, and whether a c-style function needs a type before its name.
+//! named block, and whether a keywordless function needs a type before its name.
 //! Braces mark a block, so a change of indentation is formatting.
 
 use super::NamedBlock;
@@ -17,12 +17,13 @@ pub(crate) fn margin_whitespace(old_line: &str, new_line: &str) -> bool {
     strip_ascii_blank(old_line) == strip_ascii_blank(new_line)
 }
 
-/// The named block in `text`, when this dialect's keywords or c-style form say so.
+/// The named block in `text`, when this dialect's keywords or keywordless form say so.
 ///
 /// The keyword form reads the first line for a listed qualifier, a keyword,
 /// and the name. A dialect that sets `func_receivers` also reads
-/// `func (count Count) step()` as a method and `type Step struct` as a
-/// structure. The c-style form reads an identifier immediately before `(`.
+/// `func (count Count) step()` as a method. A row of [`crate::dialect::FollowedName`] reads
+/// `type Step struct` as a structure. The keywordless form reads an identifier
+/// immediately before `(`.
 /// `enclosing` is present when the block sits in one of the dialect's method
 /// scopes. The whole text then has to be that one block: the dialect's start
 /// token opens it, the end token closes it, and only whitespace follows the
@@ -37,33 +38,27 @@ pub(super) fn named_block(
     if let Some(opened) = keyword_block(dialect, text) {
         return Some(opened);
     }
-    if let Some(opened) = receiver_or_struct(dialect, text) {
+    if let Some(opened) = receiver_block(dialect, text) {
         return Some(opened);
     }
-    c_style_function(dialect, text, enclosing)
+    if let Some(opened) = followed_name_block(dialect, text) {
+        return Some(opened);
+    }
+    keywordless_function(dialect, text, enclosing)
 }
 
-/// A method with a receiver, or a struct opened by `type`, when this dialect records them.
+/// A method with a receiver, when this dialect records one.
 ///
 /// `func (count Count) step()` is a method named `step` on `Count`. The type
 /// is the last identifier inside the parentheses, so a star or a package
-/// prefix is not part of the name. `type Step struct` is a structure. The
-/// word `struct` has to follow the name, so an interface and a type alias
-/// stay line edits. A dialect that clears `func_receivers` has neither form.
+/// prefix is not part of the name. A `func` with no receiver is the keyword
+/// form, not this one. A dialect that clears `func_receivers` has no receiver.
 /// The text has to be that one block.
-fn receiver_or_struct(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
+fn receiver_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
     if !dialect.func_receivers {
         return None;
     }
-    let line = text.split('\n').next().unwrap_or("");
-    if !dialect.line_comment.is_empty() && line.trim_start().starts_with(dialect.line_comment) {
-        return None;
-    }
-    if !one_block(dialect, text) || !line_contains_block_start(dialect, line) {
-        return None;
-    }
-    let header = skip_prefixes(dialect, line);
-    method_receiver(dialect, header).or_else(|| struct_type(dialect, header))
+    method_receiver(dialect, block_header(dialect, text)?)
 }
 
 /// `func (count Count) step()` in `header`, when `func` is a callable keyword.
@@ -85,25 +80,51 @@ fn method_receiver(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
     })
 }
 
-/// `type Step struct` in `header`.
-fn struct_type(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
+/// A block whose name sits between an introducer and a required word.
+///
+/// The row supplies the introducer, the word, and the category. `type Step
+/// struct` is a structure when Go lists that row. A different word after the
+/// name, such as `interface`, is not this block. The text has to be that one
+/// block.
+fn followed_name_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
+    if dialect.followed_names.is_empty() {
+        return None;
+    }
+    followed_name(dialect, block_header(dialect, text)?)
+}
+
+/// The [`crate::dialect::FollowedName`] row that `header` matches.
+fn followed_name(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
     let rest = trim_ascii_blank_start(header);
-    let (keyword, after_keyword) = next_word(&dialect.identifier_characters, rest)?;
-    if keyword != "type" {
-        return None;
-    }
-    let name = super::identifier_after(&dialect.identifier_characters, after_keyword)?;
-    let name_at = trim_ascii_blank_start(after_keyword);
+    let (introducer, after_introducer) = next_word(&dialect.identifier_characters, rest)?;
+    let name = super::identifier_after(&dialect.identifier_characters, after_introducer)?;
+    let name_at = trim_ascii_blank_start(after_introducer);
     let after_name = &name_at[name.len()..];
-    let followed = super::identifier_after(&dialect.identifier_characters, after_name)?;
-    if followed != "struct" {
-        return None;
-    }
+    let word = super::identifier_after(&dialect.identifier_characters, after_name)?;
+    let row = dialect
+        .followed_names
+        .iter()
+        .find(|row| row.introducer == introducer && row.word == word)?;
     Some(NamedBlock {
-        category: BlockCategory::Structure,
+        category: row.category,
         name: name.to_string(),
         enclosing: None,
     })
+}
+
+/// The header of one complete block, after listed qualifiers.
+///
+/// A comment line, a header without its body, and a run of two blocks have
+/// no header. The opening token has to appear on the first line.
+fn block_header<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
+    let line = text.split('\n').next().unwrap_or("");
+    if !dialect.line_comment.is_empty() && line.trim_start().starts_with(dialect.line_comment) {
+        return None;
+    }
+    if !one_block(dialect, text) || !line_contains_block_start(dialect, line) {
+        return None;
+    }
+    Some(skip_prefixes(dialect, line))
 }
 
 /// The last identifier in `text`.
@@ -153,29 +174,22 @@ fn keyword_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
     })
 }
 
-/// A c-style function in `text`.
+/// A keywordless function in `text`.
 ///
 /// The name is the identifier immediately before the first `(`. A statement
-/// keyword in that position is not a function. `c_fun_type_prefix` requires a
+/// keyword in that position is not a function. `function_type_prefix` requires a
 /// type before the name, as in `int step(int n) {`, or rejects one, as in
 /// JavaScript `step() {`. Inside a method scope the function is a method.
-/// A dialect that clears `c_style_functions` does not use this form.
-fn c_style_function(
+/// A dialect that clears `keywordless_functions` does not use this form.
+fn keywordless_function(
     dialect: &Dialect,
     text: &str,
     enclosing: Option<&super::EnclosingBlock>,
 ) -> Option<NamedBlock> {
-    if !dialect.c_style_functions {
+    if !dialect.keywordless_functions {
         return None;
     }
-    let line = text.split('\n').next().unwrap_or("");
-    if !dialect.line_comment.is_empty() && line.trim_start().starts_with(dialect.line_comment) {
-        return None;
-    }
-    if !one_block(dialect, text) || !line_contains_block_start(dialect, line) {
-        return None;
-    }
-    let header = skip_prefixes(dialect, line);
+    let header = block_header(dialect, text)?;
     let (name, before) = identifier_before_paren(&dialect.identifier_characters, header)?;
     if dialect
         .statement_keywords
@@ -185,7 +199,7 @@ fn c_style_function(
         return None;
     }
     let has_type = contains_identifier(&dialect.identifier_characters, before);
-    if has_type != dialect.c_fun_type_prefix {
+    if has_type != dialect.function_type_prefix {
         return None;
     }
     if let Some(enclosing) = enclosing {

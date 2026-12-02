@@ -379,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn a_c_style_function_follows_the_dialect() {
+    fn a_keywordless_function_follows_the_dialect() {
         assert_eq!(
             opened("src/main.c", "int shifted(int n) {\n    return n + 1;\n}"),
             Some((BlockCategory::Function, "shifted".to_string()))
@@ -470,6 +470,39 @@ mod tests {
                 "func outer() int {"
             ),
             Some((BlockCategory::Function, "inner".to_string(), None))
+        );
+    }
+
+    #[test]
+    fn a_word_after_the_name_is_separate_from_a_receiver() {
+        use crate::dialect::{Dialect, FollowedName, NamedBlockKeyword};
+
+        static ROW: &[FollowedName] = &[FollowedName {
+            introducer: "type",
+            word: "struct",
+            category: BlockCategory::Structure,
+        }];
+        static KEYWORDS: &[NamedBlockKeyword] = &[NamedBlockKeyword {
+            keyword: "func",
+            category: BlockCategory::Function,
+        }];
+        let mut dialect = Dialect::baseline();
+        dialect.followed_names = ROW;
+        let structure = "type Step struct {\n    by int\n}";
+        let block = super::c_family::named_block(&dialect, structure, None).unwrap();
+        assert_eq!(block.category, BlockCategory::Structure);
+        assert_eq!(block.name, "Step");
+        assert_eq!(
+            super::c_family::named_block(&dialect, "type Reader interface {\n    Read()\n}", None),
+            None
+        );
+
+        let mut receivers = Dialect::baseline();
+        receivers.func_receivers = true;
+        receivers.named_block_keywords = KEYWORDS;
+        assert_eq!(
+            super::c_family::named_block(&receivers, structure, None),
+            None
         );
     }
 

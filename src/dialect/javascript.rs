@@ -19,7 +19,7 @@ const IDENTIFIER_CONTINUE: &str =
 /// class, optionally after a listed qualifier: `export`, `default`, `async`,
 /// or `static`. A `function` inside `class` is a method. A `function` inside
 /// another `function` is a function. A method written as `step() {` is a
-/// c-style function with no type before the name. Inside `class` it is a
+/// keywordless function with no type before the name. Inside `class` it is a
 /// method. Outside `class` it is a function. `if`, `while`, `for`, `switch`,
 /// and `catch` stay line edits. A decorator line opens with `@` and runs to
 /// the end of the line. A generator written `function*`, and other text above
@@ -48,7 +48,7 @@ pub(crate) static JAVASCRIPT: Dialect = Dialect {
         except: &[],
     }),
     method_scopes: &["class"],
-    c_style_functions: true,
+    keywordless_functions: true,
     statement_keywords: &["if", "while", "for", "switch", "catch"],
     string_delimiters: &[
         StringDelimiter {
