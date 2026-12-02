@@ -15,7 +15,7 @@ pub(crate) mod identifier;
 pub(crate) mod whitespace;
 
 use crate::change::{ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, Scope};
-use crate::dialect::{dialect_for_path, Dialect, StringDelimiter};
+use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters, StringDelimiter};
 use constant::IntegerToken;
 
 /// The record for one classified span.
@@ -496,7 +496,11 @@ fn atoms<'a>(dialect: &Dialect, line: &'a str) -> Vec<Atom<'a>> {
             break;
         };
         if dialect.identifier_characters.starts(character) {
-            let end = end_of_name(dialect, line, index + character.len_utf8());
+            let end = end_of_name(
+                &dialect.identifier_characters,
+                line,
+                index + character.len_utf8(),
+            );
             found.push(Atom {
                 kind: AtomKind::Identifier,
                 start: index,
@@ -939,17 +943,158 @@ fn occurrence_starts(line: &str, text: &str) -> Vec<usize> {
 }
 
 /// The byte index just after the identifier that starts before `index`.
-fn end_of_name(dialect: &Dialect, line: &str, mut index: usize) -> usize {
+///
+/// `index` is already inside the identifier. Characters that continue a name
+/// extend it. The family readers and the span scan share this rule.
+pub(crate) fn end_of_name(
+    characters: &IdentifierCharacters,
+    line: &str,
+    mut index: usize,
+) -> usize {
     while index < line.len() {
         let Some(character) = line[index..].chars().next() else {
             break;
         };
-        if !dialect.identifier_characters.continues(character) {
+        if !characters.continues(character) {
             break;
         }
         index += character.len_utf8();
     }
     index
+}
+
+/// The next identifier in `text`, and the text that follows it.
+///
+/// The first character has to be able to start a name. A digit or a symbol
+/// yields nothing.
+pub(crate) fn next_word<'a>(
+    characters: &IdentifierCharacters,
+    text: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let first = text.chars().next()?;
+    if !characters.starts(first) {
+        return None;
+    }
+    let end = end_of_name(characters, text, first.len_utf8());
+    Some((&text[..end], &text[end..]))
+}
+
+/// The last identifier in `text`.
+///
+/// A star, a dot, or brackets between names are skipped, so `count *pkg.Count`
+/// yields `Count`.
+pub(crate) fn last_identifier<'a>(
+    characters: &IdentifierCharacters,
+    text: &'a str,
+) -> Option<&'a str> {
+    let mut rest = text;
+    let mut found = None;
+    while !rest.is_empty() {
+        let trimmed = trim_ascii_blank_start(rest);
+        if trimmed.len() != rest.len() {
+            rest = trimmed;
+            continue;
+        }
+        if let Some((word, after)) = next_word(characters, rest) {
+            found = Some(word);
+            rest = after;
+            continue;
+        }
+        let character = rest.chars().next()?;
+        rest = &rest[character.len_utf8()..];
+    }
+    found
+}
+
+/// Whether `text` holds an identifier.
+pub(crate) fn contains_identifier(characters: &IdentifierCharacters, text: &str) -> bool {
+    let mut rest = text;
+    while !rest.is_empty() {
+        if next_word(characters, rest).is_some() {
+            return true;
+        }
+        let Some(character) = rest.chars().next() else {
+            return false;
+        };
+        rest = &rest[character.len_utf8()..];
+    }
+    false
+}
+
+/// The identifier that ends immediately before the first `(`, and the text before it.
+///
+/// Whitespace may sit between the name and the parenthesis. `int *step(void)`
+/// yields `step` and the text `int *`.
+pub(crate) fn identifier_before_paren<'a>(
+    characters: &IdentifierCharacters,
+    header: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let paren = header.find('(')?;
+    let mut end = paren;
+    while end > 0 {
+        let last = header[..end].chars().next_back()?;
+        if !is_ascii_blank(last) {
+            break;
+        }
+        end -= last.len_utf8();
+    }
+    let mut start = end;
+    for (index, character) in header[..end].char_indices().rev() {
+        if !characters.continues(character) {
+            break;
+        }
+        start = index;
+    }
+    if start == end {
+        return None;
+    }
+    let name = &header[start..end];
+    let first = name.chars().next()?;
+    if !characters.starts(first) {
+        return None;
+    }
+    Some((name, &header[..start]))
+}
+
+/// `text` without leading ASCII spaces and tabs.
+pub(crate) fn trim_ascii_blank_start(text: &str) -> &str {
+    text.trim_start_matches(is_ascii_blank)
+}
+
+/// Whether `character` is an ASCII space or tab.
+pub(crate) fn is_ascii_blank(character: char) -> bool {
+    character == ' ' || character == '\t'
+}
+
+/// `text` without ASCII spaces and tabs at either end.
+pub(crate) fn strip_ascii_blank(text: &str) -> &str {
+    text.trim_matches(is_ascii_blank)
+}
+
+/// Whether `text` is empty or only ASCII spaces and tabs.
+pub(crate) fn only_ascii_blank(text: &str) -> bool {
+    text.chars().all(is_ascii_blank)
+}
+
+/// The leading ASCII spaces and tabs of `text`.
+pub(crate) fn leading_ascii_blank(text: &str) -> &str {
+    let rest = trim_ascii_blank_start(text);
+    &text[..text.len() - rest.len()]
+}
+
+/// `line` up to its line comment.
+///
+/// An empty mark leaves the line whole. The mark and the text after it are
+/// dropped. A mark inside a string is still the cut, because this does not
+/// read string quotes.
+pub(crate) fn before_line_comment<'a>(mark: &str, line: &'a str) -> &'a str {
+    if mark.is_empty() {
+        return line;
+    }
+    match line.find(mark) {
+        Some(index) => &line[..index],
+        None => line,
+    }
 }
 
 #[cfg(test)]
