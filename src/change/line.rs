@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use crate::diff::span_changes::only_ascii_blank;
+use crate::diff::span_changes::whitespace::only_ascii_blank;
 
 use super::{
     applied_with_its_file, Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock,

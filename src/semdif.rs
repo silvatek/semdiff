@@ -14,7 +14,7 @@ use crate::change::{
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
-use crate::diff::span_changes::only_ascii_blank;
+use crate::diff::span_changes::whitespace::only_ascii_blank;
 use crate::diff::Differences;
 use crate::filesystem::FileSystem;
 

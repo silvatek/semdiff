@@ -986,7 +986,7 @@ pub(crate) fn last_identifier<'a>(
     let mut rest = text;
     let mut found = None;
     while !rest.is_empty() {
-        let trimmed = trim_ascii_blank_start(rest);
+        let trimmed = whitespace::trim_ascii_blank_start(rest);
         if trimmed.len() != rest.len() {
             rest = trimmed;
             continue;
@@ -1028,7 +1028,7 @@ pub(crate) fn identifier_before_paren<'a>(
     let mut end = paren;
     while end > 0 {
         let last = header[..end].chars().next_back()?;
-        if !is_ascii_blank(last) {
+        if !whitespace::is_ascii_blank(last) {
             break;
         }
         end -= last.len_utf8();
@@ -1051,32 +1051,6 @@ pub(crate) fn identifier_before_paren<'a>(
     Some((name, &header[..start]))
 }
 
-/// `text` without leading ASCII spaces and tabs.
-pub(crate) fn trim_ascii_blank_start(text: &str) -> &str {
-    text.trim_start_matches(is_ascii_blank)
-}
-
-/// Whether `character` is an ASCII space or tab.
-pub(crate) fn is_ascii_blank(character: char) -> bool {
-    character == ' ' || character == '\t'
-}
-
-/// `text` without ASCII spaces and tabs at either end.
-pub(crate) fn strip_ascii_blank(text: &str) -> &str {
-    text.trim_matches(is_ascii_blank)
-}
-
-/// Whether `text` is empty or only ASCII spaces and tabs.
-pub(crate) fn only_ascii_blank(text: &str) -> bool {
-    text.chars().all(is_ascii_blank)
-}
-
-/// The leading ASCII spaces and tabs of `text`.
-pub(crate) fn leading_ascii_blank(text: &str) -> &str {
-    let rest = trim_ascii_blank_start(text);
-    &text[..text.len() - rest.len()]
-}
-
 /// `line` up to its line comment.
 ///
 /// An empty mark leaves the line whole. A mark inside a string is still the cut.
@@ -1096,20 +1070,8 @@ mod tests {
     use super::constant::{boolean_constant, integer_constant};
     use super::find_spans;
     use super::identifier::identifier_rename;
-    use super::only_ascii_blank;
     use super::{line_parts, nth_range, span_in_comment, span_in_string, LinePart};
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
-
-    #[test]
-    fn a_blank_text_is_empty_or_spaces_and_tabs() {
-        assert!(only_ascii_blank(""));
-        assert!(only_ascii_blank(" "));
-        assert!(only_ascii_blank("\t"));
-        assert!(only_ascii_blank(" \t "));
-        assert!(!only_ascii_blank(" a"));
-        assert!(!only_ascii_blank("\n"));
-        assert!(!only_ascii_blank("\u{00a0}"));
-    }
 
     #[test]
     fn an_integer_inside_a_comment_stays_a_modification() {

@@ -10,7 +10,8 @@ pub(crate) mod python;
 use crate::dialect::{
     dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
 };
-use crate::diff::span_changes::{next_word, trim_ascii_blank_start};
+use crate::diff::span_changes::next_word;
+use crate::diff::span_changes::whitespace::trim_ascii_blank_start;
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,13 +1,38 @@
-//! Identifying a whitespace insertion or deletion that is the only edit on a line.
+//! ASCII spaces and tabs, and a change that is only those characters.
 //!
-//! The two copies of the line are compared by characters. One run of spaces
-//! or tabs that was inserted, or one run that was deleted, is a whitespace
-//! span. A line that also changes something else is left for the other
-//! classifiers. A run of spaces replaced by tabs, or tabs replaced by spaces,
-//! is not an insertion or a deletion. That conversion can be its own record
-//! later.
+//! A space or a tab is blank. One run of them that was inserted, or one run
+//! that was deleted, is a whitespace span. A line that also changes something
+//! else is left for the other classifiers. A run of spaces replaced by tabs,
+//! or tabs replaced by spaces, is not an insertion or a deletion. That
+//! conversion can be its own record later.
 
 use crate::change::{ChangeList, Scope, WhitespaceAdded, WhitespaceRemoved};
+
+/// Whether `character` is an ASCII space or tab.
+pub(crate) fn is_ascii_blank(character: char) -> bool {
+    character == ' ' || character == '\t'
+}
+
+/// `text` without leading ASCII spaces and tabs.
+pub(crate) fn trim_ascii_blank_start(text: &str) -> &str {
+    text.trim_start_matches(is_ascii_blank)
+}
+
+/// `text` without ASCII spaces and tabs at either end.
+pub(crate) fn strip_ascii_blank(text: &str) -> &str {
+    text.trim_matches(is_ascii_blank)
+}
+
+/// Whether `text` is empty or only ASCII spaces and tabs.
+pub(crate) fn only_ascii_blank(text: &str) -> bool {
+    text.chars().all(is_ascii_blank)
+}
+
+/// The leading ASCII spaces and tabs of `text`.
+pub(crate) fn leading_ascii_blank(text: &str) -> &str {
+    let rest = trim_ascii_blank_start(text);
+    &text[..text.len() - rest.len()]
+}
 
 /// A whitespace insertion or deletion that accounts for the whole line.
 pub(crate) enum LineWhitespace {
@@ -44,19 +69,13 @@ pub(crate) fn line_whitespace(old_line: &str, new_line: &str) -> Option<LineWhit
     }
     let old_mid = &old[prefix..old.len() - suffix];
     let new_mid = &new[prefix..new.len() - suffix];
-    if old_mid.is_empty()
-        && !new_mid.is_empty()
-        && new_mid.iter().copied().all(super::is_ascii_blank)
-    {
+    if old_mid.is_empty() && !new_mid.is_empty() && new_mid.iter().copied().all(is_ascii_blank) {
         return Some(LineWhitespace::Added {
             start: prefix,
             text: new_mid.iter().collect(),
         });
     }
-    if new_mid.is_empty()
-        && !old_mid.is_empty()
-        && old_mid.iter().copied().all(super::is_ascii_blank)
-    {
+    if new_mid.is_empty() && !old_mid.is_empty() && old_mid.iter().copied().all(is_ascii_blank) {
         return Some(LineWhitespace::Removed {
             start: prefix,
             count: old_mid.len(),
@@ -98,7 +117,7 @@ pub(crate) fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::{line_whitespace, LineWhitespace};
+    use super::{line_whitespace, only_ascii_blank, LineWhitespace};
 
     #[test]
     fn an_inserted_run_is_added_at_the_character_before_it() {
@@ -162,5 +181,16 @@ mod tests {
         assert!(line_whitespace("let value = 1;", "let value = 1;\r").is_none());
         assert!(line_whitespace("let value = 1;", "let\u{00a0}value = 1;").is_none());
         assert!(line_whitespace("same", "same").is_none());
+    }
+
+    #[test]
+    fn a_blank_text_is_empty_or_spaces_and_tabs() {
+        assert!(only_ascii_blank(""));
+        assert!(only_ascii_blank(" "));
+        assert!(only_ascii_blank("\t"));
+        assert!(only_ascii_blank(" \t "));
+        assert!(!only_ascii_blank(" a"));
+        assert!(!only_ascii_blank("\n"));
+        assert!(!only_ascii_blank("\u{00a0}"));
     }
 }

@@ -2,9 +2,8 @@
 
 use super::import_line::import_move;
 use super::span_changes::whitespace::record as record_whitespace;
-use super::span_changes::{
-    find_spans, leading_ascii_blank, only_ascii_blank, record, record_line_parts,
-};
+use super::span_changes::whitespace::{leading_ascii_blank, only_ascii_blank};
+use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
     LineRemoved, Scope,

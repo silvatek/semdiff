@@ -29,7 +29,7 @@ use crate::diff::span_changes::constant::{
 };
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::nth_range;
-use crate::diff::span_changes::only_ascii_blank;
+use crate::diff::span_changes::whitespace::only_ascii_blank;
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;

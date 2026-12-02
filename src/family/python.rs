@@ -6,10 +6,10 @@
 
 use super::NamedBlock;
 use crate::dialect::{BlockEdge, Dialect};
-use crate::diff::span_changes::{
-    before_line_comment, leading_ascii_blank, next_word, only_ascii_blank, strip_ascii_blank,
-    trim_ascii_blank_start,
+use crate::diff::span_changes::whitespace::{
+    leading_ascii_blank, only_ascii_blank, strip_ascii_blank, trim_ascii_blank_start,
 };
+use crate::diff::span_changes::{before_line_comment, next_word};
 
 /// Whether the edit is only an insignificant margin.
 ///
