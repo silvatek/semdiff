@@ -85,31 +85,6 @@ pub(crate) fn name_ranges(
         .collect())
 }
 
-/// Replaces every occurrence of `oldname` on this line.
-///
-/// Zero occurrences leaves the line unchanged. A file with no dialect is an
-/// error, so apply does not write a different edit. A merged rename records
-/// each occurrence's range instead, so another edit of the line still applies.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn replace_every(
-    path: &str,
-    line: &str,
-    oldname: &str,
-    newname: &str,
-) -> Result<String, String> {
-    let dialect = dialect_for_path(path)
-        .ok_or_else(|| format!("{path} has no dialect for an identifier rename"))?;
-    let mut replaced = String::new();
-    for piece in pieces(dialect, line) {
-        if piece.identifier && piece.text == oldname {
-            replaced.push_str(newname);
-        } else {
-            replaced.push_str(piece.text);
-        }
-    }
-    Ok(replaced)
-}
-
 /// How many times `name` occurs as an identifier on this line.
 ///
 /// `None` means the file has no dialect, so the line is not read for names.
