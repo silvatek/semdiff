@@ -357,6 +357,13 @@ pub struct StdFileSystem {
     ignores: Strings,
 }
 
+impl Default for StdFileSystem {
+    /// A filesystem that ignores nothing.
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl StdFileSystem {
     pub fn new() -> Self {
         Self::with_ignores(std::iter::empty::<String>())
@@ -434,6 +441,13 @@ enum Node {
     Dir(BTreeMap<String, Node>),
 }
 
+impl Default for MemoryFileSystem {
+    /// A tree that ignores nothing.
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MemoryFileSystem {
     /// A tree that ignores nothing.
     pub fn new() -> Self {
@@ -489,9 +503,8 @@ impl FileSystem for MemoryFileSystem {
         let directory = require_mut(walk_mut(&mut root, parent))?;
         match directory {
             Node::Dir(children) => {
-                match children.get(name) {
-                    Some(Node::Dir(_)) => return Err(not_file()),
-                    _ => {}
+                if let Some(Node::Dir(_)) = children.get(name) {
+                    return Err(not_file());
                 }
                 children.insert(name.to_string(), Node::File(bytes.to_vec()));
                 Ok(())

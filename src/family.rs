@@ -166,11 +166,8 @@ pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedB
                 return Some(OpenedBlock { category, name });
             }
         }
-        let Some(qualifier) =
-            matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)
-        else {
-            return None;
-        };
+        let qualifier =
+            matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)?;
         let after = &rest[qualifier.len()..];
         let next = trim_ascii_blank_start(after);
         if next.len() == after.len() {

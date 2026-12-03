@@ -181,11 +181,7 @@ fn opens_block(dialect: &Dialect, line: &str) -> bool {
 
 /// The header on `line`: a method scope, a callable, or neither.
 fn frame_role(dialect: &Dialect, line: &str) -> Option<super::BlockRole> {
-    let Some((word, after)) =
-        opening_word(dialect, before_line_comment(dialect.line_comment, line))
-    else {
-        return None;
-    };
+    let (word, after) = opening_word(dialect, before_line_comment(dialect.line_comment, line))?;
     if super::keyword_is_method_scope(dialect, word) {
         let name = super::identifier_after(&dialect.identifier_characters, after);
         Some(super::BlockRole::Method(name.map(str::to_string)))
