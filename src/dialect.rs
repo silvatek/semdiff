@@ -88,10 +88,11 @@ pub(crate) struct Dialect {
     pub identifier_characters: IdentifierCharacters,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
-    /// Each entry is matched as written and then ignored. `pub async fn` has
-    /// the qualifiers `pub` and `async`. `pub(crate)` is one entry, so the
-    /// parentheses are not parsed. Text that matches no entry stops the
-    /// search, so `pub(in path)` and an attribute stay unrecognized.
+    /// A word such as `pub` or `async` is a keyword. Rust also lists
+    /// `pub(crate)`, `pub(super)`, and `pub(self)`: the keyword `pub` widens
+    /// through that parenthesized restriction. Java lists `non-sealed`, which
+    /// is `non-` before the keyword `sealed`. `pub(in path)` is not listed,
+    /// so it stays unrecognized.
     pub block_prefixes: &'static [&'static str],
     /// How a line annotates the named block that follows it.
     ///
@@ -165,11 +166,11 @@ pub(crate) struct Dialect {
     /// Keywords that introduce an import of code from somewhere else.
     ///
     /// A changed line that starts with one of these, after whitespace, can be
-    /// recorded as an import move. The keyword is a whole word: the next
-    /// character does not continue an identifier, so `use` does not match
-    /// `useful`. `baseline` lists none. Rust lists `use`. Python lists
-    /// `import` and `from`. JavaScript lists `import`. ANSI C lists
-    /// `#include`. Where the path sits on that line is
+    /// recorded as an import move. The keyword is a whole word, so `use` does
+    /// not match `useful`. `baseline` lists none. Rust lists `use`. Python
+    /// lists `import` and `from`. Java, Go, and JavaScript list `import`.
+    /// ANSI C has no import keyword; `#include` is a directive. Where the
+    /// path sits on that line is
     /// [`Dialect::import_path`].
     pub import_keywords: &'static [&'static str],
     /// Where the import path sits on a line that starts with an import keyword.

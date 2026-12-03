@@ -44,18 +44,65 @@ pub(super) struct EnclosingBlock {
     pub name: Option<String>,
 }
 
-/// The longest listed qualifier that `rest` starts with.
+/// The listed qualifier that `rest` starts with.
 ///
-/// The match ends on a token boundary, so `pub` matches `pub fn` and does not
-/// match `public`. A longer entry wins, so `pub(crate)` is taken ahead of
-/// `pub`. The qualifier is the text to skip; the caller reads what follows.
+/// A qualifier that is a keyword matches as a whole word, so `pub` matches
+/// `pub fn` and does not match `public`. Rust then widens `pub` through a
+/// listed `pub(...)` restriction. Java widens `sealed` back across `non-`
+/// when `non-sealed` is listed. The qualifier is the text to skip; the caller
+/// reads what follows.
 pub(super) fn matching_qualifier<'a>(
     characters: &IdentifierCharacters,
     qualifiers: &[&str],
     rest: &'a str,
 ) -> Option<&'a str> {
-    let qualifier = keyword_at(characters, rest, 0, qualifiers)?;
-    rest.starts_with(qualifier).then_some(qualifier)
+    if let Some(qualifier) = java_non_sealed(characters, rest, qualifiers) {
+        return Some(qualifier);
+    }
+    let keyword = keyword_at(characters, rest, 0, qualifiers)?;
+    if !rest.starts_with(keyword) {
+        return None;
+    }
+    if let Some(qualifier) = rust_pub_restriction(keyword, rest, qualifiers) {
+        return Some(qualifier);
+    }
+    Some(keyword)
+}
+
+/// `pub(crate)`, `pub(super)`, or `pub(self)` when `keyword` is `pub` and that form is listed.
+///
+/// The parentheses are Rust's visibility restriction. `pub(in path)` is not
+/// listed, so it stays unrecognized.
+fn rust_pub_restriction<'a>(keyword: &str, rest: &'a str, qualifiers: &[&str]) -> Option<&'a str> {
+    if keyword != "pub" {
+        return None;
+    }
+    qualifiers
+        .iter()
+        .filter(|qualifier| qualifier.starts_with("pub(") && rest.starts_with(*qualifier))
+        .max_by_key(|qualifier| qualifier.len())
+        .map(|qualifier| &rest[..qualifier.len()])
+}
+
+/// `non-sealed` when `rest` starts with `non-` and the keyword `sealed` is listed.
+///
+/// The hyphen is Java's. `sealed` alone stays the match when `non-` is absent.
+fn java_non_sealed<'a>(
+    characters: &IdentifierCharacters,
+    rest: &'a str,
+    qualifiers: &[&str],
+) -> Option<&'a str> {
+    let prefix = "non-";
+    let after = rest.strip_prefix(prefix)?;
+    let keyword = keyword_at(characters, after, 0, qualifiers)?;
+    if keyword != "sealed" || !after.starts_with(keyword) {
+        return None;
+    }
+    let full = &rest[..prefix.len() + keyword.len()];
+    qualifiers
+        .iter()
+        .any(|qualifier| *qualifier == full)
+        .then_some(full)
 }
 
 /// Whether `following` is still inside the block opened by `addition`.
@@ -261,6 +308,14 @@ mod tests {
         assert_eq!(
             opened("src/main.rs", "pub(crate) fn hidden() {}"),
             Some((BlockCategory::Function, "hidden".to_string()))
+        );
+        assert_eq!(
+            opened("src/Count.java", "non-sealed class Count {}"),
+            Some((BlockCategory::Class, "Count".to_string()))
+        );
+        assert_eq!(
+            opened("src/Count.java", "sealed class Count {}"),
+            Some((BlockCategory::Class, "Count".to_string()))
         );
         assert_eq!(
             opened("src/main.rs", "pub(super) fn hidden() {}"),

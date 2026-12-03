@@ -3,9 +3,9 @@
 //! A dialect lists the keywords that introduce an import, and where the path
 //! sits on that line. Replacing that path is how an import move is replayed.
 
-use crate::dialect::{dialect_for_path, Dialect, ImportPath};
+use crate::dialect::{dialect_for_path, Dialect, ImportPath, ANSI_C};
 use crate::diff::span_changes::{
-    character_is_escaped, keyword_at, line_comment_marker, widen, Edge,
+    character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge,
 };
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
@@ -282,15 +282,26 @@ fn import_path_len(tail: &str) -> usize {
     without_semicolon.trim_end().len()
 }
 
-/// The longest import keyword that `text` starts with, as a whole word.
+/// The import introducer that `text` starts with.
+///
+/// A keyword has to be a whole word at the start of `text`. ANSI C has no
+/// import keyword; its introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
-    let keyword = keyword_at(
+    if let Some(keyword) = keyword_at(
         &dialect.identifier_characters,
         text,
         0,
         dialect.import_keywords,
-    )?;
-    text.starts_with(keyword).then_some(keyword)
+    ) {
+        if text.starts_with(keyword) {
+            return Some(keyword);
+        }
+    }
+    if std::ptr::eq(dialect, &ANSI_C) {
+        return directive_at(&dialect.identifier_characters, text, 0, "include", '#')
+            .filter(|directive| text.starts_with(directive));
+    }
+    None
 }
 
 /// The offset of `word` as a whole word in `text`, at or after `from`.

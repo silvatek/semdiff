@@ -983,105 +983,75 @@ pub(crate) fn widen(
     start..end
 }
 
-/// The longest listed keyword that contains the character at `at`, as a whole word.
+/// The listed keyword that is the whole word containing `at`.
 ///
-/// Either edge grows while the span is still a slice of some keyword that
-/// contains `at`. A neighbor that continues a name keeps the keyword from
-/// matching, so `use` matches `use old` and does not match `useful`, and
-/// `pub(crate)` is taken ahead of `pub`. A caller that needs the keyword to
-/// begin at `at` checks that on the slice it gets back.
+/// The word grows on both edges through the dialect's name characters. `useful`
+/// is one word, so it does not match `use`. The list is the dialect's; this
+/// function does not know which language supplied it. A caller that needs the
+/// keyword to begin at `at` checks the slice it gets back.
 pub(crate) fn keyword_at<'a>(
     characters: &IdentifierCharacters,
     line: &'a str,
     at: usize,
     keywords: &[&str],
 ) -> Option<&'a str> {
+    let span = word_containing(characters, line, at)?;
+    let word = &line[span];
+    keywords
+        .iter()
+        .any(|keyword| *keyword == word)
+        .then_some(word)
+}
+
+/// The directive `mark` + `name` that contains `at`.
+///
+/// `name` is a whole word. `mark` is the character immediately before that
+/// word, as `#` is immediately before `include` in ANSI C. The match begins
+/// on `mark`. A caller that needs the directive to begin at `at` checks the
+/// slice it gets back.
+pub(crate) fn directive_at<'a>(
+    characters: &IdentifierCharacters,
+    line: &'a str,
+    at: usize,
+    name: &str,
+    mark: char,
+) -> Option<&'a str> {
+    if at >= line.len() || !line.is_char_boundary(at) || name.is_empty() {
+        return None;
+    }
+    let word_at = if line[at..].starts_with(mark) {
+        at + mark.len_utf8()
+    } else {
+        at
+    };
+    let span = word_containing(characters, line, word_at)?;
+    if &line[span.clone()] != name {
+        return None;
+    }
+    let before = line[..span.start].chars().next_back()?;
+    if before != mark {
+        return None;
+    }
+    let mark_at = span.start - before.len_utf8();
+    Some(&line[mark_at..span.end])
+}
+
+/// The whole word containing `at`, when that character can belong to a name.
+fn word_containing(
+    characters: &IdentifierCharacters,
+    line: &str,
+    at: usize,
+) -> Option<std::ops::Range<usize>> {
     if at >= line.len() || !line.is_char_boundary(at) {
         return None;
     }
     let seed = line[at..].chars().next()?;
-    let span = widen(line, at..at + seed.len_utf8(), |character, span, edge| {
-        let extended = match edge {
-            Edge::Start => span.start - character.len_utf8()..span.end,
-            Edge::End => span.start..span.end + character.len_utf8(),
-        };
-        slice_of_keyword(line, extended, at, keywords)
-    });
-    keywords
-        .iter()
-        .filter(|keyword| !keyword.is_empty())
-        .filter_map(|keyword| keyword_slice(characters, line, span.clone(), at, keyword))
-        .max_by_key(|keyword| keyword.len())
-}
-
-/// Whether `span` is a slice of some keyword, placed so that it contains `at`.
-fn slice_of_keyword(
-    line: &str,
-    span: std::ops::Range<usize>,
-    at: usize,
-    keywords: &[&str],
-) -> bool {
-    let Some(text) = line.get(span.start..span.end) else {
-        return false;
-    };
-    keywords.iter().any(|keyword| {
-        keyword.match_indices(text).any(|(inner, _)| {
-            let Some(place) = span.start.checked_sub(inner) else {
-                return false;
-            };
-            place <= at && place.checked_add(keyword.len()).is_some_and(|end| at < end)
-        })
-    })
-}
-
-/// `keyword` when it contains `at`, lies inside `span`, and neither neighbor continues a name.
-fn keyword_slice<'a>(
-    characters: &IdentifierCharacters,
-    line: &'a str,
-    span: std::ops::Range<usize>,
-    at: usize,
-    keyword: &str,
-) -> Option<&'a str> {
-    let mut place = at.saturating_sub(keyword.len() - 1);
-    while !line.is_char_boundary(place) {
-        place += 1;
+    if !characters.continues(seed) {
+        return None;
     }
-    while place <= at {
-        let end = place + keyword.len();
-        if end <= span.end
-            && place >= span.start
-            && line.is_char_boundary(end)
-            && line.get(place..end) == Some(keyword)
-            && !neighbor_continues_name(characters, line, place, end)
-        {
-            return Some(&line[place..end]);
-        }
-        if place == at {
-            break;
-        }
-        let Some(character) = line[place..].chars().next() else {
-            break;
-        };
-        place += character.len_utf8();
-    }
-    None
-}
-
-/// Whether the character before `start` or the character at `end` continues a name.
-fn neighbor_continues_name(
-    characters: &IdentifierCharacters,
-    line: &str,
-    start: usize,
-    end: usize,
-) -> bool {
-    line[..start]
-        .chars()
-        .next_back()
-        .is_some_and(|character| characters.continues(character))
-        || line[end..]
-            .chars()
-            .next()
-            .is_some_and(|character| characters.continues(character))
+    let span = name_containing(characters, line, at..at + seed.len_utf8());
+    let word = &line[span.start..span.end];
+    characters.starts(word.chars().next()?).then_some(span)
 }
 
 /// Whether an escape immediately before `at` consumes the character there.
@@ -1247,8 +1217,8 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, keyword_at, line_parts, name_containing, nth_range, span_in_comment,
-        span_in_string, widen, Edge, LinePart,
+        character_is_escaped, directive_at, keyword_at, line_parts, name_containing, nth_range,
+        span_in_comment, span_in_string, widen, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1352,9 +1322,9 @@ mod tests {
     }
 
     #[test]
-    fn keyword_at_takes_the_longest_whole_word() {
+    fn keyword_at_matches_the_whole_word() {
         let characters = &RUST.identifier_characters;
-        let keywords = &["pub", "pub(crate)", "use", "#include"];
+        let keywords = &["pub", "use"];
         assert_eq!(
             keyword_at(characters, "use old::path::Item;", 0, keywords),
             Some("use")
@@ -1362,7 +1332,7 @@ mod tests {
         assert_eq!(keyword_at(characters, "useful tool;", 0, keywords), None);
         assert_eq!(
             keyword_at(characters, "pub(crate) fn hidden() {}", 0, keywords),
-            Some("pub(crate)")
+            Some("pub")
         );
         assert_eq!(
             keyword_at(characters, "pub fn hidden() {}", 0, keywords),
@@ -1375,23 +1345,41 @@ mod tests {
         assert_eq!(keyword_at(characters, "pub(", 0, keywords), Some("pub"));
         assert_eq!(
             keyword_at(characters, "#include <stdio.h>", 0, keywords),
-            Some("#include")
-        );
-        let include = "pre #include <stdio.h>";
-        let inside = include.find("nclude").unwrap();
-        assert_eq!(
-            keyword_at(characters, include, inside, keywords),
-            Some("#include")
-        );
-        let qualified = "pub(crate) fn hidden() {}";
-        let paren = qualified.find('(').unwrap();
-        assert_eq!(
-            keyword_at(characters, qualified, paren, keywords),
-            Some("pub(crate)")
+            None
         );
         let useful = "useful tool;";
         let inside = useful.find('s').unwrap();
         assert_eq!(keyword_at(characters, useful, inside, keywords), None);
+        let used = "use old::path::Item;";
+        let inside = used.find('s').unwrap();
+        assert_eq!(keyword_at(characters, used, inside, keywords), Some("use"));
+    }
+
+    #[test]
+    fn directive_at_takes_the_mark_and_the_word() {
+        let characters = &ANSI_C.identifier_characters;
+        let line = "#include <stdio.h>";
+        assert_eq!(
+            directive_at(characters, line, 0, "include", '#'),
+            Some("#include")
+        );
+        let inside = line.find("nclude").unwrap();
+        assert_eq!(
+            directive_at(characters, line, inside, "include", '#'),
+            Some("#include")
+        );
+        assert_eq!(
+            directive_at(characters, "include <stdio.h>", 0, "include", '#'),
+            None
+        );
+        assert_eq!(
+            directive_at(characters, "#includefoo <stdio.h>", 0, "include", '#'),
+            None
+        );
+        assert_eq!(
+            directive_at(characters, "# include <stdio.h>", 0, "include", '#'),
+            None
+        );
     }
 
     #[test]
