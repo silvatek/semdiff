@@ -309,9 +309,7 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
         if let Some(escape) = dialect.string_escape {
             if rest.starts_with(escape) {
                 let after_escape = index + escape.len_utf8();
-                let Some(character) = line[after_escape..].chars().next() else {
-                    return None;
-                };
+                let character = line[after_escape..].chars().next()?;
                 index = after_escape + character.len_utf8();
                 continue;
             }

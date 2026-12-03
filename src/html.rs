@@ -1124,7 +1124,7 @@ fn joined_old_lines(
 /// A rename, a constant, and an expression store both pieces. A whitespace
 /// span stores the inserted text, or an empty string when characters were
 /// removed, and the old piece is read from the line.
-fn span_pieces<'a>(change: &'a dyn Change) -> Option<(Option<&'a str>, &'a str)> {
+fn span_pieces(change: &dyn Change) -> Option<(Option<&str>, &str)> {
     if let Some((old_text, new_text)) = change.replaced_text() {
         return Some((Some(old_text), new_text));
     }

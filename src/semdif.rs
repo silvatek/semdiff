@@ -425,7 +425,7 @@ fn required_count(fields: &BTreeMap<String, String>, key: &str) -> Result<usize,
 /// whose kind is not known is rejected so an unsupported edit is not skipped.
 pub(crate) fn parse_changes(document: &str) -> Result<ChangeList, String> {
     let mut lines = document.lines();
-    if lines.find(|line| line.trim() == "changes:").is_none() {
+    if !lines.any(|line| line.trim() == "changes:") {
         return Ok(ChangeList::new());
     }
     let mut found = ChangeList::new();
