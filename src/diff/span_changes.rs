@@ -2,6 +2,7 @@
 //!
 //! `line_changes` calls `find_spans` once it has two copies of a line. A span
 //! is text that differs, widened to the token that contains the edit.
+//! [`widen`] grows a change while the next character belongs to that token.
 //! Characters that are the same on both lines are not a span. String and
 //! comment flags are set while the span is found. One span that classifies
 //! becomes its own record: a boolean spelling or an integer outside a string
@@ -940,25 +941,49 @@ fn occurrence_starts(line: &str, text: &str) -> Vec<usize> {
     starts
 }
 
+/// The range containing `change`, extended while each added character is accepted.
+///
+/// A kind supplies the characters that belong to its token. The old line and
+/// the new line are widened separately, from the change on that line. The
+/// caller tests the result and may trim it. `change` is a byte range on a
+/// character boundary inside `line`.
+pub(crate) fn widen(
+    line: &str,
+    change: std::ops::Range<usize>,
+    accept: impl Fn(char) -> bool,
+) -> std::ops::Range<usize> {
+    let mut start = change.start;
+    let mut end = change.end;
+    while start > 0 {
+        let Some(character) = line[..start].chars().next_back() else {
+            break;
+        };
+        if !accept(character) {
+            break;
+        }
+        start -= character.len_utf8();
+    }
+    while end < line.len() {
+        let Some(character) = line[end..].chars().next() else {
+            break;
+        };
+        if !accept(character) {
+            break;
+        }
+        end += character.len_utf8();
+    }
+    start..end
+}
+
 /// The byte index just after the identifier that starts before `index`.
 ///
 /// `index` is already inside the identifier. The family readers and the span
 /// scan share this end.
-pub(crate) fn end_of_name(
-    characters: &IdentifierCharacters,
-    line: &str,
-    mut index: usize,
-) -> usize {
-    while index < line.len() {
-        let Some(character) = line[index..].chars().next() else {
-            break;
-        };
-        if !characters.continues(character) {
-            break;
-        }
-        index += character.len_utf8();
-    }
-    index
+pub(crate) fn end_of_name(characters: &IdentifierCharacters, line: &str, index: usize) -> usize {
+    widen(line, index..index, |character| {
+        characters.continues(character)
+    })
+    .end
 }
 
 /// The next identifier in `text`, and the text that follows it.
@@ -1068,8 +1093,51 @@ mod tests {
     use super::constant::{boolean_constant, integer_constant};
     use super::find_spans;
     use super::identifier::identifier_rename;
-    use super::{line_parts, nth_range, span_in_comment, span_in_string, LinePart};
+    use super::{line_parts, nth_range, span_in_comment, span_in_string, widen, LinePart};
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+
+    #[test]
+    fn widen_grows_both_ways_through_the_accepted_characters() {
+        let line = "let count = 12;";
+        let name = line.find("oun").unwrap();
+        let span = widen(line, name..name + 3, |character| {
+            character.is_ascii_alphanumeric() || character == '_'
+        });
+        assert_eq!(&line[span], "count");
+
+        let digit = line.find('1').unwrap();
+        let span = widen(line, digit..digit + 1, |character| {
+            character.is_ascii_digit()
+        });
+        assert_eq!(&line[span], "12");
+
+        let signed = "count-1";
+        let digit = signed.rfind('1').unwrap();
+        let span = widen(signed, digit..digit + 1, |character| {
+            character.is_ascii_digit() || character == '-'
+        });
+        assert_eq!(&signed[span], "-1");
+    }
+
+    #[test]
+    fn widen_keeps_a_change_that_contains_a_rejected_character() {
+        let line = "a+b";
+        let span = widen(line, 0..3, |character| character.is_ascii_alphabetic());
+        assert_eq!(&line[span], "a+b");
+    }
+
+    #[test]
+    fn widen_counts_a_character_and_stops_at_the_line() {
+        let line = "préfix";
+        let accent = line.find('é').unwrap();
+        let span = widen(line, accent..accent + 'é'.len_utf8(), char::is_alphabetic);
+        assert_eq!(&line[span], "préfix");
+
+        let span = widen("abc", 1..2, |character| character.is_ascii_alphabetic());
+        assert_eq!(span, 0..3);
+        let span = widen("", 0..0, |character| character.is_ascii_alphabetic());
+        assert_eq!(span, 0..0);
+    }
 
     #[test]
     fn an_integer_inside_a_comment_stays_a_modification() {

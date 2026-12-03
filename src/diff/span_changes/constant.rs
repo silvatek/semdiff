@@ -370,14 +370,10 @@ fn previous_character(line: &str, index: usize) -> Option<(char, usize)> {
 
 /// The identifier ending at `end`, when its first character can open a name.
 fn word_ending_at<'a>(dialect: &Dialect, line: &'a str, end: usize) -> Option<&'a str> {
-    let mut start = end;
-    while start > 0 {
-        let character = line[..start].chars().next_back()?;
-        if !dialect.identifier_characters.continues(character) {
-            break;
-        }
-        start -= character.len_utf8();
-    }
+    let start = super::widen(line, end..end, |character| {
+        dialect.identifier_characters.continues(character)
+    })
+    .start;
     if start == end {
         return None;
     }
@@ -399,17 +395,8 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
     dialect.identifier_characters.continues(before)
 }
 
-fn expand_right(line: &str, mut index: usize) -> usize {
-    while index < line.len() {
-        let Some(character) = line[index..].chars().next() else {
-            break;
-        };
-        if !character.is_ascii_digit() {
-            break;
-        }
-        index += character.len_utf8();
-    }
-    index
+fn expand_right(line: &str, index: usize) -> usize {
+    super::widen(line, index..index, |character| character.is_ascii_digit()).end
 }
 
 /// Maximal ASCII digit sequences on `line`, as byte offsets.
