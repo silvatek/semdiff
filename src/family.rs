@@ -54,7 +54,8 @@ pub(super) fn matching_qualifier<'a>(
     qualifiers: &[&str],
     rest: &'a str,
 ) -> Option<&'a str> {
-    keyword_at(characters, rest, 0, qualifiers)
+    let qualifier = keyword_at(characters, rest, 0, qualifiers)?;
+    rest.starts_with(qualifier).then_some(qualifier)
 }
 
 /// Whether `following` is still inside the block opened by `addition`.

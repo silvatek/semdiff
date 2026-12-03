@@ -983,42 +983,105 @@ pub(crate) fn widen(
     start..end
 }
 
-/// The longest listed keyword that `line[at..]` starts with, as a whole word.
+/// The longest listed keyword that contains the character at `at`, as a whole word.
 ///
-/// The span grows while it is still a prefix of some keyword. The result is
-/// the longest keyword inside that span whose next character does not continue
-/// a name, so `use` matches `use old` and does not match `useful`, and
-/// `pub(crate)` is taken ahead of `pub`.
+/// Either edge grows while the span is still a slice of some keyword that
+/// contains `at`. A neighbor that continues a name keeps the keyword from
+/// matching, so `use` matches `use old` and does not match `useful`, and
+/// `pub(crate)` is taken ahead of `pub`. A caller that needs the keyword to
+/// begin at `at` checks that on the slice it gets back.
 pub(crate) fn keyword_at<'a>(
     characters: &IdentifierCharacters,
     line: &'a str,
     at: usize,
     keywords: &[&str],
 ) -> Option<&'a str> {
-    if at > line.len() || !line.is_char_boundary(at) {
+    if at >= line.len() || !line.is_char_boundary(at) {
         return None;
     }
-    let span = widen(line, at..at, |character, span, edge| {
-        if edge != Edge::End {
-            return false;
-        }
-        let Some(extended) = line.get(at..span.end + character.len_utf8()) else {
-            return false;
+    let seed = line[at..].chars().next()?;
+    let span = widen(line, at..at + seed.len_utf8(), |character, span, edge| {
+        let extended = match edge {
+            Edge::Start => span.start - character.len_utf8()..span.end,
+            Edge::End => span.start..span.end + character.len_utf8(),
         };
-        keywords
-            .iter()
-            .any(|keyword| !keyword.is_empty() && keyword.starts_with(extended))
+        slice_of_keyword(line, extended, at, keywords)
     });
     keywords
         .iter()
-        .filter(|keyword| !keyword.is_empty() && span.end >= at + keyword.len())
-        .filter(|keyword| line[at..].starts_with(*keyword))
-        .filter(|keyword| match line[at + keyword.len()..].chars().next() {
-            Some(character) => !characters.continues(character),
-            None => true,
-        })
+        .filter(|keyword| !keyword.is_empty())
+        .filter_map(|keyword| keyword_slice(characters, line, span.clone(), at, keyword))
         .max_by_key(|keyword| keyword.len())
-        .map(|keyword| &line[at..at + keyword.len()])
+}
+
+/// Whether `span` is a slice of some keyword, placed so that it contains `at`.
+fn slice_of_keyword(
+    line: &str,
+    span: std::ops::Range<usize>,
+    at: usize,
+    keywords: &[&str],
+) -> bool {
+    let Some(text) = line.get(span.start..span.end) else {
+        return false;
+    };
+    keywords.iter().any(|keyword| {
+        keyword.match_indices(text).any(|(inner, _)| {
+            let Some(place) = span.start.checked_sub(inner) else {
+                return false;
+            };
+            place <= at && place.checked_add(keyword.len()).is_some_and(|end| at < end)
+        })
+    })
+}
+
+/// `keyword` when it contains `at`, lies inside `span`, and neither neighbor continues a name.
+fn keyword_slice<'a>(
+    characters: &IdentifierCharacters,
+    line: &'a str,
+    span: std::ops::Range<usize>,
+    at: usize,
+    keyword: &str,
+) -> Option<&'a str> {
+    let mut place = at.saturating_sub(keyword.len() - 1);
+    while !line.is_char_boundary(place) {
+        place += 1;
+    }
+    while place <= at {
+        let end = place + keyword.len();
+        if end <= span.end
+            && place >= span.start
+            && line.is_char_boundary(end)
+            && line.get(place..end) == Some(keyword)
+            && !neighbor_continues_name(characters, line, place, end)
+        {
+            return Some(&line[place..end]);
+        }
+        if place == at {
+            break;
+        }
+        let Some(character) = line[place..].chars().next() else {
+            break;
+        };
+        place += character.len_utf8();
+    }
+    None
+}
+
+/// Whether the character before `start` or the character at `end` continues a name.
+fn neighbor_continues_name(
+    characters: &IdentifierCharacters,
+    line: &str,
+    start: usize,
+    end: usize,
+) -> bool {
+    line[..start]
+        .chars()
+        .next_back()
+        .is_some_and(|character| characters.continues(character))
+        || line[end..]
+            .chars()
+            .next()
+            .is_some_and(|character| characters.continues(character))
 }
 
 /// Whether an escape immediately before `at` consumes the character there.
@@ -1314,6 +1377,21 @@ mod tests {
             keyword_at(characters, "#include <stdio.h>", 0, keywords),
             Some("#include")
         );
+        let include = "pre #include <stdio.h>";
+        let inside = include.find("nclude").unwrap();
+        assert_eq!(
+            keyword_at(characters, include, inside, keywords),
+            Some("#include")
+        );
+        let qualified = "pub(crate) fn hidden() {}";
+        let paren = qualified.find('(').unwrap();
+        assert_eq!(
+            keyword_at(characters, qualified, paren, keywords),
+            Some("pub(crate)")
+        );
+        let useful = "useful tool;";
+        let inside = useful.find('s').unwrap();
+        assert_eq!(keyword_at(characters, useful, inside, keywords), None);
     }
 
     #[test]

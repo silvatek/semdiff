@@ -284,12 +284,13 @@ fn import_path_len(tail: &str) -> usize {
 
 /// The longest import keyword that `text` starts with, as a whole word.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
-    keyword_at(
+    let keyword = keyword_at(
         &dialect.identifier_characters,
         text,
         0,
         dialect.import_keywords,
-    )
+    )?;
+    text.starts_with(keyword).then_some(keyword)
 }
 
 /// The offset of `word` as a whole word in `text`, at or after `from`.
@@ -300,12 +301,10 @@ fn whole_word(dialect: &Dialect, text: &str, word: &str, from: usize) -> Option<
     let mut search = from;
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
-        let before = at == 0
-            || text[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|character| !dialect.identifier_characters.continues(character));
-        if before && keyword_at(&dialect.identifier_characters, text, at, &[word]).is_some() {
+        if text[at..].starts_with(word)
+            && keyword_at(&dialect.identifier_characters, text, at, &[word])
+                .is_some_and(|found| found == word)
+        {
             return Some(at);
         }
         let next = at + word.len();
