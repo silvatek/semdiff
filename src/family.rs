@@ -10,8 +10,8 @@ pub(crate) mod python;
 use crate::dialect::{
     dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
 };
-use crate::diff::span_changes::next_word;
 use crate::diff::span_changes::whitespace::trim_ascii_blank_start;
+use crate::diff::span_changes::{keyword_at, next_word};
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,19 +54,7 @@ pub(super) fn matching_qualifier<'a>(
     qualifiers: &[&str],
     rest: &'a str,
 ) -> Option<&'a str> {
-    qualifiers
-        .iter()
-        .filter(|qualifier| {
-            let Some(after) = rest.strip_prefix(*qualifier) else {
-                return false;
-            };
-            match after.chars().next() {
-                Some(character) => !characters.continues(character),
-                None => true,
-            }
-        })
-        .max_by_key(|qualifier| qualifier.len())
-        .map(|qualifier| &rest[..qualifier.len()])
+    keyword_at(characters, rest, 0, qualifiers)
 }
 
 /// Whether `following` is still inside the block opened by `addition`.

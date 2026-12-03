@@ -4,7 +4,9 @@
 //! sits on that line. Replacing that path is how an import move is replayed.
 
 use crate::dialect::{dialect_for_path, Dialect, ImportPath};
-use crate::diff::span_changes::{character_is_escaped, line_comment_marker, widen, Edge};
+use crate::diff::span_changes::{
+    character_is_escaped, keyword_at, line_comment_marker, widen, Edge,
+};
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
 ///
@@ -281,27 +283,13 @@ fn import_path_len(tail: &str) -> usize {
 }
 
 /// The longest import keyword that `text` starts with, as a whole word.
-fn matching_keyword<'a>(dialect: &'a Dialect, text: &str) -> Option<&'a str> {
-    dialect
-        .import_keywords
-        .iter()
-        .copied()
-        .filter(|keyword| keyword_starts(dialect, text, keyword))
-        .max_by_key(|keyword| keyword.len())
-}
-
-/// Whether `text` starts with `keyword` and the next character does not continue a name.
-fn keyword_starts(dialect: &Dialect, text: &str, keyword: &str) -> bool {
-    if keyword.is_empty() {
-        return false;
-    }
-    let Some(rest) = text.strip_prefix(keyword) else {
-        return false;
-    };
-    match rest.chars().next() {
-        None => true,
-        Some(character) => !dialect.identifier_characters.continues(character),
-    }
+fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
+    keyword_at(
+        &dialect.identifier_characters,
+        text,
+        0,
+        dialect.import_keywords,
+    )
 }
 
 /// The offset of `word` as a whole word in `text`, at or after `from`.
@@ -317,15 +305,14 @@ fn whole_word(dialect: &Dialect, text: &str, word: &str, from: usize) -> Option<
                 .chars()
                 .next_back()
                 .is_some_and(|character| !dialect.identifier_characters.continues(character));
-        let after = at + word.len();
-        let following = text[after..]
-            .chars()
-            .next()
-            .is_none_or(|character| !dialect.identifier_characters.continues(character));
-        if before && following {
+        if before && keyword_at(&dialect.identifier_characters, text, at, &[word]).is_some() {
             return Some(at);
         }
-        search = after;
+        let next = at + word.len();
+        if next <= search {
+            break;
+        }
+        search = next;
     }
     None
 }

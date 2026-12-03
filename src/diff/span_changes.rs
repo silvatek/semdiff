@@ -983,6 +983,44 @@ pub(crate) fn widen(
     start..end
 }
 
+/// The longest listed keyword that `line[at..]` starts with, as a whole word.
+///
+/// The span grows while it is still a prefix of some keyword. The result is
+/// the longest keyword inside that span whose next character does not continue
+/// a name, so `use` matches `use old` and does not match `useful`, and
+/// `pub(crate)` is taken ahead of `pub`.
+pub(crate) fn keyword_at<'a>(
+    characters: &IdentifierCharacters,
+    line: &'a str,
+    at: usize,
+    keywords: &[&str],
+) -> Option<&'a str> {
+    if at > line.len() || !line.is_char_boundary(at) {
+        return None;
+    }
+    let span = widen(line, at..at, |character, span, edge| {
+        if edge != Edge::End {
+            return false;
+        }
+        let Some(extended) = line.get(at..span.end + character.len_utf8()) else {
+            return false;
+        };
+        keywords
+            .iter()
+            .any(|keyword| !keyword.is_empty() && keyword.starts_with(extended))
+    });
+    keywords
+        .iter()
+        .filter(|keyword| !keyword.is_empty() && span.end >= at + keyword.len())
+        .filter(|keyword| line[at..].starts_with(*keyword))
+        .filter(|keyword| match line[at + keyword.len()..].chars().next() {
+            Some(character) => !characters.continues(character),
+            None => true,
+        })
+        .max_by_key(|keyword| keyword.len())
+        .map(|keyword| &line[at..at + keyword.len()])
+}
+
 /// Whether an escape immediately before `at` consumes the character there.
 ///
 /// An odd run of `escape` consumes that character, so `\"` stays inside a
@@ -1115,8 +1153,8 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, line_parts, nth_range, span_in_comment, span_in_string, widen, Edge,
-        LinePart,
+        character_is_escaped, keyword_at, line_parts, nth_range, span_in_comment, span_in_string,
+        widen, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1203,6 +1241,34 @@ mod tests {
             edge == Edge::End && !triple[span.end..].starts_with("\"\"\"")
         });
         assert_eq!(&triple[span], "hello \"there");
+    }
+
+    #[test]
+    fn keyword_at_takes_the_longest_whole_word() {
+        let characters = &RUST.identifier_characters;
+        let keywords = &["pub", "pub(crate)", "use", "#include"];
+        assert_eq!(
+            keyword_at(characters, "use old::path::Item;", 0, keywords),
+            Some("use")
+        );
+        assert_eq!(keyword_at(characters, "useful tool;", 0, keywords), None);
+        assert_eq!(
+            keyword_at(characters, "pub(crate) fn hidden() {}", 0, keywords),
+            Some("pub(crate)")
+        );
+        assert_eq!(
+            keyword_at(characters, "pub fn hidden() {}", 0, keywords),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(characters, "public fn hidden() {}", 0, keywords),
+            None
+        );
+        assert_eq!(keyword_at(characters, "pub(", 0, keywords), Some("pub"));
+        assert_eq!(
+            keyword_at(characters, "#include <stdio.h>", 0, keywords),
+            Some("#include")
+        );
     }
 
     #[test]
