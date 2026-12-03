@@ -49,8 +49,7 @@ pub(super) struct EnclosingBlock {
 /// A qualifier that is a keyword matches as a whole word, so `pub` matches
 /// `pub fn` and does not match `public`. Rust then widens `pub` through a
 /// listed `pub(...)` restriction. Java widens `sealed` back across `non-`
-/// when `non-sealed` is listed. The qualifier is the text to skip; the caller
-/// reads what follows.
+/// when `non-sealed` is listed.
 pub(super) fn matching_qualifier<'a>(
     characters: &IdentifierCharacters,
     qualifiers: &[&str],
@@ -108,10 +107,9 @@ fn java_non_sealed<'a>(
 /// Whether `following` is still inside the block opened by `addition`.
 ///
 /// `addition` is the text already included, from the header through the last
-/// line that belongs to the block. Blank lines are not an answer: the caller
-/// skips them and asks about the next line. A brace block resumes while a
-/// `{` is still open. Python uses indentation, so a further-indented line is
-/// still in the block.
+/// line that belongs to the block. A blank line is neither inside nor outside.
+/// A brace block resumes while a `{` is still open. Python uses indentation,
+/// so a further-indented line is still in the block.
 pub(crate) fn block_resumes(path: &str, addition: &str, following: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;

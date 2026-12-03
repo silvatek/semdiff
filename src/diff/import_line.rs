@@ -31,8 +31,7 @@ pub(crate) fn import_move(path: &str, old_line: &str, new_line: &str) -> Option<
 /// The byte range of `path` when it is the import path on this line.
 ///
 /// `Ok(None)` means the line does not import `path`. A file with no dialect
-/// is an error, so a highlight does not mark a different piece. The file
-/// path and the import path share the parameter names of the callers.
+/// is an error, so a highlight does not mark a different piece.
 pub(crate) fn import_range(
     file: &str,
     line: &str,

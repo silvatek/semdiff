@@ -303,8 +303,8 @@ pub(crate) fn integer_tokens(dialect: &Dialect, line: &str) -> Vec<IntegerToken>
 /// One maximal digit sequence, including a unary minus when that minus starts it.
 ///
 /// `digits` is the first digit. `signed` is that digit when no minus belongs
-/// to the integer. Callers that count every run, including one inside a name,
-/// use `digits`.
+/// to the integer, and the minus when one does. A run inside a name still
+/// has both.
 #[derive(Clone, Copy)]
 struct DigitRun {
     digits: usize,

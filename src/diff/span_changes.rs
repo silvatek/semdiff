@@ -73,8 +73,8 @@ pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
 
 /// Records `span` on line `old` of `file` when it classifies.
 ///
-/// `Ok(false)` means the span does not classify, so the caller records a line
-/// modification instead. `old` and `new` are the line numbers from the line diff.
+/// `Ok(false)` means the span does not classify. `old` and `new` are the line
+/// numbers from the line diff.
 /// Tightening `file` to that old line reports an error when `file` is not one file.
 pub(crate) fn record(
     changes: &mut ChangeList,
@@ -952,9 +952,8 @@ pub(crate) enum Edge {
 ///
 /// `accept` sees that character, the span so far, and which edge is moving.
 /// A name passes its continuation characters. A string passes every character
-/// until its closer, including a closer that an escape consumes. The old line
-/// and the new line are widened separately. The caller tests the result and
-/// may trim it. `change` is a byte range on a character boundary inside `line`.
+/// until its closer, including a closer that an escape consumes. `change` is
+/// a byte range on a character boundary inside `line`.
 pub(crate) fn widen(
     line: &str,
     change: std::ops::Range<usize>,
@@ -986,9 +985,7 @@ pub(crate) fn widen(
 /// The listed keyword that is the whole word containing `at`.
 ///
 /// The word grows on both edges through the dialect's name characters. `useful`
-/// is one word, so it does not match `use`. The list is the dialect's; this
-/// function does not know which language supplied it. A caller that needs the
-/// keyword to begin at `at` checks the slice it gets back.
+/// is one word, so it does not match `use`.
 pub(crate) fn keyword_at<'a>(
     characters: &IdentifierCharacters,
     line: &'a str,
@@ -1007,8 +1004,7 @@ pub(crate) fn keyword_at<'a>(
 ///
 /// `name` is a whole word. `mark` is the character immediately before that
 /// word, as `#` is immediately before `include` in ANSI C. The match begins
-/// on `mark`. A caller that needs the directive to begin at `at` checks the
-/// slice it gets back.
+/// on `mark`.
 pub(crate) fn directive_at<'a>(
     characters: &IdentifierCharacters,
     line: &'a str,
@@ -1077,8 +1073,8 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
 /// The identifier containing `change`.
 ///
 /// A digit continues a name and cannot open one. `foo2` and `f2oo` are one
-/// name. The `2` in `2foo` stays outside it, so a rename of `foo` matches
-/// there. An opening character the caller has found is passed as `change`.
+/// name. The `2` in `2foo` stays outside it. `change` is a character that
+/// already belongs to the name.
 fn name_containing(
     characters: &IdentifierCharacters,
     line: &str,
@@ -1156,9 +1152,8 @@ pub(crate) fn contains_identifier(characters: &IdentifierCharacters, text: &str)
 
 /// The span ending at `at` and covering the identifier before it.
 ///
-/// Blanks between that identifier and `at` stay in the span, so both ends of
-/// the name come from one widening. The caller trims those blanks. The span
-/// is only the blanks, or empty, when no identifier is there.
+/// Blanks between that identifier and `at` stay in the span. The span is only
+/// those blanks, or empty, when no identifier is there.
 fn preceding_name(
     characters: &IdentifierCharacters,
     line: &str,

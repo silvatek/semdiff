@@ -67,8 +67,6 @@ impl Scope {
     }
 
     /// A span on the old `line` of `path`.
-    ///
-    /// A caller that already holds a file scope tightens it with [`Scope::at_lines`].
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn line(path: &str, line: usize) -> Self {
         Self::lines(path, line, line)
@@ -246,9 +244,8 @@ pub(crate) fn parse_lines(scope: &str) -> Result<Scope, String> {
 
 /// Whether `scope` is written as old lines of a file.
 ///
-/// A zero, or a range whose end comes first, still has this form. A caller
-/// that also accepts another kind uses this so that text stays an error from
-/// [`parse_lines`].
+/// A zero, or a range whose end comes first, still has this form.
+/// [`parse_lines`] rejects that text.
 pub(crate) fn is_lines(scope: &str) -> bool {
     match scope.rsplit_once(':') {
         Some((_, lines)) => is_line_shaped(lines),
@@ -269,7 +266,7 @@ pub(crate) fn parse_block(scope: &str) -> Option<Scope> {
 /// One file.
 ///
 /// An empty path is an error. Text that also has the form of another kind is
-/// still a file path. The caller decides which kind it reads.
+/// still a file path.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn parse_file(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
@@ -281,8 +278,7 @@ pub(crate) fn parse_file(scope: &str) -> Result<Scope, String> {
 /// A directory.
 ///
 /// `.` is the whole tree. An empty path is an error. Text that also has the
-/// form of another kind is still a directory path. The caller decides which
-/// kind it reads.
+/// form of another kind is still a directory path.
 pub(crate) fn parse_directory(scope: &str) -> Result<Scope, String> {
     if scope.is_empty() {
         return Err("scope is empty".to_string());

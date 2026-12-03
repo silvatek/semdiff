@@ -293,8 +293,7 @@ fn is_block_whitespace(character: char) -> bool {
 /// Whether `rest` is only what may follow a block that has already closed.
 ///
 /// Whitespace may follow. When the dialect allows a trailing semicolon, one
-/// `;` may follow as well, with whitespace on either side. The semicolon is
-/// part of the block the caller already gathered.
+/// `;` may follow as well, with whitespace on either side.
 fn block_tail(dialect: &Dialect, rest: &str) -> bool {
     if rest.chars().all(is_block_whitespace) {
         return true;
