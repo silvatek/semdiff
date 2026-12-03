@@ -79,7 +79,7 @@ fn classifies_the_java_sample() {
         "  - type: named-block-removed\n    scope: \"src/Main.java[Main]\"\n    details:\n      old: 114\n      lines: -5\n      new: 144\n      text: \"    static int gapped(int n) {\\n        int value = n;\\n\\n        return value - 1;\\n    }\"\n      category: \"method\"\n      name: \"gapped\"\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: import-moved\n    scope: \"src/Main.java:121\"\n    details:\n      new: 146\n      oldname: \"old.pkg.Item\"\n      newname: \"new.place.Item\"\n"
+        "  - type: import-moved\n    scope: \"src/Main.java:121\"\n    details:\n      new: 146\n      oldPath: \"old.pkg.Item\"\n      newPath: \"new.place.Item\"\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: expression-changed\n    scope: \"src/Main.java:125\"\n    details:\n      new: 150\n      oldtext: \";\"\n      newtext: \".trim();\"\n      occurrence: 1\n"

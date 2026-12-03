@@ -1,7 +1,8 @@
 //! Python's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
 use super::{
-    Annotation, BlockCategory, BlockEdge, Dialect, Family, NamedBlockKeyword, StringDelimiter,
+    Annotation, BlockCategory, BlockEdge, Dialect, Family, ImportPath, NamedBlockKeyword,
+    StringDelimiter,
 };
 
 /// The Python dialect.
@@ -18,7 +19,8 @@ use super::{
 /// is a function. `async for` and `async with` are not named blocks. A
 /// decorator line opens with `@` and runs to the end of the line. The
 /// boolean constants are `True` and `False`. `import` and `from` introduce
-/// an import.
+/// an import. The path after `import` is the whole import. The path after
+/// `from` is the module before `import`, and the imported name stays on the line.
 pub(crate) static PYTHON: Dialect = Dialect {
     family: Family::Python,
     extensions: &[".py"],
@@ -66,5 +68,6 @@ pub(crate) static PYTHON: Dialect = Dialect {
     ],
     boolean_constants: &["True", "False"],
     import_keywords: &["import", "from"],
+    import_path: ImportPath::Module,
     ..Dialect::baseline()
 };

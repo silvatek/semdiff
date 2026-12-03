@@ -724,8 +724,8 @@ fn parse_import_moved(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let oldname = required(&fields, "oldname", "import-moved")?;
-    let newname = required(&fields, "newname", "import-moved")?;
+    let old_path = required(&fields, "oldPath", "import-moved")?;
+    let new_path = required(&fields, "newPath", "import-moved")?;
     let parsed = Scope::parse(&scope)?;
     if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
         let new = if parsed.is_single() {
@@ -733,9 +733,9 @@ fn parse_import_moved(
         } else {
             None
         };
-        changes.add(ImportMoved::recorded(parsed, new, oldname, newname));
+        changes.add(ImportMoved::recorded(parsed, new, old_path, new_path));
     } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
-        changes.add(ImportMoved::directory(parsed, oldname, newname));
+        changes.add(ImportMoved::directory(parsed, old_path, new_path));
     } else {
         return Err(format!(
             "import-moved scope must be a directory or lines, not {parsed}"

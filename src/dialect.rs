@@ -2,7 +2,8 @@
 //!
 //! A dialect is configuration. It names the files it covers, how comments and
 //! blocks are written, which characters form a name, which keywords open a
-//! named block, and which keywords introduce an import. `family` selects the
+//! named block, and which keywords introduce an import and where that path
+//! sits. `family` selects the
 //! reader: brace-delimited languages share the C-family reader, and Python
 //! has its own. Each language lives in its own file under `dialect/`.
 
@@ -168,8 +169,17 @@ pub(crate) struct Dialect {
     /// character does not continue an identifier, so `use` does not match
     /// `useful`. `baseline` lists none. Rust lists `use`. Python lists
     /// `import` and `from`. JavaScript lists `import`. ANSI C lists
-    /// `#include`.
+    /// `#include`. Where the path sits on that line is
+    /// [`Dialect::import_path`].
     pub import_keywords: &'static [&'static str],
+    /// Where the import path sits on a line that starts with an import keyword.
+    ///
+    /// `baseline` takes the text after the keyword. Rust and Java keep that.
+    /// Python takes the text after `import`, or the module between `from` and
+    /// `import`. Go and ANSI C take the text inside the quotes or brackets.
+    /// JavaScript takes the quoted string after `from`. The quotes, brackets,
+    /// keyword, and any names beside the path stay on the line.
+    pub import_path: ImportPath,
 }
 
 impl Dialect {
@@ -181,7 +191,8 @@ impl Dialect {
     /// keywords, method scopes, keywordless functions, and function receivers are
     /// off. No word is required after a name. A semicolon after a closing brace is not part of the block. `return` can precede a
     /// negative integer. Boolean constants and import keywords are unlisted.
-    /// A language static replaces the fields that differ.
+    /// An import path is the text after its keyword. A language static
+    /// replaces the fields that differ.
     pub(crate) const fn baseline() -> Self {
         Self {
             family: Family::CFamily,
@@ -215,8 +226,39 @@ impl Dialect {
             unary_minus_keywords: &["return"],
             boolean_constants: &[],
             import_keywords: &[],
+            import_path: ImportPath::AfterKeyword,
         }
     }
+}
+
+/// Where an import path sits on a line that starts with an import keyword.
+///
+/// The path is the text an import move records and replaces. The rest of the
+/// line stays, including the keyword and the punctuation around the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImportPath {
+    /// The path is the text after the keyword.
+    ///
+    /// Rust `use old::path::Item` records `old::path::Item`. Java
+    /// `import old.pkg.Item` records `old.pkg.Item`. A trailing semicolon is
+    /// statement punctuation, not part of the path.
+    AfterKeyword,
+    /// `import` takes the text after the keyword. `from` takes the module before `import`.
+    ///
+    /// Python `import old.pkg.name` records `old.pkg.name`. Python
+    /// `from old.pkg import name` records `old.pkg`, and `name` stays on the line.
+    Module,
+    /// The path is the text inside the first pair of quotes or angle brackets.
+    ///
+    /// Go `import "old/pkg/item"` records `old/pkg/item`. ANSI C
+    /// `#include "old/path.h"` and `#include <stdio.h>` record `old/path.h`
+    /// and `stdio.h`. The quotes and brackets stay on the line.
+    Delimited,
+    /// The path is the quoted string after the word `from`.
+    ///
+    /// JavaScript `import { read } from "./old/path.js"` records
+    /// `./old/path.js`. The bindings and the word `from` stay on the line.
+    AfterFrom,
 }
 
 /// ASCII characters that can appear in an identifier.

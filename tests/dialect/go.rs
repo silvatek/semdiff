@@ -76,7 +76,7 @@ fn classifies_the_go_sample() {
         "  - type: named-block-removed\n    scope: \"src/main.go\"\n    details:\n      old: 119\n      lines: -5\n      new: 143\n      text: \"func gapped(n int) int {\\n    value := n\\n\\n    return value - 1\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
     ), "{go}");
     assert!(go.contains(
-        "  - type: import-moved\n    scope: \"src/main.go:126\"\n    details:\n      new: 145\n      oldname: \"\\\"old/pkg/item\\\"\"\n      newname: \"\\\"new/place/item\\\"\"\n"
+        "  - type: import-moved\n    scope: \"src/main.go:126\"\n    details:\n      new: 145\n      oldPath: \"old/pkg/item\"\n      newPath: \"new/place/item\"\n"
     ), "{go}");
     assert!(go.contains(
         "  - type: expression-changed\n    scope: \"src/main.go:130\"\n    details:\n      new: 149\n      oldtext: \"item\"\n      newtext: \"item + \\\"!\\\"\"\n      occurrence: 1\n"

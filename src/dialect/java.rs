@@ -21,7 +21,8 @@ const IDENTIFIER_CONTINUE: &str =
 /// `interface`, `enum`, and `record` stay line edits. `if`, `while`, `for`,
 /// `switch`, `catch`, and `do` stay line edits. An annotation line opens with
 /// `@` and runs to the end of the line. The boolean constants are `true` and
-/// `false`. `import` introduces an import.
+/// `false`. `import` introduces an import, and the path is the text after
+/// `import`.
 pub(crate) static JAVA: Dialect = Dialect {
     extensions: &[".java"],
     identifier_characters: IdentifierCharacters {

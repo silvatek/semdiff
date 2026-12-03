@@ -181,8 +181,8 @@ changes:
     scope: \"src/main.rs:0\"
     details:
       new: 1
-      oldname: \"old::path::Item\"
-      newname: \"new::place::Item\"
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
 ",
         )
         .unwrap_err();
@@ -192,7 +192,7 @@ changes:
 }
 
 #[test]
-fn rejects_an_import_move_that_is_missing_its_old_name() {
+fn rejects_an_import_move_that_is_missing_its_old_path() {
     let tree = Tree::new();
     tree.write("edited/src/main.rs", "use old::path::Item;\n");
     let message = tree
@@ -207,12 +207,12 @@ changes:
     scope: \"src/main.rs:1\"
     details:
       new: 1
-      newname: \"new::place::Item\"
+      newPath: \"new::place::Item\"
 ",
         )
         .unwrap_err();
 
-    assert!(message.contains("missing oldname"), "{message}");
+    assert!(message.contains("missing oldPath"), "{message}");
     assert_eq!(tree.read("edited/src/main.rs"), b"use old::path::Item;\n");
 }
 

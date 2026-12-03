@@ -1,121 +1,117 @@
-//! Recognizing an import on one line, and replacing its name.
+//! Recognizing an import on one line, and replacing its path.
 //!
-//! A dialect lists the keywords that introduce an import. A line starts with
-//! one of those keywords when the keyword is the first word, after whitespace
-//! and before a line comment. The import name is the text after the keyword,
-//! without a trailing semicolon. Replacing that name is how an import move is
-//! replayed.
+//! A dialect lists the keywords that introduce an import, and where the path
+//! sits on that line. Replacing that path is how an import move is replayed.
 
-use crate::dialect::{dialect_for_path, Dialect};
+use crate::dialect::{dialect_for_path, Dialect, ImportPath};
 use crate::diff::span_changes::line_comment_marker;
 
-/// The old and new import names, when replacing the old name yields `new_line`.
+/// The old and new import paths, when replacing the old path yields `new_line`.
 ///
-/// Both lines have to start with an import keyword. The names have to differ.
-/// Anything else on the line, including the keyword, the spacing, a trailing
-/// semicolon, and a trailing line comment, has to stay. `None` leaves the
-/// edit as a line modification.
+/// Both lines have to start with an import keyword. The paths have to differ.
+/// Anything else on the line, including the keyword, the spacing, the quotes
+/// or brackets around a path, a trailing semicolon, and a trailing line
+/// comment, has to stay. `None` leaves the edit as a line modification.
 pub(crate) fn import_move(path: &str, old_line: &str, new_line: &str) -> Option<(String, String)> {
     let dialect = dialect_for_path(path)?;
     let old = located_import(dialect, old_line)?;
     let new = located_import(dialect, new_line)?;
-    if old.name == new.name {
+    if old.path == new.path {
         return None;
     }
-    let replaced = splice(old_line, old.start, old.end, new.name);
+    let replaced = splice(old_line, old.start, old.end, new.path);
     if replaced != new_line {
         return None;
     }
-    Some((old.name.to_string(), new.name.to_string()))
+    Some((old.path.to_string(), new.path.to_string()))
 }
 
-/// The byte range of `name` when it is the import on this line.
+/// The byte range of `path` when it is the import path on this line.
 ///
-/// `Ok(None)` means the line does not import `name`. A file with no dialect
-/// is an error, so a highlight does not mark a different piece.
+/// `Ok(None)` means the line does not import `path`. A file with no dialect
+/// is an error, so a highlight does not mark a different piece. The file
+/// path and the import path share the parameter names of the callers.
 pub(crate) fn import_range(
-    path: &str,
+    file: &str,
     line: &str,
-    name: &str,
+    import_path: &str,
 ) -> Result<Option<(usize, usize)>, String> {
-    let dialect = dialect_for_path(path)
-        .ok_or_else(|| format!("{path} has no dialect for an import move"))?;
+    let dialect = dialect_for_path(file)
+        .ok_or_else(|| format!("{file} has no dialect for an import move"))?;
     let Some(import) = located_import(dialect, line) else {
         return Ok(None);
     };
-    if import.name != name {
+    if import.path != import_path {
         return Ok(None);
     }
     Ok(Some((import.start, import.end)))
 }
 
-/// How many times `name` is the import on this line.
+/// How many times `import_path` is the import path on this line.
 ///
 /// A line has one import or none, so the count is 1 or 0. `None` means the
 /// file has no dialect, so the line is not read for imports.
-pub(crate) fn import_occurrence(path: &str, line: &str, name: &str) -> Option<usize> {
-    let dialect = dialect_for_path(path)?;
+pub(crate) fn import_occurrence(file: &str, line: &str, import_path: &str) -> Option<usize> {
+    let dialect = dialect_for_path(file)?;
     match located_import(dialect, line) {
-        Some(import) if import.name == name => Some(1),
+        Some(import) if import.path == import_path => Some(1),
         _ => Some(0),
     }
 }
 
-/// Replaces the import name on this line when it is `oldname`.
+/// Replaces the import path on this line when it is `old_path`.
 ///
 /// A line that is not that import is an error, so apply does not write a
 /// different edit. A file with no dialect is an error for the same reason.
 pub(crate) fn replace_import(
-    path: &str,
+    file: &str,
     line: &str,
-    oldname: &str,
-    newname: &str,
+    old_path: &str,
+    new_path: &str,
 ) -> Result<String, String> {
-    let dialect = dialect_for_path(path)
-        .ok_or_else(|| format!("{path} has no dialect for an import move"))?;
+    let dialect = dialect_for_path(file)
+        .ok_or_else(|| format!("{file} has no dialect for an import move"))?;
     let Some(import) = located_import(dialect, line) else {
-        return Err(format!("{oldname} is not the import on this line"));
+        return Err(format!("{old_path} is not the import on this line"));
     };
-    if import.name != oldname {
-        return Err(format!("{oldname} is not the import on this line"));
+    if import.path != old_path {
+        return Err(format!("{old_path} is not the import on this line"));
     }
-    Ok(splice(line, import.start, import.end, newname))
+    Ok(splice(line, import.start, import.end, new_path))
 }
 
-/// Replaces the import name on this line when it is `oldname`.
+/// Replaces the import path on this line when it is `old_path`.
 ///
 /// A line that is not that import stays as it is. A file with no dialect is
 /// an error, so apply does not write a different edit.
 pub(crate) fn replace_import_every(
-    path: &str,
+    file: &str,
     line: &str,
-    oldname: &str,
-    newname: &str,
+    old_path: &str,
+    new_path: &str,
 ) -> Result<String, String> {
-    let dialect = dialect_for_path(path)
-        .ok_or_else(|| format!("{path} has no dialect for an import move"))?;
+    let dialect = dialect_for_path(file)
+        .ok_or_else(|| format!("{file} has no dialect for an import move"))?;
     let Some(import) = located_import(dialect, line) else {
         return Ok(line.to_string());
     };
-    if import.name != oldname {
+    if import.path != old_path {
         return Ok(line.to_string());
     }
-    Ok(splice(line, import.start, import.end, newname))
+    Ok(splice(line, import.start, import.end, new_path))
 }
 
-/// The import name on one line, and where it sits.
+/// The import path on one line, and where it sits.
 struct LocatedImport<'a> {
-    name: &'a str,
+    path: &'a str,
     start: usize,
     end: usize,
 }
 
-/// The import on `line`, when the line starts with one of the dialect's keywords.
+/// The import path on `line`, when the line starts with one of the dialect's keywords.
 ///
-/// Leading whitespace is skipped. The keyword has to be a whole word. The name
-/// is the text after the keyword, up to a trailing line comment, with the
-/// surrounding whitespace and one trailing semicolon removed. An empty name
-/// is not an import.
+/// Leading whitespace is skipped. The keyword has to be a whole word. Where
+/// the path sits is [`ImportPath`]. An empty path is not an import.
 fn located_import<'a>(dialect: &Dialect, line: &'a str) -> Option<LocatedImport<'a>> {
     let content_end = line_comment_marker(dialect, line).unwrap_or(line.len());
     let head = &line[..content_end];
@@ -123,28 +119,169 @@ fn located_import<'a>(dialect: &Dialect, line: &'a str) -> Option<LocatedImport<
     let body = head.trim_start();
     let keyword = matching_keyword(dialect, body)?;
     let after_keyword = skipped + keyword.len();
+    match dialect.import_path {
+        ImportPath::AfterKeyword => remainder_path(line, after_keyword, content_end),
+        ImportPath::Module => module_path(dialect, keyword, line, after_keyword, content_end),
+        ImportPath::Delimited => delimited_path(line, after_keyword, content_end),
+        ImportPath::AfterFrom => string_after_from(dialect, line, after_keyword, content_end),
+    }
+}
+
+/// The path after the keyword, without a trailing semicolon.
+fn remainder_path<'a>(
+    line: &'a str,
+    after_keyword: usize,
+    content_end: usize,
+) -> Option<LocatedImport<'a>> {
     let rest = &line[after_keyword..content_end];
-    let name_pad = rest.len() - rest.trim_start().len();
-    let start = after_keyword + name_pad;
+    let start = after_keyword + (rest.len() - rest.trim_start().len());
     let tail = &line[start..content_end];
-    let trimmed_tail = tail.trim_end();
-    let name_len = import_name_len(trimmed_tail);
-    if name_len == 0 {
+    let path_len = import_path_len(tail.trim_end());
+    if path_len == 0 {
         return None;
     }
     Some(LocatedImport {
-        name: &line[start..start + name_len],
+        path: &line[start..start + path_len],
         start,
-        end: start + name_len,
+        end: start + path_len,
     })
 }
 
-/// The length of the import name at the start of `tail`.
+/// The module before `import` when the keyword is `from`, otherwise the remainder.
+fn module_path<'a>(
+    dialect: &Dialect,
+    keyword: &str,
+    line: &'a str,
+    after_keyword: usize,
+    content_end: usize,
+) -> Option<LocatedImport<'a>> {
+    if keyword != "from" {
+        return remainder_path(line, after_keyword, content_end);
+    }
+    let rest = &line[after_keyword..content_end];
+    let start = after_keyword + (rest.len() - rest.trim_start().len());
+    let body = &line[start..content_end];
+    let import_at = whole_word(dialect, body, "import", 0)?;
+    let before = body[..import_at].trim_end();
+    if before.is_empty() {
+        return None;
+    }
+    let end = start + before.len();
+    Some(LocatedImport {
+        path: &line[start..end],
+        start,
+        end,
+    })
+}
+
+/// The text inside the first `"` `"` or `<` `>` after the keyword.
+fn delimited_path<'a>(
+    line: &'a str,
+    after_keyword: usize,
+    content_end: usize,
+) -> Option<LocatedImport<'a>> {
+    let clause = &line[after_keyword..content_end];
+    let quote = clause.find('"');
+    let angle = clause.find('<');
+    let (mark, closer) = match (quote, angle) {
+        (Some(quote_at), Some(angle_at)) if angle_at < quote_at => (angle_at, ">"),
+        (Some(quote_at), _) => (quote_at, "\""),
+        (None, Some(angle_at)) => (angle_at, ">"),
+        (None, None) => return None,
+    };
+    let interior = after_keyword + mark + 1;
+    let rest = &line[interior..content_end];
+    let end_rel = rest.find(closer)?;
+    if end_rel == 0 {
+        return None;
+    }
+    let end = interior + end_rel;
+    Some(LocatedImport {
+        path: &line[interior..end],
+        start: interior,
+        end,
+    })
+}
+
+/// The quoted string after the first `from` that introduces one.
+///
+/// A binding named `from` is skipped, because the path follows the keyword.
+fn string_after_from<'a>(
+    dialect: &Dialect,
+    line: &'a str,
+    after_keyword: usize,
+    content_end: usize,
+) -> Option<LocatedImport<'a>> {
+    let clause = &line[after_keyword..content_end];
+    let mut search = 0;
+    while let Some(at) = whole_word(dialect, clause, "from", search) {
+        let after_from = after_keyword + at + "from".len();
+        if let Some(import) = quoted_path(dialect, line, after_from, content_end) {
+            return Some(import);
+        }
+        search = at + "from".len();
+    }
+    None
+}
+
+/// The interior of the string that `line[from..limit]` opens, after whitespace.
+fn quoted_path<'a>(
+    dialect: &Dialect,
+    line: &'a str,
+    from: usize,
+    limit: usize,
+) -> Option<LocatedImport<'a>> {
+    let rest = &line[from..limit];
+    let start_search = from + (rest.len() - rest.trim_start().len());
+    let text = &line[start_search..limit];
+    let delimiter = dialect
+        .string_delimiters
+        .iter()
+        .filter(|delimiter| !delimiter.start.is_empty() && text.starts_with(delimiter.start))
+        .max_by_key(|delimiter| delimiter.start.len())?;
+    let interior = start_search + delimiter.start.len();
+    let end = closer_at(dialect, line, interior, limit, delimiter.end)?;
+    if end == interior {
+        return None;
+    }
+    Some(LocatedImport {
+        path: &line[interior..end],
+        start: interior,
+        end,
+    })
+}
+
+/// The byte offset of `end` in `line[from..limit]`, skipping an escaped character.
+fn closer_at(dialect: &Dialect, line: &str, from: usize, limit: usize, end: &str) -> Option<usize> {
+    if end.is_empty() {
+        return None;
+    }
+    let mut index = from;
+    while index < limit {
+        let rest = &line[index..limit];
+        if let Some(escape) = dialect.string_escape {
+            if rest.starts_with(escape) {
+                let after_escape = index + escape.len_utf8();
+                let character = line[after_escape..limit].chars().next()?;
+                index = after_escape + character.len_utf8();
+                continue;
+            }
+        }
+        if rest.starts_with(end) {
+            return Some(index);
+        }
+        let character = rest.chars().next()?;
+        index += character.len_utf8();
+    }
+    None
+}
+
+/// The length of the import path at the start of `tail`.
 ///
 /// `tail` has already had its trailing whitespace removed. One trailing
-/// semicolon is statement punctuation, not part of the name, and whitespace
+/// semicolon is statement punctuation, not part of the path, and whitespace
 /// before that semicolon is not either.
-fn import_name_len(tail: &str) -> usize {
+fn import_path_len(tail: &str) -> usize {
     let Some(without_semicolon) = tail.strip_suffix(';') else {
         return tail.len();
     };
@@ -175,11 +312,37 @@ fn keyword_starts(dialect: &Dialect, text: &str, keyword: &str) -> bool {
     }
 }
 
-/// `line` with `line[start..end]` replaced by `name`.
-fn splice(line: &str, start: usize, end: usize, name: &str) -> String {
+/// The offset of `word` as a whole word in `text`, at or after `from`.
+fn whole_word(dialect: &Dialect, text: &str, word: &str, from: usize) -> Option<usize> {
+    if word.is_empty() || from > text.len() {
+        return None;
+    }
+    let mut search = from;
+    while let Some(found) = text[search..].find(word) {
+        let at = search + found;
+        let before = at == 0
+            || text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|character| !dialect.identifier_characters.continues(character));
+        let after = at + word.len();
+        let following = text[after..]
+            .chars()
+            .next()
+            .is_none_or(|character| !dialect.identifier_characters.continues(character));
+        if before && following {
+            return Some(at);
+        }
+        search = after;
+    }
+    None
+}
+
+/// `line` with `line[start..end]` replaced by `path`.
+fn splice(line: &str, start: usize, end: usize, path: &str) -> String {
     let mut replaced = String::new();
     replaced.push_str(&line[..start]);
-    replaced.push_str(name);
+    replaced.push_str(path);
     replaced.push_str(&line[end..]);
     replaced
 }
@@ -188,14 +351,14 @@ fn splice(line: &str, start: usize, end: usize, name: &str) -> String {
 mod tests {
     use super::import_move;
 
-    fn names(path: &str, old_line: &str, new_line: &str) -> Option<(String, String)> {
-        import_move(path, old_line, new_line)
+    fn paths(file: &str, old_line: &str, new_line: &str) -> Option<(String, String)> {
+        import_move(file, old_line, new_line)
     }
 
     #[test]
-    fn a_line_that_starts_with_an_import_keyword_names_the_import() {
+    fn a_line_that_starts_with_an_import_keyword_names_the_path() {
         assert_eq!(
-            names(
+            paths(
                 "src/main.rs",
                 "use old::path::Item;",
                 "use new::place::Item;"
@@ -206,7 +369,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            names(
+            paths(
                 "src/main.rs",
                 "    use old::path::Item;",
                 "    use new::place::Item;"
@@ -217,56 +380,71 @@ mod tests {
             ))
         );
         assert_eq!(
-            names("pkg/app.py", "import old.pkg.name", "import new.mod.name"),
+            paths("pkg/app.py", "import old.pkg.name", "import new.mod.name"),
             Some(("old.pkg.name".to_string(), "new.mod.name".to_string()))
         );
         assert_eq!(
-            names(
+            paths(
                 "pkg/app.py",
                 "from old.pkg import name",
                 "from new.mod import name"
             ),
-            Some((
-                "old.pkg import name".to_string(),
-                "new.mod import name".to_string()
-            ))
+            Some(("old.pkg".to_string(), "new.mod".to_string()))
         );
         assert_eq!(
-            names(
+            paths(
                 "src/app.js",
                 "import { read } from \"./old/path.js\";",
                 "import { read } from \"./new/place.js\";"
             ),
-            Some((
-                "{ read } from \"./old/path.js\"".to_string(),
-                "{ read } from \"./new/place.js\"".to_string()
-            ))
+            Some(("./old/path.js".to_string(), "./new/place.js".to_string()))
         );
         assert_eq!(
-            names(
+            paths(
+                "src/app.js",
+                "import { from } from \"./old/path.js\";",
+                "import { from } from \"./new/place.js\";"
+            ),
+            Some(("./old/path.js".to_string(), "./new/place.js".to_string()))
+        );
+        assert_eq!(
+            paths(
                 "src/main.c",
                 "#include \"old/path.h\"",
                 "#include \"new/place.h\""
             ),
-            Some(("\"old/path.h\"".to_string(), "\"new/place.h\"".to_string()))
+            Some(("old/path.h".to_string(), "new/place.h".to_string()))
         );
         assert_eq!(
-            names(
+            paths(
+                "src/main.c",
+                "#include <old/path.h>",
+                "#include <new/place.h>"
+            ),
+            Some(("old/path.h".to_string(), "new/place.h".to_string()))
+        );
+        assert_eq!(
+            paths(
                 "src/main.c",
                 "#include \"http://old/a.h\"",
                 "#include \"http://new/b.h\""
             ),
-            Some((
-                "\"http://old/a.h\"".to_string(),
-                "\"http://new/b.h\"".to_string()
-            ))
+            Some(("http://old/a.h".to_string(), "http://new/b.h".to_string()))
+        );
+        assert_eq!(
+            paths(
+                "src/main.go",
+                "import \"old/pkg/item\"",
+                "import \"new/place/item\""
+            ),
+            Some(("old/pkg/item".to_string(), "new/place/item".to_string()))
         );
     }
 
     #[test]
-    fn a_trailing_comment_stays_outside_the_import_name() {
+    fn a_trailing_comment_stays_outside_the_import_path() {
         assert_eq!(
-            names(
+            paths(
                 "src/main.rs",
                 "use old::path::Item; // keep",
                 "use new::place::Item; // keep"
@@ -276,13 +454,13 @@ mod tests {
                 "new::place::Item".to_string()
             ))
         );
-        assert!(names(
+        assert!(paths(
             "src/main.rs",
             "use old::path::Item; // keep",
             "use new::place::Item; // changed"
         )
         .is_none());
-        assert!(names(
+        assert!(paths(
             "pkg/app.py",
             "import old.pkg.name  # keep",
             "import new.mod.name  # changed"
@@ -292,31 +470,43 @@ mod tests {
 
     #[test]
     fn a_line_that_does_not_introduce_an_import_stays_out() {
-        assert!(names("src/main.rs", "useful tool;", "useful tools;").is_none());
-        assert!(names("pkg/app.py", "important = 1", "important = 2").is_none());
-        assert!(names(
+        assert!(paths("src/main.rs", "useful tool;", "useful tools;").is_none());
+        assert!(paths("pkg/app.py", "important = 1", "important = 2").is_none());
+        assert!(paths(
             "src/main.rs",
             "pub use old::path::Item;",
             "pub use new::place::Item;"
         )
         .is_none());
-        assert!(names(
+        assert!(paths(
             "src/main.rs",
             "// use old::path::Item;",
             "// use new::place::Item;"
         )
         .is_none());
-        assert!(names("src/main.rs", "use", "use new::place::Item;").is_none());
-        assert!(names("src/main.rs", "use ;", "use new::place::Item;").is_none());
-        assert!(names(
+        assert!(paths("src/main.rs", "use", "use new::place::Item;").is_none());
+        assert!(paths("src/main.rs", "use ;", "use new::place::Item;").is_none());
+        assert!(paths(
             "src/main.rs",
             "use old::path::Item;",
             "use old::path::Item;"
         )
         .is_none());
-        assert!(names("pkg/app.py", "from old.pkg import name", "import old.pkg").is_none());
-        assert!(names("notes.txt", "use old::path::Item;", "use new::place::Item;").is_none());
-        assert!(names(
+        assert!(paths("pkg/app.py", "from old.pkg import name", "import old.pkg").is_none());
+        assert!(paths(
+            "pkg/app.py",
+            "from old.pkg import name",
+            "from new.mod import other"
+        )
+        .is_none());
+        assert!(paths(
+            "src/app.js",
+            "import { read } from \"./old/path.js\";",
+            "import { write } from \"./new/place.js\";"
+        )
+        .is_none());
+        assert!(paths("notes.txt", "use old::path::Item;", "use new::place::Item;").is_none());
+        assert!(paths(
             "src/main.rs",
             "use old::path::Item;",
             "use  new::place::Item;"
