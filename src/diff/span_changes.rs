@@ -52,7 +52,7 @@ pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
     }
     if !shielded && constant::is_integer(span.old_text) && constant::is_integer(span.new_text) {
         let digits = first_digit(span)?;
-        let occurrence = constant::digit_run_index(span.line, digits)? + 1;
+        let occurrence = constant::digit_run_index(dialect, span.line, digits)? + 1;
         return Some(Classification::Constant {
             old_value: span.old_text.to_string(),
             new_value: span.new_text.to_string(),
@@ -1106,6 +1106,32 @@ pub(crate) fn contains_identifier(characters: &IdentifierCharacters, text: &str)
     false
 }
 
+/// The span ending at `at` and covering the identifier before it.
+///
+/// Blanks between that identifier and `at` stay in the span, so both ends of
+/// the name come from one widening. The caller trims those blanks. The span
+/// is only the blanks, or empty, when no identifier is there.
+fn preceding_name(
+    characters: &IdentifierCharacters,
+    line: &str,
+    at: usize,
+) -> std::ops::Range<usize> {
+    if at > line.len() || !line.is_char_boundary(at) {
+        return at..at;
+    }
+    widen(line, at..at, |character, span, edge| {
+        if edge != Edge::Start {
+            return false;
+        }
+        let inside = &line[span.start..span.end];
+        if inside.chars().all(whitespace::is_ascii_blank) {
+            whitespace::is_ascii_blank(character) || characters.continues(character)
+        } else {
+            characters.continues(character)
+        }
+    })
+}
+
 /// The identifier that ends immediately before the first `(`, and the text before it.
 ///
 /// `int *step(void)` yields `step` and the text `int *`.
@@ -1114,23 +1140,13 @@ pub(crate) fn identifier_before_paren<'a>(
     header: &'a str,
 ) -> Option<(&'a str, &'a str)> {
     let paren = header.find('(')?;
-    let end = widen(header, paren..paren, |character, _, edge| {
-        edge == Edge::Start && whitespace::is_ascii_blank(character)
-    })
-    .start;
-    let start = widen(header, end..end, |character, _, edge| {
-        edge == Edge::Start && characters.continues(character)
-    })
-    .start;
-    if start == end {
-        return None;
-    }
-    let name = &header[start..end];
+    let span = preceding_name(characters, header, paren);
+    let name = header[span.start..span.end].trim_end_matches(whitespace::is_ascii_blank);
     let first = name.chars().next()?;
     if !characters.starts(first) {
         return None;
     }
-    Some((name, &header[..start]))
+    Some((name, &header[..span.start]))
 }
 
 /// `line` up to its line comment.

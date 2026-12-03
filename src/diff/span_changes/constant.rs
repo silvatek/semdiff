@@ -107,18 +107,21 @@ pub(crate) fn integer_range(
     let Some(dialect) = dialect_for_path(path) else {
         return Err(format!("{path} has no dialect"));
     };
-    let Some((digits, end)) = digit_runs(line).get(occurrence.wrapping_sub(1)).copied() else {
+    let Some(run) = digit_runs(dialect, line)
+        .get(occurrence.wrapping_sub(1))
+        .copied()
+    else {
         return Err(format!("integer {old_value} does not occur"));
     };
-    let start = if occurrence == 0 || continues_identifier(dialect, line, digits) {
-        digits
+    let start = if occurrence == 0 || continues_identifier(dialect, line, run.digits) {
+        run.digits
     } else {
-        signed_start(dialect, line, digits)
+        run.signed
     };
-    if occurrence == 0 || &line[start..end] != old_value {
+    if occurrence == 0 || &line[start..run.end] != old_value {
         return Err(format!("integer {old_value} does not occur"));
     }
-    Ok((start, end))
+    Ok((start, run.end))
 }
 
 /// Whether `text` is an integer constant, optionally signed.
@@ -275,10 +278,10 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
 ///
 /// Runs inside names and strings count, so an integer later on the line keeps
 /// its index when those runs are not the one that changed.
-pub(crate) fn digit_run_index(line: &str, digits: usize) -> Option<usize> {
-    digit_runs(line)
+pub(crate) fn digit_run_index(dialect: &Dialect, line: &str, digits: usize) -> Option<usize> {
+    digit_runs(dialect, line)
         .iter()
-        .position(|(start, _)| *start == digits)
+        .position(|run| run.digits == digits)
 }
 
 /// Integers on `line`, in order.
@@ -286,37 +289,90 @@ pub(crate) fn digit_run_index(line: &str, digits: usize) -> Option<usize> {
 /// A digit sequence that continues an identifier is not an integer. It stays
 /// in the text between integers, and it still counts toward `occurrence`.
 pub(crate) fn integer_tokens(dialect: &Dialect, line: &str) -> Vec<IntegerToken> {
-    digit_runs(line)
+    digit_runs(dialect, line)
         .into_iter()
-        .filter(|(digits, _)| !continues_identifier(dialect, line, *digits))
-        .map(|(digits, end)| IntegerToken {
-            start: signed_start(dialect, line, digits),
-            end,
+        .filter(|run| !continues_identifier(dialect, line, run.digits))
+        .map(|run| IntegerToken {
+            start: run.signed,
+            end: run.end,
         })
         .collect()
 }
 
-/// The byte index of a unary `-` belonging to the digits at `digits`, or `digits` itself.
+/// One maximal digit sequence, including a unary minus when that minus starts it.
 ///
-/// The minus has to be the nearest non-space character before the digits.
-/// `--` immediately before those digits is an operator, so the digits stand alone.
-fn signed_start(dialect: &Dialect, line: &str, digits: usize) -> usize {
-    let cursor = super::widen(line, digits..digits, |character, _, edge| {
-        edge == super::Edge::Start && super::whitespace::is_ascii_blank(character)
-    })
-    .start;
-    if cursor == 0 || !line[..cursor].ends_with('-') {
-        return digits;
+/// `digits` is the first digit. `signed` is that digit when no minus belongs
+/// to the integer. Callers that count every run, including one inside a name,
+/// use `digits`.
+#[derive(Clone, Copy)]
+struct DigitRun {
+    digits: usize,
+    signed: usize,
+    end: usize,
+}
+
+/// Maximal ASCII digit sequences on `line`.
+///
+/// Each run is one widening: digits toward the end, and a unary minus toward
+/// the start. Blanks between that minus and the digits stay inside the run.
+fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
+    let mut runs = Vec::new();
+    let mut index = 0;
+    while index < line.len() {
+        let Some(character) = line[index..].chars().next() else {
+            break;
+        };
+        if character.is_ascii_digit() {
+            let digits = index;
+            let span = super::widen(line, digits..digits, |character, span, edge| match edge {
+                super::Edge::End => character.is_ascii_digit(),
+                super::Edge::Start => extends_to_sign(dialect, line, digits, span.start, character),
+            });
+            let signed = if line[span.start..digits].contains('-') {
+                span.start
+            } else {
+                digits
+            };
+            runs.push(DigitRun {
+                digits,
+                signed,
+                end: span.end,
+            });
+            index = span.end;
+            continue;
+        }
+        index += character.len_utf8();
     }
-    let minus_at = cursor - '-'.len_utf8();
+    runs
+}
+
+/// Whether `character`, moving back from the digits, still belongs to the integer.
+///
+/// Blanks are accepted so the minus beyond them is reached in the same
+/// widening. That minus is kept once, and only when it starts the number.
+/// `--` glued to the digits is an operator, so the digits stand alone.
+fn extends_to_sign(
+    dialect: &Dialect,
+    line: &str,
+    digits: usize,
+    span_start: usize,
+    character: char,
+) -> bool {
+    let taken = &line[span_start..digits];
+    if taken.contains('-') {
+        return false;
+    }
+    if super::whitespace::is_ascii_blank(character) {
+        return true;
+    }
+    if character != '-' {
+        return false;
+    }
+    let minus_at = span_start - character.len_utf8();
     if minus_at > 0 && line.as_bytes()[minus_at - 1] == b'-' && minus_at + 1 == digits {
-        return digits;
+        return false;
     }
-    if minus_is_unary(dialect, line, minus_at) {
-        minus_at
-    } else {
-        digits
-    }
+    minus_is_unary(dialect, line, minus_at)
 }
 
 /// Whether the `-` at `minus_at` starts a number.
@@ -326,53 +382,25 @@ fn signed_start(dialect: &Dialect, line: &str, digits: usize) -> usize {
 /// produce a value, so `return -1` is the integer. `>` is an operator, so
 /// `a > -1` includes the sign.
 fn minus_is_unary(dialect: &Dialect, line: &str, minus_at: usize) -> bool {
-    let Some((character, character_at)) = previous_character(line, minus_at) else {
+    let characters = &dialect.identifier_characters;
+    let span = super::preceding_name(characters, line, minus_at);
+    let word = line[span.start..span.end].trim_end_matches(super::whitespace::is_ascii_blank);
+    if let Some(first) = word.chars().next() {
+        if !characters.starts(first) {
+            return false;
+        }
+        return dialect
+            .unary_minus_keywords
+            .iter()
+            .any(|keyword| *keyword == word);
+    }
+    let Some(character) = line[..span.start].chars().next_back() else {
         return true;
     };
     if matches!(character, ')' | ']' | '}' | '\'' | '"' | '`') {
         return false;
     }
-    if !dialect.identifier_characters.continues(character) {
-        return true;
-    }
-    let word_end = character_at + character.len_utf8();
-    let Some(word) = word_ending_at(dialect, line, word_end) else {
-        return false;
-    };
-    dialect
-        .unary_minus_keywords
-        .iter()
-        .any(|keyword| *keyword == word)
-}
-
-/// The nearest character before `index` that is not a space or a tab.
-fn previous_character(line: &str, index: usize) -> Option<(char, usize)> {
-    let cursor = super::widen(line, index..index, |character, _, edge| {
-        edge == super::Edge::Start && super::whitespace::is_ascii_blank(character)
-    })
-    .start;
-    if cursor == 0 {
-        return None;
-    }
-    let character = line[..cursor].chars().next_back()?;
-    Some((character, cursor - character.len_utf8()))
-}
-
-/// The identifier ending at `end`, when its first character can open a name.
-fn word_ending_at<'a>(dialect: &Dialect, line: &'a str, end: usize) -> Option<&'a str> {
-    let start = super::widen(line, end..end, |character, _, _| {
-        dialect.identifier_characters.continues(character)
-    })
-    .start;
-    if start == end {
-        return None;
-    }
-    let word = &line[start..end];
-    let first = word.chars().next()?;
-    if !dialect.identifier_characters.starts(first) {
-        return None;
-    }
-    Some(word)
+    !characters.continues(character)
 }
 
 /// Whether the character before `start` continues an identifier.
@@ -383,32 +411,6 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
         return false;
     };
     dialect.identifier_characters.continues(before)
-}
-
-fn expand_right(line: &str, index: usize) -> usize {
-    super::widen(line, index..index, |character, _, _| {
-        character.is_ascii_digit()
-    })
-    .end
-}
-
-/// Maximal ASCII digit sequences on `line`, as byte offsets.
-fn digit_runs(line: &str) -> Vec<(usize, usize)> {
-    let mut runs = Vec::new();
-    let mut index = 0;
-    while index < line.len() {
-        let Some(character) = line[index..].chars().next() else {
-            break;
-        };
-        if character.is_ascii_digit() {
-            let end = expand_right(line, index);
-            runs.push((index, end));
-            index = end;
-            continue;
-        }
-        index += character.len_utf8();
-    }
-    runs
 }
 
 #[cfg(test)]
