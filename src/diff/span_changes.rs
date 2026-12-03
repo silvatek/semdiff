@@ -490,18 +490,18 @@ fn atoms<'a>(dialect: &Dialect, line: &'a str) -> Vec<Atom<'a>> {
             break;
         };
         if dialect.identifier_characters.starts(character) {
-            let end = end_of_name(
+            let name = name_containing(
                 &dialect.identifier_characters,
                 line,
-                index + character.len_utf8(),
+                index..index + character.len_utf8(),
             );
             found.push(Atom {
                 kind: AtomKind::Identifier,
-                start: index,
-                end,
-                text: &line[index..end],
+                start: name.start,
+                end: name.end,
+                text: &line[name.start..name.end],
             });
-            index = end;
+            index = name.end;
             continue;
         }
         let start = index;
@@ -1041,15 +1041,30 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
     count % 2 == 1
 }
 
-/// The byte index just after the identifier that starts before `index`.
+/// The identifier containing `change`.
 ///
-/// `index` is already inside the identifier. The family readers and the span
-/// scan share this end.
-pub(crate) fn end_of_name(characters: &IdentifierCharacters, line: &str, index: usize) -> usize {
-    widen(line, index..index, |character, _, _| {
-        characters.continues(character)
+/// A digit continues a name and cannot open one. `foo2` and `f2oo` are one
+/// name. The `2` in `2foo` stays outside it, so a rename of `foo` matches
+/// there. An opening character the caller has found is passed as `change`.
+fn name_containing(
+    characters: &IdentifierCharacters,
+    line: &str,
+    change: std::ops::Range<usize>,
+) -> std::ops::Range<usize> {
+    widen(line, change, |character, span, edge| {
+        if !characters.continues(character) {
+            return false;
+        }
+        if edge == Edge::End || characters.starts(character) {
+            return true;
+        }
+        let before = span.start - character.len_utf8();
+        line[..before]
+            .chars()
+            .rev()
+            .take_while(|earlier| characters.continues(*earlier))
+            .any(|earlier| characters.starts(earlier))
     })
-    .end
 }
 
 /// The next identifier in `text`, and the text that follows it.
@@ -1061,8 +1076,8 @@ pub(crate) fn next_word<'a>(
     if !characters.starts(first) {
         return None;
     }
-    let end = end_of_name(characters, text, first.len_utf8());
-    Some((&text[..end], &text[end..]))
+    let name = name_containing(characters, text, 0..first.len_utf8());
+    Some((&text[name.start..name.end], &text[name.end..]))
 }
 
 /// The last identifier in `text`.
@@ -1169,8 +1184,8 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, keyword_at, line_parts, nth_range, span_in_comment, span_in_string,
-        widen, Edge, LinePart,
+        character_is_escaped, keyword_at, line_parts, name_containing, nth_range, span_in_comment,
+        span_in_string, widen, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1257,6 +1272,20 @@ mod tests {
             edge == Edge::End && !triple[span.end..].starts_with("\"\"\"")
         });
         assert_eq!(&triple[span], "hello \"there");
+    }
+
+    #[test]
+    fn a_middle_digit_stays_inside_the_name() {
+        let characters = &RUST.identifier_characters;
+        let line = "f2oo";
+        let digit = line.find('2').unwrap();
+        let span = name_containing(characters, line, digit..digit + 1);
+        assert_eq!(&line[span], "f2oo");
+
+        let line = "2foo";
+        let name = line.find('f').unwrap();
+        let span = name_containing(characters, line, name..name + 1);
+        assert_eq!(&line[span], "foo");
     }
 
     #[test]

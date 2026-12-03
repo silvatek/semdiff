@@ -121,13 +121,14 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
             .next()
             .expect("index is on a character");
         if characters.starts(character) {
-            let end = super::end_of_name(characters, line, index + character.len_utf8());
+            let name =
+                super::name_containing(characters, line, index..index + character.len_utf8());
             found.push(Piece {
                 identifier: true,
-                text: &line[index..end],
-                start: index,
+                text: &line[name.start..name.end],
+                start: name.start,
             });
-            index = end;
+            index = name.end;
             continue;
         }
         let end = index + character.len_utf8();

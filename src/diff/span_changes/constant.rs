@@ -257,16 +257,17 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
             break;
         };
         if characters.starts(character) {
-            let end = super::end_of_name(characters, line, index + character.len_utf8());
-            let text = &line[index..end];
+            let name =
+                super::name_containing(characters, line, index..index + character.len_utf8());
+            let text = &line[name.start..name.end];
             if dialect
                 .boolean_constants
                 .iter()
                 .any(|spelling| *spelling == text)
             {
-                tokens.push((index, end));
+                tokens.push((name.start, name.end));
             }
-            index = end;
+            index = name.end;
             continue;
         }
         index += character.len_utf8();
