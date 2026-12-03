@@ -301,16 +301,10 @@ pub(crate) fn integer_tokens(dialect: &Dialect, line: &str) -> Vec<IntegerToken>
 /// The minus has to be the nearest non-space character before the digits.
 /// `--` immediately before those digits is an operator, so the digits stand alone.
 fn signed_start(dialect: &Dialect, line: &str, digits: usize) -> usize {
-    let mut cursor = digits;
-    while cursor > 0 {
-        let Some(character) = line[..cursor].chars().next_back() else {
-            break;
-        };
-        if character != ' ' && character != '\t' {
-            break;
-        }
-        cursor -= character.len_utf8();
-    }
+    let cursor = super::widen(line, digits..digits, |character, _, edge| {
+        edge == super::Edge::Start && super::whitespace::is_ascii_blank(character)
+    })
+    .start;
     if cursor == 0 || !line[..cursor].ends_with('-') {
         return digits;
     }
@@ -353,24 +347,20 @@ fn minus_is_unary(dialect: &Dialect, line: &str, minus_at: usize) -> bool {
 
 /// The nearest character before `index` that is not a space or a tab.
 fn previous_character(line: &str, index: usize) -> Option<(char, usize)> {
-    let mut cursor = index;
-    loop {
-        if cursor == 0 {
-            return None;
-        }
-        let character = line[..cursor].chars().next_back()?;
-        let start = cursor - character.len_utf8();
-        if super::whitespace::is_ascii_blank(character) {
-            cursor = start;
-            continue;
-        }
-        return Some((character, start));
+    let cursor = super::widen(line, index..index, |character, _, edge| {
+        edge == super::Edge::Start && super::whitespace::is_ascii_blank(character)
+    })
+    .start;
+    if cursor == 0 {
+        return None;
     }
+    let character = line[..cursor].chars().next_back()?;
+    Some((character, cursor - character.len_utf8()))
 }
 
 /// The identifier ending at `end`, when its first character can open a name.
 fn word_ending_at<'a>(dialect: &Dialect, line: &'a str, end: usize) -> Option<&'a str> {
-    let start = super::widen(line, end..end, |character| {
+    let start = super::widen(line, end..end, |character, _, _| {
         dialect.identifier_characters.continues(character)
     })
     .start;
@@ -396,7 +386,10 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
 }
 
 fn expand_right(line: &str, index: usize) -> usize {
-    super::widen(line, index..index, |character| character.is_ascii_digit()).end
+    super::widen(line, index..index, |character, _, _| {
+        character.is_ascii_digit()
+    })
+    .end
 }
 
 /// Maximal ASCII digit sequences on `line`, as byte offsets.

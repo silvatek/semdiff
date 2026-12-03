@@ -4,7 +4,7 @@
 //! sits on that line. Replacing that path is how an import move is replayed.
 
 use crate::dialect::{dialect_for_path, Dialect, ImportPath};
-use crate::diff::span_changes::line_comment_marker;
+use crate::diff::span_changes::{character_is_escaped, line_comment_marker, widen, Edge};
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
 ///
@@ -190,12 +190,15 @@ fn delimited_path<'a>(
         (None, None) => return None,
     };
     let interior = after_keyword + mark + 1;
-    let rest = &line[interior..content_end];
-    let end_rel = rest.find(closer)?;
-    if end_rel == 0 {
+    let end = widen(line, interior..interior, |_, span, edge| {
+        edge == Edge::End
+            && span.end < content_end
+            && !line[span.end..content_end].starts_with(closer)
+    })
+    .end;
+    if end == interior || !line[end..content_end].starts_with(closer) {
         return None;
     }
-    let end = interior + end_rel;
     Some(LocatedImport {
         path: &line[interior..end],
         start: interior,
@@ -240,8 +243,22 @@ fn quoted_path<'a>(
         .filter(|delimiter| !delimiter.start.is_empty() && text.starts_with(delimiter.start))
         .max_by_key(|delimiter| delimiter.start.len())?;
     let interior = start_search + delimiter.start.len();
-    let end = closer_at(dialect, line, interior, limit, delimiter.end)?;
-    if end == interior {
+    if delimiter.end.is_empty() {
+        return None;
+    }
+    let end = widen(line, interior..interior, |character, span, edge| {
+        if edge == Edge::Start || span.end >= limit {
+            return false;
+        }
+        if let Some(escape) = dialect.string_escape {
+            if character == escape || character_is_escaped(line, span.end, escape) {
+                return true;
+            }
+        }
+        !line[span.end..limit].starts_with(delimiter.end)
+    })
+    .end;
+    if end == interior || !line[end..limit].starts_with(delimiter.end) {
         return None;
     }
     Some(LocatedImport {
@@ -249,31 +266,6 @@ fn quoted_path<'a>(
         start: interior,
         end,
     })
-}
-
-/// The byte offset of `end` in `line[from..limit]`, skipping an escaped character.
-fn closer_at(dialect: &Dialect, line: &str, from: usize, limit: usize, end: &str) -> Option<usize> {
-    if end.is_empty() {
-        return None;
-    }
-    let mut index = from;
-    while index < limit {
-        let rest = &line[index..limit];
-        if let Some(escape) = dialect.string_escape {
-            if rest.starts_with(escape) {
-                let after_escape = index + escape.len_utf8();
-                let character = line[after_escape..limit].chars().next()?;
-                index = after_escape + character.len_utf8();
-                continue;
-            }
-        }
-        if rest.starts_with(end) {
-            return Some(index);
-        }
-        let character = rest.chars().next()?;
-        index += character.len_utf8();
-    }
-    None
 }
 
 /// The length of the import path at the start of `tail`.

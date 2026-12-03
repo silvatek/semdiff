@@ -2,7 +2,7 @@
 //!
 //! `line_changes` calls `find_spans` once it has two copies of a line. A span
 //! is text that differs, widened to the token that contains the edit.
-//! [`widen`] grows a change while the next character belongs to that token.
+//! [`widen`] grows a change while the moving edge accepts the next character.
 //! Characters that are the same on both lines are not a span. String and
 //! comment flags are set while the span is found. One span that classifies
 //! becomes its own record: a boolean spelling or an integer outside a string
@@ -224,8 +224,11 @@ fn line_regions(dialect: &Dialect, line: &str) -> LineRegions {
                 && rest.starts_with(comment.start)
             {
                 let after = index + comment.start.len();
-                if let Some(end_at) = line[after..].find(comment.end) {
-                    let close = after + end_at;
+                let close = widen(line, after..after, |_, span, edge| {
+                    edge == Edge::End && !line[span.end..].starts_with(comment.end)
+                })
+                .end;
+                if line[close..].starts_with(comment.end) {
                     if after < close {
                         regions.comments.push((after, close));
                     }
@@ -304,26 +307,18 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     if end.is_empty() {
         return None;
     }
-    let mut index = from;
-    while index < line.len() {
-        let rest = &line[index..];
+    let span = widen(line, from..from, |character, span, edge| {
+        if edge == Edge::Start {
+            return false;
+        }
         if let Some(escape) = dialect.string_escape {
-            if rest.starts_with(escape) {
-                let after_escape = index + escape.len_utf8();
-                let character = line[after_escape..].chars().next()?;
-                index = after_escape + character.len_utf8();
-                continue;
+            if character == escape || character_is_escaped(line, span.end, escape) {
+                return true;
             }
         }
-        if rest.starts_with(end) {
-            return Some(index);
-        }
-        let Some(character) = rest.chars().next() else {
-            break;
-        };
-        index += character.len_utf8();
-    }
-    None
+        !line[span.end..].starts_with(end)
+    });
+    line[span.end..].starts_with(end).then_some(span.end)
 }
 
 /// One changed stretch of a line.
@@ -941,16 +936,29 @@ fn occurrence_starts(line: &str, text: &str) -> Vec<usize> {
     starts
 }
 
-/// The range containing `change`, extended while each added character is accepted.
+/// Which edge of a span [`widen`] is about to extend.
 ///
-/// A kind supplies the characters that belong to its token. The old line and
-/// the new line are widened separately, from the change on that line. The
-/// caller tests the result and may trim it. `change` is a byte range on a
-/// character boundary inside `line`.
+/// The two edges can stop on different characters. A bracketed path stops at
+/// `<` on the start and at `>` on the end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edge {
+    /// The character immediately before the span.
+    Start,
+    /// The character immediately after the span.
+    End,
+}
+
+/// The range containing `change`, extended while `accept` allows the next character.
+///
+/// `accept` sees that character, the span so far, and which edge is moving.
+/// A name passes its continuation characters. A string passes every character
+/// until its closer, including a closer that an escape consumes. The old line
+/// and the new line are widened separately. The caller tests the result and
+/// may trim it. `change` is a byte range on a character boundary inside `line`.
 pub(crate) fn widen(
     line: &str,
     change: std::ops::Range<usize>,
-    accept: impl Fn(char) -> bool,
+    accept: impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
 ) -> std::ops::Range<usize> {
     let mut start = change.start;
     let mut end = change.end;
@@ -958,7 +966,7 @@ pub(crate) fn widen(
         let Some(character) = line[..start].chars().next_back() else {
             break;
         };
-        if !accept(character) {
+        if !accept(character, start..end, Edge::Start) {
             break;
         }
         start -= character.len_utf8();
@@ -967,7 +975,7 @@ pub(crate) fn widen(
         let Some(character) = line[end..].chars().next() else {
             break;
         };
-        if !accept(character) {
+        if !accept(character, start..end, Edge::End) {
             break;
         }
         end += character.len_utf8();
@@ -975,12 +983,32 @@ pub(crate) fn widen(
     start..end
 }
 
+/// Whether an escape immediately before `at` consumes the character there.
+///
+/// An odd run of `escape` consumes that character, so `\"` stays inside a
+/// string whose closer is `"`.
+pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool {
+    let mut count = 0;
+    let mut index = at;
+    while index > 0 {
+        let Some(character) = line[..index].chars().next_back() else {
+            break;
+        };
+        if character != escape {
+            break;
+        }
+        count += 1;
+        index -= character.len_utf8();
+    }
+    count % 2 == 1
+}
+
 /// The byte index just after the identifier that starts before `index`.
 ///
 /// `index` is already inside the identifier. The family readers and the span
 /// scan share this end.
 pub(crate) fn end_of_name(characters: &IdentifierCharacters, line: &str, index: usize) -> usize {
-    widen(line, index..index, |character| {
+    widen(line, index..index, |character, _, _| {
         characters.continues(character)
     })
     .end
@@ -1048,21 +1076,14 @@ pub(crate) fn identifier_before_paren<'a>(
     header: &'a str,
 ) -> Option<(&'a str, &'a str)> {
     let paren = header.find('(')?;
-    let mut end = paren;
-    while end > 0 {
-        let last = header[..end].chars().next_back()?;
-        if !whitespace::is_ascii_blank(last) {
-            break;
-        }
-        end -= last.len_utf8();
-    }
-    let mut start = end;
-    for (index, character) in header[..end].char_indices().rev() {
-        if !characters.continues(character) {
-            break;
-        }
-        start = index;
-    }
+    let end = widen(header, paren..paren, |character, _, edge| {
+        edge == Edge::Start && whitespace::is_ascii_blank(character)
+    })
+    .start;
+    let start = widen(header, end..end, |character, _, edge| {
+        edge == Edge::Start && characters.continues(character)
+    })
+    .start;
     if start == end {
         return None;
     }
@@ -1093,27 +1114,30 @@ mod tests {
     use super::constant::{boolean_constant, integer_constant};
     use super::find_spans;
     use super::identifier::identifier_rename;
-    use super::{line_parts, nth_range, span_in_comment, span_in_string, widen, LinePart};
+    use super::{
+        character_is_escaped, line_parts, nth_range, span_in_comment, span_in_string, widen, Edge,
+        LinePart,
+    };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
     #[test]
     fn widen_grows_both_ways_through_the_accepted_characters() {
         let line = "let count = 12;";
         let name = line.find("oun").unwrap();
-        let span = widen(line, name..name + 3, |character| {
+        let span = widen(line, name..name + 3, |character, _, _| {
             character.is_ascii_alphanumeric() || character == '_'
         });
         assert_eq!(&line[span], "count");
 
         let digit = line.find('1').unwrap();
-        let span = widen(line, digit..digit + 1, |character| {
+        let span = widen(line, digit..digit + 1, |character, _, _| {
             character.is_ascii_digit()
         });
         assert_eq!(&line[span], "12");
 
         let signed = "count-1";
         let digit = signed.rfind('1').unwrap();
-        let span = widen(signed, digit..digit + 1, |character| {
+        let span = widen(signed, digit..digit + 1, |character, _, _| {
             character.is_ascii_digit() || character == '-'
         });
         assert_eq!(&signed[span], "-1");
@@ -1122,7 +1146,9 @@ mod tests {
     #[test]
     fn widen_keeps_a_change_that_contains_a_rejected_character() {
         let line = "a+b";
-        let span = widen(line, 0..3, |character| character.is_ascii_alphabetic());
+        let span = widen(line, 0..3, |character, _, _| {
+            character.is_ascii_alphabetic()
+        });
         assert_eq!(&line[span], "a+b");
     }
 
@@ -1130,13 +1156,53 @@ mod tests {
     fn widen_counts_a_character_and_stops_at_the_line() {
         let line = "préfix";
         let accent = line.find('é').unwrap();
-        let span = widen(line, accent..accent + 'é'.len_utf8(), char::is_alphabetic);
+        let span = widen(line, accent..accent + 'é'.len_utf8(), |character, _, _| {
+            character.is_alphabetic()
+        });
         assert_eq!(&line[span], "préfix");
 
-        let span = widen("abc", 1..2, |character| character.is_ascii_alphabetic());
+        let span = widen("abc", 1..2, |character, _, _| {
+            character.is_ascii_alphabetic()
+        });
         assert_eq!(span, 0..3);
-        let span = widen("", 0..0, |character| character.is_ascii_alphabetic());
+        let span = widen("", 0..0, |character, _, _| character.is_ascii_alphabetic());
         assert_eq!(span, 0..0);
+    }
+
+    #[test]
+    fn widen_uses_a_different_marker_on_each_edge() {
+        let line = "#include <stdio.h>";
+        let interior = line.find("stdio").unwrap();
+        let span = widen(
+            line,
+            interior..interior + "stdio".len(),
+            |_, span, edge| match edge {
+                Edge::Start => !line[..span.start].ends_with('<'),
+                Edge::End => !line[span.end..].starts_with('>'),
+            },
+        );
+        assert_eq!(&line[span], "stdio.h");
+    }
+
+    #[test]
+    fn widen_keeps_an_escaped_closer_and_stops_at_a_longer_marker() {
+        let quoted = "\"say \\\"hi\\\"\"";
+        let span = widen(quoted, 1..1, |character, span, edge| {
+            if edge == Edge::Start {
+                return false;
+            }
+            if character == '\\' || character_is_escaped(quoted, span.end, '\\') {
+                return true;
+            }
+            !quoted[span.end..].starts_with('"')
+        });
+        assert_eq!(&quoted[span], "say \\\"hi\\\"");
+
+        let triple = "\"\"\"hello \"there\"\"\"";
+        let span = widen(triple, 3..3, |_, span, edge| {
+            edge == Edge::End && !triple[span.end..].starts_with("\"\"\"")
+        });
+        assert_eq!(&triple[span], "hello \"there");
     }
 
     #[test]
