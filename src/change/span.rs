@@ -328,28 +328,28 @@ impl IdentifierRenamed {
     }
 }
 
-/// An import whose name moved on one or more old lines, or across the files in a directory.
+/// An import whose path moved on one or more old lines, or across the files in a directory.
 ///
 /// A line that would otherwise be a line modification is this change when both
 /// copies start with one of the dialect's import keywords and replacing the
-/// old import name produces the new line. A line span's scope is that span.
-/// Apply edits that path and replaces the import name on those lines. `new`
-/// is that line in the new file when the move is one line. A merged run does
-/// not record `new`, because the lines do not share one new line number. A
+/// old path produces the new line. A line span's scope is that span. Apply
+/// edits that path and replaces the import path on those lines. `new` is that
+/// line in the new file when the move is one line. A merged run does not
+/// record `new`, because the lines do not share one new line number. A
 /// directory scope names the directory that covers every file in the move,
-/// and apply replaces the import name in each of those files.
+/// and apply replaces the import path in each of those files.
 pub(crate) struct ImportMoved {
     extent: Extent,
-    oldname: String,
-    newname: String,
+    old_path: String,
+    new_path: String,
 }
 
 impl ImportMoved {
     /// A move of one import on the old line named by `span`.
     ///
     /// `new` is that line's number in the new file.
-    pub(crate) fn new(span: Scope, new: usize, oldname: String, newname: String) -> Self {
-        Self::recorded(span, Some(new), oldname, newname)
+    pub(crate) fn new(span: Scope, new: usize, old_path: String, new_path: String) -> Self {
+        Self::recorded(span, Some(new), old_path, new_path)
     }
 
     /// A move read from a semdif record.
@@ -358,13 +358,13 @@ impl ImportMoved {
     pub(crate) fn recorded(
         span: Scope,
         new: Option<usize>,
-        oldname: String,
-        newname: String,
+        old_path: String,
+        new_path: String,
     ) -> Self {
         Self {
             extent: Extent::Lines { span, new },
-            oldname,
-            newname,
+            old_path,
+            new_path,
         }
     }
 
@@ -372,16 +372,16 @@ impl ImportMoved {
     ///
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
-    pub(crate) fn directory(scope: Scope, oldname: String, newname: String) -> Self {
+    pub(crate) fn directory(scope: Scope, old_path: String, new_path: String) -> Self {
         Self {
             extent: Extent::Directory { scope },
-            oldname,
-            newname,
+            old_path,
+            new_path,
         }
     }
 
-    fn merged(span: Scope, oldname: String, newname: String) -> Self {
-        Self::recorded(span, None, oldname, newname)
+    fn merged(span: Scope, old_path: String, new_path: String) -> Self {
+        Self::recorded(span, None, old_path, new_path)
     }
 }
 
@@ -424,8 +424,8 @@ impl Change for ImportMoved {
         if let Extent::Lines { new: Some(new), .. } = &self.extent {
             write_plain(document, "new", &new.to_string());
         }
-        write_detail(document, "oldname", &self.oldname);
-        write_detail(document, "newname", &self.newname);
+        write_detail(document, "oldPath", &self.old_path);
+        write_detail(document, "newPath", &self.new_path);
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -433,7 +433,7 @@ impl Change for ImportMoved {
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
-        Some((&self.oldname, &self.newname))
+        Some((&self.old_path, &self.new_path))
     }
 
     fn old_ranges(
@@ -446,17 +446,17 @@ impl Change for ImportMoved {
             Extent::Lines { span, .. } => (span.path(), span.is_single()),
             Extent::Directory { .. } => (path, false),
         };
-        let range = import_range(file, line, &self.oldname).map_err(|message| {
+        let range = import_range(file, line, &self.old_path).map_err(|message| {
             format!(
                 "cannot move import {} on line {line_no} in {file}: {message}",
-                self.oldname
+                self.old_path
             )
         })?;
         match range {
             Some((start, end)) => Ok(Some(vec![(start, end)])),
             None if single => Err(format!(
                 "cannot move import {} on line {line_no} in {file}: {} is not the import on this line",
-                self.oldname, self.oldname
+                self.old_path, self.old_path
             )),
             None => Ok(Some(Vec::new())),
         }
@@ -468,8 +468,8 @@ impl Change for ImportMoved {
         };
         Some(ImportMove {
             file: span.path(),
-            oldname: &self.oldname,
-            newname: &self.newname,
+            old_path: &self.old_path,
+            new_path: &self.new_path,
             start: span.start(),
             end: span.end(),
         })
@@ -523,10 +523,10 @@ impl LineEdit for ImportMoved {
 }
 
 impl ImportMoved {
-    /// Replaces the old import on each line of one file under a directory scope.
+    /// Replaces the old path on each line of one file under a directory scope.
     ///
     /// A file with no dialect is left alone. A line that does not import the
-    /// old name is left alone. The file's other line edits still run.
+    /// old path is left alone. The file's other line edits still run.
     fn rebuild_directory(
         &self,
         file: &Path,
@@ -539,17 +539,17 @@ impl ImportMoved {
         }
         for line_no in 1..=source_lines.len() {
             let current = &source_lines[line_no - 1];
-            let replaced = match replace_import_every(&path, current, &self.oldname, &self.newname)
-            {
-                Ok(text) => text,
-                Err(message) => {
-                    return Err(format!(
-                        "cannot move import {} on line {line_no} in {}: {message}",
-                        self.oldname,
-                        file.display()
-                    ));
-                }
-            };
+            let replaced =
+                match replace_import_every(&path, current, &self.old_path, &self.new_path) {
+                    Ok(text) => text,
+                    Err(message) => {
+                        return Err(format!(
+                            "cannot move import {} on line {line_no} in {}: {message}",
+                            self.old_path,
+                            file.display()
+                        ));
+                    }
+                };
             if replaced != *current {
                 plan.replace(file, line_no, replaced)?;
             }
@@ -557,7 +557,7 @@ impl ImportMoved {
         Ok(())
     }
 
-    /// Replaces the old import on the old lines named by a line span.
+    /// Replaces the old path on the old lines named by a line span.
     fn rebuild_lines(
         &self,
         file: &Path,
@@ -578,14 +578,14 @@ impl ImportMoved {
             let replaced = match replace_import(
                 span.path(),
                 &source_lines[start - 1],
-                &self.oldname,
-                &self.newname,
+                &self.old_path,
+                &self.new_path,
             ) {
                 Ok(text) => text,
                 Err(message) => {
                     return Err(format!(
                         "cannot move import {} on line {start} in {}: {message}",
-                        self.oldname,
+                        self.old_path,
                         file.display()
                     ));
                 }
@@ -596,12 +596,12 @@ impl ImportMoved {
         for line_no in start..=end {
             let current = &source_lines[line_no - 1];
             let replaced =
-                match replace_import_every(span.path(), current, &self.oldname, &self.newname) {
+                match replace_import_every(span.path(), current, &self.old_path, &self.new_path) {
                     Ok(text) => text,
                     Err(message) => {
                         return Err(format!(
                             "cannot move import {} on line {line_no} in {}: {message}",
-                            self.oldname,
+                            self.old_path,
                             file.display()
                         ));
                     }
@@ -614,9 +614,9 @@ impl ImportMoved {
         if !found {
             return Err(format!(
                 "cannot move import {} on lines {start}-{end} in {}: {} does not occur",
-                self.oldname,
+                self.old_path,
                 file.display(),
-                self.oldname
+                self.old_path
             ));
         }
         Ok(())
@@ -1374,9 +1374,9 @@ pub(crate) fn merge_identifier_spans(
 /// Merges import moves of one import in one file.
 ///
 /// This is the same merge as an identifier rename. Every move with the same
-/// old import name and new import name is a candidate. A candidate merges
+/// old path and new path is a candidate. A candidate merges
 /// with the next candidate of that import when every line between them that
-/// imports the old name is already one of those moves. The merged scope is
+/// imports the old path is already one of those moves. The merged scope is
 /// `file` tightened to the lines the run covers.
 pub(crate) fn merge_import_spans(
     file: &Scope,
@@ -1390,8 +1390,8 @@ pub(crate) fn merge_import_spans(
         |change| {
             let moved = change.import_move()?;
             Some(MoveKey {
-                oldname: moved.oldname.to_string(),
-                newname: moved.newname.to_string(),
+                oldname: moved.old_path.to_string(),
+                newname: moved.new_path.to_string(),
                 start: moved.start,
                 end: moved.end,
             })
@@ -1593,7 +1593,7 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
 ///
 /// This is the same merge as an identifier rename. Moves inside one file are
 /// already merged. A candidate joins the next candidate when every import of
-/// the old name in the directory that covers both is already one of those
+/// the old path in the directory that covers both is already one of those
 /// moves. The merged scope is that directory, with no line numbers.
 pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::ChangeList) {
     merge_file_moves(
@@ -1603,8 +1603,8 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
             let moved = change.import_move()?;
             Some(FileMoveKey {
                 file: moved.file.to_string(),
-                oldname: moved.oldname.to_string(),
-                newname: moved.newname.to_string(),
+                oldname: moved.old_path.to_string(),
+                newname: moved.new_path.to_string(),
                 start: moved.start,
                 end: moved.end,
             })

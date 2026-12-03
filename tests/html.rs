@@ -1776,8 +1776,8 @@ changes:
     scope: \"src/main.rs:1\"
     details:
       new: 1
-      oldname: \"old::path::Item\"
-      newname: \"new::place::Item\"
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
 ",
     )
     .unwrap();
@@ -1829,8 +1829,8 @@ changes:
   - type: import-moved
     scope: \"src\"
     details:
-      oldname: \"old::path::Item\"
-      newname: \"new::place::Item\"
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
 ",
     )
     .unwrap();

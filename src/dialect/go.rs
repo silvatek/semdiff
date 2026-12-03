@@ -1,6 +1,6 @@
 //! Go's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{BlockCategory, Dialect, FollowedName, NamedBlockKeyword};
+use super::{BlockCategory, Dialect, FollowedName, ImportPath, NamedBlockKeyword};
 
 /// The Go dialect.
 ///
@@ -16,7 +16,8 @@ use super::{BlockCategory, Dialect, FollowedName, NamedBlockKeyword};
 /// struct` is a structure. `type Reader interface` and a type alias stay line
 /// edits. A function inside another function stays a function, so a local
 /// `type` stays inside that function. Go has no annotation form. The boolean
-/// constants are `true` and `false`. `import` introduces an import.
+/// constants are `true` and `false`. `import` introduces an import. The path
+/// is the text inside the quotes, and the quotes stay on the line.
 pub(crate) static GO: Dialect = Dialect {
     extensions: &[".go"],
     named_block_keywords: &[NamedBlockKeyword {
@@ -31,5 +32,6 @@ pub(crate) static GO: Dialect = Dialect {
     }],
     boolean_constants: &["true", "false"],
     import_keywords: &["import"],
+    import_path: ImportPath::Delimited,
     ..Dialect::baseline()
 };

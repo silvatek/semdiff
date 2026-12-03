@@ -1,7 +1,8 @@
 //! JavaScript's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
 use super::{
-    Annotation, BlockCategory, Dialect, IdentifierCharacters, NamedBlockKeyword, StringDelimiter,
+    Annotation, BlockCategory, Dialect, IdentifierCharacters, ImportPath, NamedBlockKeyword,
+    StringDelimiter,
 };
 
 const IDENTIFIER_START: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
@@ -24,7 +25,8 @@ const IDENTIFIER_CONTINUE: &str =
 /// and `catch` stay line edits. A decorator line opens with `@` and runs to
 /// the end of the line. A generator written `function*`, and other text above
 /// the keyword, stay line edits. The boolean constants are `true` and
-/// `false`. `import` introduces an import.
+/// `false`. `import` introduces an import. The path is the quoted string
+/// after `from`, and the bindings stay on the line.
 pub(crate) static JAVASCRIPT: Dialect = Dialect {
     extensions: &[".js"],
     identifier_characters: IdentifierCharacters {
@@ -70,5 +72,6 @@ pub(crate) static JAVASCRIPT: Dialect = Dialect {
     ],
     boolean_constants: &["true", "false"],
     import_keywords: &["import"],
+    import_path: ImportPath::AfterFrom,
     ..Dialect::baseline()
 };

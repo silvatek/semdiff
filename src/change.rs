@@ -285,15 +285,15 @@ pub(crate) struct NamedBlock<'a> {
     pub(crate) name: &'a str,
 }
 
-/// The names and old lines of one import move.
+/// The path and old lines of one import move.
 ///
-/// The fields match an identifier rename so the two kinds merge the same way.
 /// `file` is the file the move already covers. `start` and `end` are the old
-/// lines in that file. A move of one line has the same start and end.
+/// lines in that file. A move of one line has the same start and end. The
+/// merge reads the two paths the way an identifier rename reads its names.
 pub(crate) struct ImportMove<'a> {
     pub(crate) file: &'a str,
-    pub(crate) oldname: &'a str,
-    pub(crate) newname: &'a str,
+    pub(crate) old_path: &'a str,
+    pub(crate) new_path: &'a str,
     pub(crate) start: usize,
     pub(crate) end: usize,
 }

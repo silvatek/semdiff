@@ -48,7 +48,7 @@ pub(crate) fn text_line_changes(
 /// when it starts the number. ANSI C lists no boolean spellings, so those
 /// words stay names. Several changed spans stay a line modification, unless
 /// both lines start with one of the dialect's import keywords and replacing
-/// the old import name produces the new line. That edit is an import move.
+/// the old import path produces the new line. That edit is an import move.
 /// The name is the text after the keyword, without a trailing semicolon or a
 /// trailing line comment.
 /// An added or removed line is a full-line comment when that line opens with
@@ -329,7 +329,7 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
 ///
 /// Inserted or deleted spaces and tabs are that record when they are the whole
 /// edit. One span that classifies is a rename or a constant. Otherwise a line
-/// that starts with an import keyword is an import move when the import name
+/// that starts with an import keyword is an import move when the import path
 /// is the whole edit. A full-line comment, insignificant whitespace that is
 /// not that one insertion or deletion, a Python indent that replaces spaces
 /// with tabs, and any other edit in a file with no dialect stay line
@@ -354,13 +354,13 @@ fn modified_line(
             return Ok(());
         }
     }
-    if let Some((oldname, newname)) = import_move(path, old_text, new_text) {
+    if let Some((old_path, new_path)) = import_move(path, old_text, new_text) {
         changes.add(ImportMoved::new(
             file.at_lines(old, old)
                 .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
             new,
-            oldname,
-            newname,
+            old_path,
+            new_path,
         ));
         return Ok(());
     }
