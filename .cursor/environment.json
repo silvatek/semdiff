@@ -1,0 +1,4 @@
+{
+  "install": "cargo fetch\ncargo build",
+  "user": "ubuntu"
+}
