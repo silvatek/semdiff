@@ -328,8 +328,6 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
 }
 
 /// Picks the change record for one paired line and adds it to the change list.
-///
-/// The comparison uses that record as the edit of the pair.
 fn classify_line_change(
     changes: &mut ChangeList,
     file: &Scope,
