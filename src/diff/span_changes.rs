@@ -2,7 +2,7 @@
 //!
 //! `line_changes` calls `find_spans` once it has two copies of a line. A span
 //! is text that differs, widened to the token that contains the edit.
-//! [`widen`] grows a change while the moving edge accepts the next character.
+//! [`widen`] grows that text through the characters `accept` allows.
 //! Characters that are the same on both lines are not a span. String and
 //! comment flags are set while the span is found. One span that classifies
 //! becomes its own record: a boolean spelling or an integer outside a string
@@ -224,11 +224,23 @@ fn line_regions(dialect: &Dialect, line: &str) -> LineRegions {
                 && rest.starts_with(comment.start)
             {
                 let after = index + comment.start.len();
-                let close = widen(line, after..after, |_, span, edge| {
-                    edge == Edge::End && !line[span.end..].starts_with(comment.end)
-                })
-                .unwrap_or(after..after)
-                .end;
+                let Some(character) = line[after..].chars().next() else {
+                    break;
+                };
+                if line[after..].starts_with(comment.end) {
+                    index = after + comment.end.len();
+                    continue;
+                }
+                let close = widen(
+                    line,
+                    after..after + character.len_utf8(),
+                    |_, span, edge| match edge {
+                        Edge::Start => span.start > after,
+                        Edge::End => !line[span.end..].starts_with(comment.end),
+                    },
+                )
+                .map(|span| span.end)
+                .unwrap_or(after);
                 if line[close..].starts_with(comment.end) {
                     if after < close {
                         regions.comments.push((after, close));
@@ -308,17 +320,26 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     if end.is_empty() {
         return None;
     }
-    let span = widen(line, from..from, |character, span, edge| {
-        if edge == Edge::Start {
-            return false;
-        }
-        if let Some(escape) = dialect.string_escape {
-            if character == escape || character_is_escaped(line, span.end, escape) {
-                return true;
+    let rest = line.get(from..)?;
+    if rest.starts_with(end) {
+        return Some(from);
+    }
+    let character = rest.chars().next()?;
+    let span = widen(
+        line,
+        from..from + character.len_utf8(),
+        |character, span, edge| {
+            if edge == Edge::Start {
+                return span.start > from;
             }
-        }
-        !line[span.end..].starts_with(end)
-    })?;
+            if let Some(escape) = dialect.string_escape {
+                if character == escape || character_is_escaped(line, span.end, escape) {
+                    return true;
+                }
+            }
+            !line[span.end..].starts_with(end)
+        },
+    )?;
     line[span.end..].starts_with(end).then_some(span.end)
 }
 
@@ -950,11 +971,11 @@ pub(crate) enum Edge {
     End,
 }
 
-/// `change` widened to the text around it that passes `accept`.
+/// `change` widened through the text around it that passes `accept`.
 ///
 /// `accept` sees the character, the span so far, and which edge is moving.
-/// Every character already inside `change` has to pass that same rule. `change`
-/// is a byte range on a character boundary inside `line`.
+/// `change` is text inside `line`, on a character boundary, and every character
+/// of it has to pass `accept`. An empty range has nothing to widen.
 pub(crate) fn widen(
     line: &str,
     change: std::ops::Range<usize>,
@@ -986,9 +1007,9 @@ pub(crate) fn widen(
     Some(start..end)
 }
 
-/// Whether every character of `change` passes `accept`.
+/// Whether `change` is text that passes `accept`.
 ///
-/// An empty range is a position inside the text, so it passes.
+/// An empty range has no text.
 fn seed_is_part(
     line: &str,
     change: std::ops::Range<usize>,
@@ -999,7 +1020,7 @@ fn seed_is_part(
     };
     let mut characters = text.chars();
     let Some(first) = characters.next() else {
-        return true;
+        return false;
     };
     let after_first = change.start + first.len_utf8();
     if !accept(first, after_first..after_first, Edge::Start) {
@@ -1241,7 +1262,11 @@ fn preceding_name(
     if at > line.len() || !line.is_char_boundary(at) {
         return at..at;
     }
-    widen(line, at..at, |character, span, edge| {
+    let Some(character) = line[..at].chars().next_back() else {
+        return at..at;
+    };
+    let start = at - character.len_utf8();
+    widen(line, start..at, |character, span, edge| {
         if edge != Edge::Start {
             return false;
         }
@@ -1338,8 +1363,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(span, 0..3);
-        let span = widen("", 0..0, |character, _, _| character.is_ascii_alphabetic()).unwrap();
-        assert_eq!(span, 0..0);
+    }
+
+    #[test]
+    fn an_empty_span_is_not_widened() {
+        let span = widen("", 0..0, |character, _, _| character.is_ascii_alphabetic());
+        assert!(span.is_none());
     }
 
     #[test]
@@ -1361,9 +1390,9 @@ mod tests {
     #[test]
     fn widen_keeps_an_escaped_closer_and_stops_at_a_longer_marker() {
         let quoted = "\"say \\\"hi\\\"\"";
-        let span = widen(quoted, 1..1, |character, span, edge| {
+        let span = widen(quoted, 1..2, |character, span, edge| {
             if edge == Edge::Start {
-                return false;
+                return span.start > 1;
             }
             if character == '\\' || character_is_escaped(quoted, span.end, '\\') {
                 return true;
@@ -1374,8 +1403,9 @@ mod tests {
         assert_eq!(&quoted[span], "say \\\"hi\\\"");
 
         let triple = "\"\"\"hello \"there\"\"\"";
-        let span = widen(triple, 3..3, |_, span, edge| {
-            edge == Edge::End && !triple[span.end..].starts_with("\"\"\"")
+        let span = widen(triple, 3..4, |_, span, edge| match edge {
+            Edge::Start => span.start > 3,
+            Edge::End => !triple[span.end..].starts_with("\"\"\""),
         })
         .unwrap();
         assert_eq!(&triple[span], "hello \"there");

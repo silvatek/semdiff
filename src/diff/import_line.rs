@@ -191,12 +191,19 @@ fn delimited_path<'a>(
         (None, None) => return None,
     };
     let interior = after_keyword + mark + 1;
-    let end = widen(line, interior..interior, |_, span, edge| {
-        edge == Edge::End
-            && span.end < content_end
-            && !line[span.end..content_end].starts_with(closer)
-    })
-    .unwrap_or(interior..interior)
+    let inside = line.get(interior..content_end).unwrap_or("");
+    if inside.starts_with(closer) {
+        return None;
+    }
+    let character = inside.chars().next()?;
+    let end = widen(
+        line,
+        interior..interior + character.len_utf8(),
+        |_, span, edge| match edge {
+            Edge::Start => span.start > interior,
+            Edge::End => span.end < content_end && !line[span.end..content_end].starts_with(closer),
+        },
+    )?
     .end;
     if end == interior || !line[end..content_end].starts_with(closer) {
         return None;
@@ -248,18 +255,29 @@ fn quoted_path<'a>(
     if delimiter.end.is_empty() {
         return None;
     }
-    let end = widen(line, interior..interior, |character, span, edge| {
-        if edge == Edge::Start || span.end >= limit {
-            return false;
-        }
-        if let Some(escape) = dialect.string_escape {
-            if character == escape || character_is_escaped(line, span.end, escape) {
-                return true;
+    let inside = line.get(interior..limit).unwrap_or("");
+    if inside.starts_with(delimiter.end) {
+        return None;
+    }
+    let character = inside.chars().next()?;
+    let end = widen(
+        line,
+        interior..interior + character.len_utf8(),
+        |character, span, edge| {
+            if edge == Edge::Start {
+                return span.start > interior;
             }
-        }
-        !line[span.end..limit].starts_with(delimiter.end)
-    })
-    .unwrap_or(interior..interior)
+            if span.end >= limit {
+                return false;
+            }
+            if let Some(escape) = dialect.string_escape {
+                if character == escape || character_is_escaped(line, span.end, escape) {
+                    return true;
+                }
+            }
+            !line[span.end..limit].starts_with(delimiter.end)
+        },
+    )?
     .end;
     if end == interior || !line[end..limit].starts_with(delimiter.end) {
         return None;

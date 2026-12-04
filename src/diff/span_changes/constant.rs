@@ -327,11 +327,18 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
         };
         if character.is_ascii_digit() {
             let digits = index;
-            let span = super::widen(line, digits..digits, |character, span, edge| match edge {
-                super::Edge::End => character.is_ascii_digit(),
-                super::Edge::Start => extends_to_sign(dialect, line, digits, span.start, character),
-            })
-            .unwrap_or(digits..digits);
+            let span = super::widen(
+                line,
+                digits..digits + character.len_utf8(),
+                |character, span, edge| match edge {
+                    super::Edge::End => character.is_ascii_digit(),
+                    super::Edge::Start => {
+                        character.is_ascii_digit()
+                            || extends_to_sign(dialect, line, digits, span.start, character)
+                    }
+                },
+            )
+            .unwrap_or(digits..digits + character.len_utf8());
             let signed = if line[span.start..digits].contains('-') {
                 span.start
             } else {
