@@ -354,6 +354,10 @@ fn modified_line(
             return Ok(());
         }
     }
+
+    // When none of the known kinds hold, this goes on to the import check, then
+    // the check for several smaller edits, and otherwise a plain line
+    // modification.
     if let Some((old_path, new_path)) = import_move(path, old_text, new_text) {
         changes.add(ImportMoved::new(
             file.at_lines(old, old)

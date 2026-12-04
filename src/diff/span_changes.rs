@@ -37,9 +37,21 @@ pub(crate) enum Classification {
 /// outside a string and a comment is a constant. One identifier whose old name
 /// occurs once on the span's line is a rename. Anything else is `None`.
 pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
+    // Language rules are what make a stretch a known kind of edit. With none,
+    // it is not, and this moves on.
     let dialect = dialect_for_path(path)?;
+
+    // Both an old side and a new side are required. A missing side ends this
+    // check, and this moves on.
     let (old_text, new_text) = (span.original_text?, span.new_text?);
+
+    // A stretch inside a string or a comment stays out of the constant checks.
     let shielded = span.in_string || span.in_comment;
+
+    // True/false spellings the language lists, outside a string and a comment,
+    // are a constant change. The old line places that spelling, which is
+    // recorded, and the check stops. A spelling that cannot be placed ends the
+    // check before numbers or names.
     if !shielded && constant::is_boolean(path, old_text) && constant::is_boolean(path, new_text) {
         let occurrence = boolean_occurrence(dialect, span.line, span.start)?;
         return Some(Classification::Constant {
@@ -48,6 +60,12 @@ pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
             occurrence,
         });
     }
+
+    // When that did not apply, a whole number still outside a string and a
+    // comment is a constant change: an optional minus, then digits. The first
+    // digit of the old number marks the run of digits on the old line. That
+    // run is recorded, and the check stops. A run that cannot be found ends
+    // the check.
     if !shielded && constant::is_integer(old_text) && constant::is_integer(new_text) {
         let digits = first_digit(span)?;
         let occurrence = constant::digit_run_index(dialect, span.line, digits)? + 1;
@@ -57,6 +75,11 @@ pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
             occurrence,
         });
     }
+
+    // Otherwise three things together are a rename: the old side is a single
+    // name, the new side is a single name, and that old name appears once on
+    // the line. A name inside a string or a comment still counts. When all
+    // three are true, the rename is recorded and the check stops.
     if is_one_identifier(dialect, old_text)
         && is_one_identifier(dialect, new_text)
         && identifier::occurrence_count(path, span.line, old_text) == Some(1)
