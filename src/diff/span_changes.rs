@@ -367,7 +367,7 @@ impl<'a> Span<'a> {
     ///
     /// The span has this one version of the line. A range `line` does not
     /// contain leaves that version absent.
-    pub(crate) fn on_line(line: &'a str, range: std::ops::Range<usize>) -> Self {
+    pub(crate) fn simple(line: &'a str, range: std::ops::Range<usize>) -> Self {
         Self {
             line,
             start: range.start,
@@ -1526,45 +1526,42 @@ mod tests {
         assert_eq!(&useful[span], "use");
 
         assert_eq!(
-            keyword_at(&Span::on_line("use old::path::Item;", 0..1), keywords),
+            keyword_at(&Span::simple("use old::path::Item;", 0..1), keywords),
             Some("use")
         );
         assert_eq!(
-            keyword_at(&Span::on_line("useful tool;", 0..1), keywords),
+            keyword_at(&Span::simple("useful tool;", 0..1), keywords),
             Some("use")
         );
         let se = useful.find("se").unwrap();
         assert_eq!(
-            keyword_at(&Span::on_line(useful, se..se + 2), keywords),
+            keyword_at(&Span::simple(useful, se..se + 2), keywords),
             Some("use")
         );
-        assert_eq!(keyword_at(&Span::on_line(useful, 0..4), keywords), None);
+        assert_eq!(keyword_at(&Span::simple(useful, 0..4), keywords), None);
         assert_eq!(
-            keyword_at(&Span::on_line("public fn hidden() {}", 0..3), keywords),
+            keyword_at(&Span::simple("public fn hidden() {}", 0..3), keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(&Span::on_line("pub2", 0..3), keywords),
+            keyword_at(&Span::simple("pub2", 0..3), keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(&Span::on_line("pub(crate) fn hidden() {}", 0..1), keywords),
+            keyword_at(&Span::simple("pub(crate) fn hidden() {}", 0..1), keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(&Span::on_line("pub fn hidden() {}", 0..3), keywords),
+            keyword_at(&Span::simple("pub fn hidden() {}", 0..3), keywords),
             Some("pub")
         );
+        assert_eq!(keyword_at(&Span::simple("bus stop;", 0..3), keywords), None);
         assert_eq!(
-            keyword_at(&Span::on_line("bus stop;", 0..3), keywords),
+            keyword_at(&Span::simple("#include <stdio.h>", 0..1), keywords),
             None
         );
-        assert_eq!(
-            keyword_at(&Span::on_line("#include <stdio.h>", 0..1), keywords),
-            None
-        );
-        assert_eq!(keyword_at(&Span::on_line("use", 0..0), keywords), None);
-        let one_line = Span::on_line("pub fn", 0..3);
+        assert_eq!(keyword_at(&Span::simple("use", 0..0), keywords), None);
+        let one_line = Span::simple("pub fn", 0..3);
         assert!(one_line.new_text.is_none());
         assert_eq!(keyword_at(&one_line, keywords), Some("pub"));
     }

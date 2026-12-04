@@ -60,7 +60,7 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let seed = rest.chars().next()?;
     let keyword = keyword_at(
-        &Span::on_line(rest, 0..seed.len_utf8()),
+        &Span::simple(rest, 0..seed.len_utf8()),
         dialect.block_prefixes,
     )?;
     if !rest.starts_with(keyword) {
@@ -84,7 +84,7 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let at = negation.prefix.len();
     let seed = rest.get(at..)?.chars().next()?;
     let keyword = keyword_at(
-        &Span::on_line(rest, at..at + seed.len_utf8()),
+        &Span::simple(rest, at..at + seed.len_utf8()),
         negation.keywords,
     )?;
     if !rest[at..].starts_with(keyword) {

@@ -310,7 +310,7 @@ fn import_path_len(tail: &str) -> usize {
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
         if let Some(keyword) = keyword_at(
-            &Span::on_line(text, 0..seed.len_utf8()),
+            &Span::simple(text, 0..seed.len_utf8()),
             dialect.import_keywords,
         ) {
             if text.starts_with(keyword) {
@@ -338,7 +338,7 @@ fn whole_word(text: &str, word: &str, from: usize) -> Option<usize> {
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if text[at..].starts_with(word)
-            && keyword_at(&Span::on_line(text, at..at + word.len()), &[word])
+            && keyword_at(&Span::simple(text, at..at + word.len()), &[word])
                 .is_some_and(|found| found == word)
         {
             return Some(at);
