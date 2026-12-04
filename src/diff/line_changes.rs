@@ -295,7 +295,7 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     let paired = hunk.old_lines.len().min(hunk.new_lines.len());
     let mut changes = ChangeList::new();
     for offset in 0..paired {
-        modified_line(
+        classify_line_change(
             &mut changes,
             file,
             hunk.old_lines[offset].index + 1,
@@ -327,18 +327,10 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     Ok(changes)
 }
 
-/// A paired line, recorded as whitespace, a rename, a constant, an import, or an expression.
+/// Picks the change record for one paired line and adds it to the change list.
 ///
-/// Inserted or deleted spaces and tabs are that record when they are the whole
-/// edit. One span that classifies is a rename or a constant. Otherwise a line
-/// that starts with an import keyword is an import move when the import path
-/// is the whole edit. A full-line comment, insignificant whitespace that is
-/// not that one insertion or deletion, a Python indent that replaces spaces
-/// with tabs, and any other edit in a file with no dialect stay line
-/// modifications. The
-/// spans that remain are renames, constants, and expressions. The scope of a
-/// span record is `path:line`, with the old line.
-fn modified_line(
+/// The comparison uses that record as the edit of the pair.
+fn classify_line_change(
     changes: &mut ChangeList,
     file: &Scope,
     old: usize,
