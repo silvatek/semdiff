@@ -341,20 +341,20 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     line[span.end..].starts_with(end).then_some(span.end)
 }
 
-/// One stretch of a line.
+/// A located stretch of a line.
 ///
-/// A comparison has the text on the old line and the text on the new line.
-/// A span with one version of the line has that text and no second version.
-/// `line` is the line `start` refers to, so a later step can count names and
-/// constants on it without being handed the line again.
+/// Classification compares both versions of a change. Keyword lookup reads
+/// the one line the caller has. The line stays with the span so either step
+/// can count names and constants on it.
 pub(crate) struct Span<'a> {
-    /// The line this span sits in.
+    /// The line later steps read around this span.
     pub(crate) line: &'a str,
     /// Byte offset of this span on `line`.
     pub(crate) start: usize,
-    /// The text on `line` at `start`, when this span includes that version.
+    /// The text being read: a change's old side, or the only text when there
+    /// is no comparison.
     pub(crate) old_text: Option<&'a str>,
-    /// The text of the other version, when this span has one.
+    /// The replacement text of a change.
     pub(crate) new_text: Option<&'a str>,
     /// Whether either side of the span lies inside a string.
     pub(crate) in_string: bool,
@@ -363,10 +363,9 @@ pub(crate) struct Span<'a> {
 }
 
 impl<'a> Span<'a> {
-    /// The span of `range` on `line`.
+    /// A span for reading one line, when there is nothing to compare it with.
     ///
-    /// The span has this one version of the line. A range `line` does not
-    /// contain leaves that version absent.
+    /// Keyword lookup uses this. Classification does not.
     pub(crate) fn simple(line: &'a str, range: std::ops::Range<usize>) -> Self {
         Self {
             line,
@@ -1085,11 +1084,10 @@ fn characters_of(words: &[&str]) -> String {
 
 /// The listed keyword that contains `span`.
 ///
-/// `span` is the starting text on its one line, one character or a longer
-/// change. The word grows through the characters of `keywords`. The finished
-/// word has to be one of those spellings. `use` matches the start of `useful`
-/// when `f` is not in the list. `pub2` is `pub`, because a digit is not in
-/// the list.
+/// The span is the starting text, one character or a longer stretch. The word
+/// grows through the characters of `keywords`. The finished word has to be
+/// one of those spellings. `use` matches the start of `useful` when `f` is
+/// not in the list. `pub2` is `pub`, because a digit is not in the list.
 pub(crate) fn keyword_at<'a>(span: &Span<'a>, keywords: &[&str]) -> Option<&'a str> {
     let text = span.old_text?;
     let characters = characters_of(keywords);
