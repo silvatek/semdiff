@@ -1006,15 +1006,13 @@ impl<F: Fn(char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
 /// moving. `None` means the stretch cannot grow: it is empty, it is not on
 /// the line, or a character already inside it fails `accept`.
 pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>> {
-    let line = span.line;
-    let covered = span.range();
-    if !can_be_widened(line, covered.clone(), &accept) {
+    let mut start = span.start;
+    let mut end = span.start + span.original_text.map(str::len).unwrap_or(0);
+    if !can_be_widened(span.line, start..end, &accept) {
         return None;
     }
-    let mut start = covered.start;
-    let mut end = covered.end;
     while start > 0 {
-        let Some(character) = line[..start].chars().next_back() else {
+        let Some(character) = span.line[..start].chars().next_back() else {
             break;
         };
         if !accept(character, start..end, Edge::Start) {
@@ -1022,8 +1020,8 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         }
         start -= character.len_utf8();
     }
-    while end < line.len() {
-        let Some(character) = line[end..].chars().next() else {
+    while end < span.line.len() {
+        let Some(character) = span.line[end..].chars().next() else {
             break;
         };
         if !accept(character, start..end, Edge::End) {
@@ -1031,7 +1029,7 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         }
         end += character.len_utf8();
     }
-    Some(Span::simple(line, start..end))
+    Some(Span::simple(span.line, start..end))
 }
 
 /// Whether `widen` can take `span`.
