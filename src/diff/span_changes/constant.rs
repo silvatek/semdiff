@@ -261,7 +261,7 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
                 &super::Span::simple(line, index..index + character.len_utf8()),
                 super::name_acceptor(characters, line),
             ) {
-                if let Some(text) = name.old_text {
+                if let Some(text) = name.original_text {
                     if dialect
                         .boolean_constants
                         .iter()

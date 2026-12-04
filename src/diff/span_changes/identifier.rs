@@ -125,7 +125,7 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
                 &super::Span::simple(line, index..index + character.len_utf8()),
                 super::name_acceptor(characters, line),
             ) {
-                if let Some(text) = name.old_text {
+                if let Some(text) = name.original_text {
                     found.push(Piece {
                         identifier: true,
                         text,

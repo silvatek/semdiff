@@ -38,7 +38,7 @@ pub(crate) enum Classification {
 /// occurs once on the span's line is a rename. Anything else is `None`.
 pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
     let dialect = dialect_for_path(path)?;
-    let (old_text, new_text) = (span.old_text?, span.new_text?);
+    let (old_text, new_text) = (span.original_text?, span.new_text?);
     let shielded = span.in_string || span.in_comment;
     if !shielded && constant::is_boolean(path, old_text) && constant::is_boolean(path, new_text) {
         let occurrence = boolean_occurrence(dialect, span.line, span.start)?;
@@ -119,7 +119,7 @@ fn lines_of(file: &Scope, start: usize, end: usize) -> Result<Scope, String> {
 /// The byte offset of the first digit in `span` on the old line.
 fn first_digit(span: &Span<'_>) -> Option<usize> {
     let relative = span
-        .old_text?
+        .original_text?
         .char_indices()
         .find(|(_, character)| character.is_ascii_digit())?
         .0;
@@ -349,9 +349,9 @@ pub(crate) struct Span<'a> {
     pub(crate) line: &'a str,
     /// Byte offset of this span on `line`.
     pub(crate) start: usize,
-    /// This span's text on `line`: the old side of a change, or the only text
-    /// when there is no second version.
-    pub(crate) old_text: Option<&'a str>,
+    /// This span's text on `line`: the original side of a change, or the only
+    /// text when there is no second version.
+    pub(crate) original_text: Option<&'a str>,
     /// The new side of a change.
     pub(crate) new_text: Option<&'a str>,
     /// Whether either side of the span lies inside a string.
@@ -366,7 +366,7 @@ impl<'a> Span<'a> {
         Self {
             line,
             start: range.start,
-            old_text: line.get(range),
+            original_text: line.get(range),
             new_text: None,
             in_string: false,
             in_comment: false,
@@ -377,7 +377,7 @@ impl<'a> Span<'a> {
     ///
     /// Absent text covers nothing.
     pub(crate) fn range(&self) -> std::ops::Range<usize> {
-        let end = self.start + self.old_text.map(str::len).unwrap_or(0);
+        let end = self.start + self.original_text.map(str::len).unwrap_or(0);
         self.start..end
     }
 }
@@ -403,7 +403,7 @@ pub(crate) fn find_spans<'a>(path: &str, old_line: &'a str, new_line: &'a str) -
             Span {
                 line: old_line,
                 start,
-                old_text: Some(&old_line[start..old_end]),
+                original_text: Some(&old_line[start..old_end]),
                 new_text: Some(&new_line[new_start..new_end]),
                 in_string,
                 in_comment,
@@ -535,7 +535,7 @@ fn atoms<'a>(dialect: &Dialect, line: &'a str) -> Vec<Atom<'a>> {
                 &Span::simple(line, index..index + character.len_utf8()),
                 name_acceptor(&dialect.identifier_characters, line),
             ) {
-                if let Some(text) = name.old_text {
+                if let Some(text) = name.original_text {
                     let end = name.start + text.len();
                     found.push(Atom {
                         kind: AtomKind::Identifier,
@@ -704,7 +704,7 @@ fn slots_between(
             let span = Span {
                 line: old_line,
                 start: old_start,
-                old_text: Some(&old_line[old_start..old_end]),
+                original_text: Some(&old_line[old_start..old_end]),
                 new_text: Some(&new_line[new_start..new_end]),
                 in_string: span_in_string(dialect, old_line, old_start, old_end)
                     || span_in_string(dialect, new_line, new_start, new_end),
@@ -1094,7 +1094,7 @@ fn characters_of(words: &[&str]) -> String {
 /// not in the list. `pub2` is `pub`, because a digit is not in the list.
 pub(crate) fn keyword_at<'a>(span: &Span<'a>, keywords: &[&str]) -> Option<&'a str> {
     let characters = characters_of(keywords);
-    let word = widen(span, characters_acceptor(&characters))?.old_text?;
+    let word = widen(span, characters_acceptor(&characters))?.original_text?;
     if keywords.contains(&word) {
         return Some(word);
     }
@@ -1118,7 +1118,7 @@ pub(crate) fn qualifier_at<'a>(line: &'a str, at: usize, qualifiers: &[&str]) ->
     if span.start != at {
         return None;
     }
-    let text = span.old_text?;
+    let text = span.original_text?;
     if qualifiers.contains(&text) {
         return Some(text);
     }
@@ -1215,7 +1215,7 @@ pub(crate) fn directive_at<'a>(
         &Span::simple(line, word_at..word_at + seed.len_utf8()),
         name_acceptor(characters, line),
     )?;
-    let text = span.old_text?;
+    let text = span.original_text?;
     if text != name {
         return None;
     }
@@ -1285,7 +1285,7 @@ pub(crate) fn next_word<'a>(
         &Span::simple(text, 0..first.len_utf8()),
         name_acceptor(characters, text),
     )?;
-    let word = name.old_text?;
+    let word = name.original_text?;
     Some((word, &text[name.start + word.len()..]))
 }
 
@@ -1417,7 +1417,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(span.line, line);
-        assert_eq!(span.old_text, Some("count"));
+        assert_eq!(span.original_text, Some("count"));
         assert!(span.new_text.is_none());
         assert!(!span.in_string);
         assert!(!span.in_comment);
@@ -1427,7 +1427,7 @@ mod tests {
             character.is_ascii_digit()
         })
         .unwrap();
-        assert_eq!(span.old_text, Some("12"));
+        assert_eq!(span.original_text, Some("12"));
 
         let signed = "count-1";
         let digit = signed.rfind('1').unwrap();
@@ -1436,7 +1436,7 @@ mod tests {
             |character, _, _| character.is_ascii_digit() || character == '-',
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("-1"));
+        assert_eq!(span.original_text, Some("-1"));
     }
 
     #[test]
@@ -1448,7 +1448,7 @@ mod tests {
             |character, _, _| character.is_alphabetic(),
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("préfix"));
+        assert_eq!(span.original_text, Some("préfix"));
 
         let span = widen(&Span::simple("abc", 1..2), |character, _, _| {
             character.is_ascii_alphabetic()
@@ -1482,7 +1482,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("stdio.h"));
+        assert_eq!(span.original_text, Some("stdio.h"));
     }
 
     #[test]
@@ -1498,7 +1498,7 @@ mod tests {
             !quoted[span.end..].starts_with('"')
         })
         .unwrap();
-        assert_eq!(span.old_text, Some("say \\\"hi\\\""));
+        assert_eq!(span.original_text, Some("say \\\"hi\\\""));
 
         let triple = "\"\"\"hello \"there\"\"\"";
         let span = widen(&Span::simple(triple, 3..4), |_, span, edge| match edge {
@@ -1506,7 +1506,7 @@ mod tests {
             Edge::End => !triple[span.end..].starts_with("\"\"\""),
         })
         .unwrap();
-        assert_eq!(span.old_text, Some("hello \"there"));
+        assert_eq!(span.original_text, Some("hello \"there"));
     }
 
     #[test]
@@ -1519,7 +1519,7 @@ mod tests {
             name_acceptor(characters, line),
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("f2oo"));
+        assert_eq!(span.original_text, Some("f2oo"));
 
         let line = "2foo";
         let digit = line.find('2').unwrap();
@@ -1534,16 +1534,16 @@ mod tests {
             name_acceptor(characters, line),
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("foo"));
+        assert_eq!(span.original_text, Some("foo"));
     }
 
     #[test]
     fn a_character_list_accepts_only_those_characters() {
         let line = "ab1c";
         let span = widen(&Span::simple(line, 0..1), characters_acceptor("abc")).unwrap();
-        assert_eq!(span.old_text, Some("ab"));
+        assert_eq!(span.original_text, Some("ab"));
         let span = widen(&Span::simple(line, 3..4), characters_acceptor("abc")).unwrap();
-        assert_eq!(span.old_text, Some("c"));
+        assert_eq!(span.original_text, Some("c"));
     }
 
     #[test]
@@ -1555,7 +1555,7 @@ mod tests {
             characters_acceptor(&characters_of(keywords)),
         )
         .unwrap();
-        assert_eq!(span.old_text, Some("use"));
+        assert_eq!(span.original_text, Some("use"));
 
         assert_eq!(
             keyword_at(&Span::simple("use old::path::Item;", 0..1), keywords),
