@@ -342,17 +342,17 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
 
 /// A located stretch of a line.
 ///
-/// The line stays with the span so a later step can count names and constants
-/// on it. A stretch with nothing to compare carries that one line.
+/// A change has both versions of the stretch. A stretch with nothing to
+/// compare has one.
 pub(crate) struct Span<'a> {
-    /// The line later steps read around this span.
+    /// The whole line this span sits in.
     pub(crate) line: &'a str,
     /// Byte offset of this span on `line`.
     pub(crate) start: usize,
-    /// The text being read: a change's old side, or the only text when there
-    /// is no comparison.
+    /// This span's text on `line`: the old side of a change, or the only text
+    /// when there is no second version.
     pub(crate) old_text: Option<&'a str>,
-    /// The replacement text of a change.
+    /// The new side of a change.
     pub(crate) new_text: Option<&'a str>,
     /// Whether either side of the span lies inside a string.
     pub(crate) in_string: bool,
@@ -373,7 +373,7 @@ impl<'a> Span<'a> {
         }
     }
 
-    /// Where the text being read sits on `line`.
+    /// The byte range of this span's text on `line`.
     ///
     /// Absent text covers nothing.
     pub(crate) fn range(&self) -> std::ops::Range<usize> {
