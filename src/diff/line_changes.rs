@@ -346,7 +346,8 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
-    for change in [whitespace, identifier_rename] {
+    let classifiers = [whitespace, identifier_rename];
+    for change in classifiers {
         if let Some(record) = change(file, old, new, old_text, new_text)? {
             changes.add_record(record);
             return Ok(());
