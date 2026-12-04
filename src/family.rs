@@ -11,7 +11,7 @@ use crate::dialect::{
     dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
 };
 use crate::diff::span_changes::whitespace::trim_ascii_blank_start;
-use crate::diff::span_changes::{keyword_at, next_word};
+use crate::diff::span_changes::{keyword_at, next_word, widen_listed, widen_negated};
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,61 +47,47 @@ pub(super) struct EnclosingBlock {
 /// The listed qualifier that `rest` starts with.
 ///
 /// A qualifier that is a keyword matches as a whole word, so `pub` matches
-/// `pub fn` and does not match `public`. Rust then widens `pub` through a
-/// listed `pub(...)` restriction. Java widens `sealed` back across `non-`
-/// when `non-sealed` is listed.
-pub(super) fn matching_qualifier<'a>(
-    characters: &IdentifierCharacters,
-    qualifiers: &[&str],
-    rest: &'a str,
-) -> Option<&'a str> {
-    if let Some(qualifier) = java_non_sealed(characters, rest, qualifiers) {
-        return Some(qualifier);
-    }
-    let keyword = keyword_at(characters, rest, 0, qualifiers)?;
+/// `pub fn` and does not match `public`. A longer listed spelling extends
+/// that keyword. A negation prefix before a negatable keyword extends the
+/// keyword back across the prefix.
+pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    listed_qualifier(dialect, rest).or_else(|| negated_qualifier(dialect, rest))
+}
+
+/// The listed qualifier that `rest` starts with, including a longer spelling of that keyword.
+fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    let keyword = keyword_at(
+        &dialect.identifier_characters,
+        rest,
+        0,
+        dialect.block_prefixes,
+    )?;
     if !rest.starts_with(keyword) {
         return None;
     }
-    if let Some(qualifier) = rust_pub_restriction(keyword, rest, qualifiers) {
-        return Some(qualifier);
-    }
-    Some(keyword)
+    let span = widen_listed(rest, 0..keyword.len(), dialect.block_prefixes);
+    Some(&rest[span])
 }
 
-/// `pub(crate)`, `pub(super)`, or `pub(self)` when `keyword` is `pub` and that form is listed.
-///
-/// The parentheses are Rust's visibility restriction. `pub(in path)` is not
-/// listed, so it stays unrecognized.
-fn rust_pub_restriction<'a>(keyword: &str, rest: &'a str, qualifiers: &[&str]) -> Option<&'a str> {
-    if keyword != "pub" {
+/// The negation of a negatable keyword, when `rest` starts with that negation.
+fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    let negation = dialect.keyword_negation?;
+    if negation.prefix.is_empty() || !rest.starts_with(negation.prefix) {
         return None;
     }
-    qualifiers
-        .iter()
-        .filter(|qualifier| qualifier.starts_with("pub(") && rest.starts_with(*qualifier))
-        .max_by_key(|qualifier| qualifier.len())
-        .map(|qualifier| &rest[..qualifier.len()])
-}
-
-/// `non-sealed` when `rest` starts with `non-` and the keyword `sealed` is listed.
-///
-/// The hyphen is Java's. `sealed` alone stays the match when `non-` is absent.
-fn java_non_sealed<'a>(
-    characters: &IdentifierCharacters,
-    rest: &'a str,
-    qualifiers: &[&str],
-) -> Option<&'a str> {
-    let prefix = "non-";
-    let after = rest.strip_prefix(prefix)?;
-    let keyword = keyword_at(characters, after, 0, qualifiers)?;
-    if keyword != "sealed" || !after.starts_with(keyword) {
+    let at = negation.prefix.len();
+    let keyword = keyword_at(&dialect.identifier_characters, rest, at, negation.keywords)?;
+    if !rest[at..].starts_with(keyword) {
         return None;
     }
-    let full = &rest[..prefix.len() + keyword.len()];
-    qualifiers
-        .iter()
-        .any(|qualifier| *qualifier == full)
-        .then_some(full)
+    let span = widen_negated(
+        &dialect.identifier_characters,
+        rest,
+        at..at + keyword.len(),
+        negation.prefix,
+        negation.keywords,
+    );
+    (span.start == 0).then_some(&rest[span])
 }
 
 /// Whether `following` is still inside the block opened by `addition`.
@@ -200,8 +186,7 @@ pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedB
                 return Some(OpenedBlock { category, name });
             }
         }
-        let qualifier =
-            matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)?;
+        let qualifier = matching_qualifier(dialect, rest)?;
         let after = &rest[qualifier.len()..];
         let next = trim_ascii_blank_start(after);
         if next.len() == after.len() {
@@ -410,6 +395,10 @@ mod tests {
         assert_eq!(named_block("src/main.rs", "let value = 1;"), None);
         assert_eq!(named_block("src/main.rs", "const VALUE: i32 = 1;"), None);
         assert_eq!(named_block("src/main.rs", "public fn hidden() {}"), None);
+        assert_eq!(
+            named_block("src/Count.java", "non-public class Count {}"),
+            None
+        );
         assert_eq!(
             named_block("src/main.rs", "pub(in crate::util) fn hidden() {}"),
             None

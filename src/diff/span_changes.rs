@@ -1000,6 +1000,66 @@ pub(crate) fn keyword_at<'a>(
         .then_some(word)
 }
 
+/// `span` grown forward to the longest listed spelling that covers it.
+///
+/// A keyword with no longer listed spelling stays as it is.
+pub(crate) fn widen_listed(
+    line: &str,
+    span: std::ops::Range<usize>,
+    listed: &[&str],
+) -> std::ops::Range<usize> {
+    let Some(keyword) = line.get(span.start..span.end) else {
+        return span;
+    };
+    if keyword.is_empty() {
+        return span;
+    }
+    let Some(extra) = listed
+        .iter()
+        .filter(|spelling| spelling.len() > keyword.len() && spelling.starts_with(keyword))
+        .filter(|spelling| line[span.start..].starts_with(*spelling))
+        .map(|spelling| spelling.len())
+        .max()
+    else {
+        return span;
+    };
+    span.start..span.start + extra
+}
+
+/// `span` grown back across `prefix` when the keyword there is negatable.
+///
+/// The prefix is its own mark, immediately before the keyword. A prefix that
+/// is the tail of a name does not count. A keyword that is not negatable
+/// stays as it is.
+pub(crate) fn widen_negated(
+    characters: &IdentifierCharacters,
+    line: &str,
+    span: std::ops::Range<usize>,
+    prefix: &str,
+    negatable: &[&str],
+) -> std::ops::Range<usize> {
+    let Some(word) = line.get(span.start..span.end) else {
+        return span;
+    };
+    if prefix.is_empty() || !negatable.iter().any(|keyword| *keyword == word) {
+        return span;
+    }
+    let Some(start) = span.start.checked_sub(prefix.len()) else {
+        return span;
+    };
+    if !line.is_char_boundary(start) || line.get(start..span.start) != Some(prefix) {
+        return span;
+    }
+    let glued = line[..start]
+        .chars()
+        .next_back()
+        .is_some_and(|character| characters.continues(character));
+    if glued {
+        return span;
+    }
+    start..span.end
+}
+
 /// The directive `mark` + `name` that contains `at`.
 ///
 /// `name` is a whole word. `mark` is the character immediately before that
@@ -1213,7 +1273,7 @@ mod tests {
     use super::identifier::identifier_rename;
     use super::{
         character_is_escaped, directive_at, keyword_at, line_parts, name_containing, nth_range,
-        span_in_comment, span_in_string, widen, Edge, LinePart,
+        span_in_comment, span_in_string, widen, widen_listed, widen_negated, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1348,6 +1408,41 @@ mod tests {
         let used = "use old::path::Item;";
         let inside = used.find('s').unwrap();
         assert_eq!(keyword_at(characters, used, inside, keywords), Some("use"));
+    }
+
+    #[test]
+    fn a_longer_listed_spelling_grows_the_keyword_forward() {
+        let listed = &["go", "go(out)", "go(in)"];
+        let line = "go(out) next";
+        let span = widen_listed(line, 0.."go".len(), listed);
+        assert_eq!(&line[span], "go(out)");
+
+        let line = "go next";
+        let span = widen_listed(line, 0.."go".len(), listed);
+        assert_eq!(&line[span], "go");
+
+        let line = "go(away) next";
+        let span = widen_listed(line, 0.."go".len(), listed);
+        assert_eq!(&line[span], "go");
+    }
+
+    #[test]
+    fn a_negation_prefix_grows_the_keyword_backward() {
+        let characters = &RUST.identifier_characters;
+        let keyword = "done";
+        let prefix = "un-";
+        let line = "un-done work";
+        let at = line.find(keyword).unwrap();
+        let span = widen_negated(characters, line, at..at + keyword.len(), prefix, &[keyword]);
+        assert_eq!(&line[span], "un-done");
+
+        let span = widen_negated(characters, line, at..at + keyword.len(), prefix, &["other"]);
+        assert_eq!(&line[span], keyword);
+
+        let line = "xun-done";
+        let at = line.find(keyword).unwrap();
+        let span = widen_negated(characters, line, at..at + keyword.len(), prefix, &[keyword]);
+        assert_eq!(&line[span], keyword);
     }
 
     #[test]

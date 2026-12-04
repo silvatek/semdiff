@@ -41,6 +41,19 @@ pub(crate) fn dialect_for_path(path: &str) -> Option<&'static Dialect> {
     })
 }
 
+/// A prefix that negates a keyword.
+///
+/// The prefix sits immediately before the keyword. Java uses `non-` before
+/// `sealed`, so `non-sealed` is one qualifier. A keyword that is not listed
+/// is not negated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct KeywordNegation {
+    /// The text immediately before the keyword.
+    pub prefix: &'static str,
+    /// Keywords this prefix can negate.
+    pub keywords: &'static [&'static str],
+}
+
 /// A language semdiff knows how to read.
 ///
 /// The fields are the whole dialect. `baseline` fills every field a language
@@ -88,12 +101,15 @@ pub(crate) struct Dialect {
     pub identifier_characters: IdentifierCharacters,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
-    /// A word such as `pub` or `async` is a keyword. Rust also lists
-    /// `pub(crate)`, `pub(super)`, and `pub(self)`: the keyword `pub` widens
-    /// through that parenthesized restriction. Java lists `non-sealed`, which
-    /// is `non-` before the keyword `sealed`. `pub(in path)` is not listed,
-    /// so it stays unrecognized.
+    /// A word such as `pub` or `async` is one entry. A longer spelling that
+    /// extends that word is another, so `pub(crate)` is its own entry.
+    /// `pub(in path)` is not listed, so it stays unrecognized.
     pub block_prefixes: &'static [&'static str],
+    /// The prefix that negates a keyword, when this language has one.
+    ///
+    /// `None` means no keyword is negated. Java sets `non-` and lists
+    /// `sealed`. `non-public` is not a negation, because `public` is not listed.
+    pub keyword_negation: Option<KeywordNegation>,
     /// How a line annotates the named block that follows it.
     ///
     /// `None` means this dialect has no annotation form, so a line above a
@@ -190,7 +206,7 @@ impl Dialect {
     /// a `"` string escaped by `\`, and the shared identifier characters.
     /// Extensions are empty. Prefixes, the annotation form, named-block
     /// keywords, method scopes, keywordless functions, and function receivers are
-    /// off. No word is required after a name. A semicolon after a closing brace is not part of the block. `return` can precede a
+    /// off. No keyword is negated. No word is required after a name. A semicolon after a closing brace is not part of the block. `return` can precede a
     /// negative integer. Boolean constants and import keywords are unlisted.
     /// An import path is the text after its keyword. A language static
     /// replaces the fields that differ.
@@ -216,6 +232,7 @@ impl Dialect {
                 continue_with: IDENTIFIER_CONTINUE,
             },
             block_prefixes: &[],
+            keyword_negation: None,
             annotation: None,
             named_block_keywords: &[],
             method_scopes: &[],

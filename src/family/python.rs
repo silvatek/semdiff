@@ -196,9 +196,7 @@ fn frame_role(dialect: &Dialect, line: &str) -> Option<super::BlockRole> {
 fn opening_word<'a>(dialect: &Dialect, line: &'a str) -> Option<(&'a str, &'a str)> {
     let mut rest = trim_ascii_blank_start(line);
     loop {
-        if let Some(qualifier) =
-            super::matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)
-        {
+        if let Some(qualifier) = super::matching_qualifier(dialect, rest) {
             let after = &rest[qualifier.len()..];
             let next = trim_ascii_blank_start(after);
             if next.len() == after.len() {
