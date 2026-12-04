@@ -1084,10 +1084,10 @@ pub(crate) fn keyword_at<'a>(line: &'a str, at: usize, keywords: &[&str]) -> Opt
         characters_acceptor(&characters),
     )?;
     let word = &line[span];
-    keywords
-        .iter()
-        .any(|keyword| *keyword == word)
-        .then_some(word)
+    if keywords.contains(&word) {
+        return Some(word);
+    }
+    None
 }
 
 /// The listed qualifier that begins at `at`.
@@ -1109,10 +1109,10 @@ pub(crate) fn qualifier_at<'a>(line: &'a str, at: usize, qualifiers: &[&str]) ->
         return None;
     }
     let text = &line[span];
-    qualifiers
-        .iter()
-        .any(|qualifier| *qualifier == text)
-        .then_some(text)
+    if qualifiers.contains(&text) {
+        return Some(text);
+    }
+    None
 }
 
 /// The character rule for a listed qualifier.
