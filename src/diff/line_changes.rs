@@ -5,11 +5,11 @@ use super::span_changes::constant::{boolean_constant, integer_constant};
 use super::span_changes::whitespace::{
     leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
 };
-use super::span_changes::{find_spans, record, record_line_parts};
+use super::span_changes::{expression_change, find_spans, record, record_line_parts};
 use crate::change::{
     merge_identifier_spans, merge_import_spans, Change, ChangeList, ConstantChanged,
-    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded,
-    WhitespaceRemoved,
+    ExpressionChanged, IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, Scope,
+    WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -358,16 +358,6 @@ fn classify_line_change(
             return Ok(());
         }
     }
-    if let Some((old_path, new_path)) = import_move(path, old_text, new_text) {
-        changes.add(ImportMoved::new(
-            file.at_lines(old, old)
-                .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
-            new,
-            old_path,
-            new_path,
-        ));
-        return Ok(());
-    }
     if !stays_a_line_modification(path, old_text, new_text)
         && record_line_parts(changes, file, old, new, old_text, new_text)?
     {
@@ -494,26 +484,49 @@ fn constant_record(
     )))
 }
 
-/// The import move for one paired line.
+/// The import move for one paired line, when replacing the import path is the whole edit.
 fn import_moved(
-    _file: &Scope,
-    _old: usize,
-    _new: usize,
-    _old_text: &str,
-    _new_text: &str,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
 ) -> Result<Option<Box<dyn Change>>, String> {
-    Ok(None)
+    let Some((old_path, new_path)) = import_move(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Some(Box::new(ImportMoved::new(
+        span, new, old_path, new_path,
+    ))))
 }
 
-/// The expression change for one paired line.
+/// The expression change for one paired line, when one expression is the whole edit.
 fn expression_changed(
-    _file: &Scope,
-    _old: usize,
-    _new: usize,
-    _old_text: &str,
-    _new_text: &str,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
 ) -> Result<Option<Box<dyn Change>>, String> {
-    Ok(None)
+    if stays_a_line_modification(file.path(), old_text, new_text) {
+        return Ok(None);
+    }
+    let Some(edit) = expression_change(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Some(Box::new(ExpressionChanged::new(
+        span,
+        new,
+        edit.old_text,
+        edit.new_text,
+        edit.occurrence,
+    ))))
 }
 
 /// Whether this paired line stays a line modification.

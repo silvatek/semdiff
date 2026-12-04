@@ -632,6 +632,37 @@ struct Slot {
     kept: Option<LinePart>,
 }
 
+/// The old text, the new text, and which copy of the old text on the line changed.
+///
+/// `occurrence` counts non-overlapping copies of the old text, starting at 1.
+pub(crate) struct ExpressionChange {
+    pub(crate) old_text: String,
+    pub(crate) new_text: String,
+    pub(crate) occurrence: usize,
+}
+
+/// The expression on this line, when one expression is the whole edit.
+pub(crate) fn expression_change(
+    path: &str,
+    old_line: &str,
+    new_line: &str,
+) -> Option<ExpressionChange> {
+    let parts = line_parts(path, old_line, new_line)?;
+    let [LinePart::Expression {
+        old_text,
+        new_text,
+        occurrence,
+    }] = parts.as_slice()
+    else {
+        return None;
+    };
+    Some(ExpressionChange {
+        old_text: old_text.clone(),
+        new_text: new_text.clone(),
+        occurrence: *occurrence,
+    })
+}
+
 /// Records the renames, constants, and expressions on one paired line.
 ///
 /// `Ok(false)` means the line stays a line modification. An expression that
