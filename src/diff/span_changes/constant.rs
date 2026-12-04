@@ -257,9 +257,13 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
             break;
         };
         if characters.starts(character) {
-            if let Some(name) =
-                super::name_containing(characters, line, index..index + character.len_utf8())
-            {
+            if let Some(name) = super::widen(
+                line,
+                index..index + character.len_utf8(),
+                |character, span, edge| {
+                    super::accepts_name(characters, line, character, span, edge)
+                },
+            ) {
                 let text = &line[name.start..name.end];
                 if dialect
                     .boolean_constants
