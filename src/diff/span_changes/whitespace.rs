@@ -6,8 +6,6 @@
 //! or tabs replaced by spaces, is not an insertion or a deletion. That
 //! conversion can be its own record later.
 
-use crate::change::{ChangeList, Scope, WhitespaceAdded, WhitespaceRemoved};
-
 /// Whether `character` is an ASCII space or tab.
 pub(crate) fn is_ascii_blank(character: char) -> bool {
     character == ' ' || character == '\t'
@@ -82,37 +80,6 @@ pub(crate) fn line_whitespace(old_line: &str, new_line: &str) -> Option<LineWhit
         });
     }
     None
-}
-
-/// Records the whitespace span on line `old` of `file`, when that is the whole edit.
-///
-/// `Ok(false)` means the line is not only inserted or deleted spaces and tabs.
-/// `old` and `new` are the line
-/// numbers from the line diff. Tightening `file` to that old line reports an
-/// error when `file` is not one file.
-pub(crate) fn record(
-    changes: &mut ChangeList,
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_line: &str,
-    new_line: &str,
-) -> Result<bool, String> {
-    let Some(edit) = line_whitespace(old_line, new_line) else {
-        return Ok(false);
-    };
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    match edit {
-        LineWhitespace::Added { start, text } => {
-            changes.add(WhitespaceAdded::new(span, new, start, text));
-        }
-        LineWhitespace::Removed { start, count } => {
-            changes.add(WhitespaceRemoved::new(span, new, start, count));
-        }
-    }
-    Ok(true)
 }
 
 #[cfg(test)]
