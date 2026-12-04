@@ -7,8 +7,8 @@ use super::span_changes::whitespace::{
 };
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, Change, ChangeList, ImportMoved, LineAdded,
-    LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
+    merge_identifier_spans, merge_import_spans, Change, ChangeList, IdentifierRenamed, ImportMoved,
+    LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -346,7 +346,7 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
-    for change in [whitespace] {
+    for change in [whitespace, identifier_rename] {
         if let Some(record) = change(file, old, new, old_text, new_text)? {
             changes.add_record(record);
             return Ok(());
@@ -412,6 +412,31 @@ fn whitespace(
         }
     };
     Ok(Some(record))
+}
+
+/// The identifier rename for one paired line, when one renamed name is the
+/// whole edit.
+fn identifier_rename(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(rename) =
+        super::span_changes::identifier::identifier_rename(file.path(), old_text, new_text)
+    else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Some(Box::new(IdentifierRenamed::new(
+        span,
+        new,
+        rename.oldname,
+        rename.newname,
+    ))))
 }
 
 /// Whether this paired line stays a line modification.
