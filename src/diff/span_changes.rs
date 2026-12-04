@@ -373,12 +373,28 @@ impl<'a> Span<'a> {
         }
     }
 
+    /// The byte length of `original_text`.
+    ///
+    /// Absent text has length 0.
+    pub(crate) fn original_len(&self) -> usize {
+        self.original_text.map(str::len).unwrap_or(0)
+    }
+
     /// The byte range of this span's text on `line`.
     ///
     /// Absent text covers nothing.
     pub(crate) fn range(&self) -> std::ops::Range<usize> {
-        let end = self.start + self.original_text.map(str::len).unwrap_or(0);
-        self.start..end
+        self.start..self.start + self.original_len()
+    }
+
+    /// Characters of `line` in `range`.
+    ///
+    /// `range` is a window on the line, not this span's own text.
+    pub(crate) fn chars(
+        &self,
+        range: impl std::slice::SliceIndex<str, Output = str>,
+    ) -> std::str::Chars<'_> {
+        self.line[range].chars()
     }
 }
 
@@ -1006,15 +1022,13 @@ impl<F: Fn(char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
 /// moving. `None` means the stretch cannot grow: it is empty, it is not on
 /// the line, or a character already inside it fails `accept`.
 pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>> {
-    let line = span.line;
-    let covered = span.range();
-    if !can_be_widened(line, covered.clone(), &accept) {
+    let mut start = span.start;
+    let mut end = span.start + span.original_len();
+    if !can_be_widened(span.line, start..end, &accept) {
         return None;
     }
-    let mut start = covered.start;
-    let mut end = covered.end;
     while start > 0 {
-        let Some(character) = line[..start].chars().next_back() else {
+        let Some(character) = span.chars(..start).next_back() else {
             break;
         };
         if !accept(character, start..end, Edge::Start) {
@@ -1022,8 +1036,8 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         }
         start -= character.len_utf8();
     }
-    while end < line.len() {
-        let Some(character) = line[end..].chars().next() else {
+    while end < span.line.len() {
+        let Some(character) = span.chars(end..).next() else {
             break;
         };
         if !accept(character, start..end, Edge::End) {
@@ -1031,7 +1045,7 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         }
         end += character.len_utf8();
     }
-    Some(Span::simple(line, start..end))
+    Some(Span::simple(span.line, start..end))
 }
 
 /// Whether `widen` can take `span`.
@@ -1403,6 +1417,29 @@ mod tests {
         widen_negated, Edge, LinePart, Span,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+
+    #[test]
+    fn original_len_counts_the_bytes_of_the_text() {
+        let span = Span::simple("préfix", 0..4);
+        assert_eq!(span.original_text, Some("pré"));
+        assert_eq!(span.original_len(), 4);
+
+        let missing = Span::simple("préfix", 8..9);
+        assert!(missing.original_text.is_none());
+        assert_eq!(missing.original_len(), 0);
+    }
+
+    #[test]
+    fn chars_reads_a_window_on_the_line() {
+        let line = "let count = 12;";
+        let name = line.find("count").unwrap();
+        let span = Span::simple(line, name..name + "count".len());
+        assert_eq!(span.chars(..name).collect::<String>(), "let ");
+        assert_eq!(
+            span.chars(name + "count".len()..).collect::<String>(),
+            " = 12;"
+        );
+    }
 
     #[test]
     fn widen_grows_both_ways_through_the_accepted_characters() {
