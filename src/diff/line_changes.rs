@@ -1,13 +1,15 @@
 //! Identifying and classifying changes at the line level.
 
 use super::import_line::import_move;
+use super::span_changes::constant::{boolean_constant, integer_constant};
 use super::span_changes::whitespace::{
     leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
 };
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, Change, ChangeList, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
+    merge_identifier_spans, merge_import_spans, Change, ChangeList, ConstantChanged,
+    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded,
+    WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -44,9 +46,9 @@ pub(crate) fn text_line_changes(
 /// only change is one identifier, occurring once on the old line, is an
 /// identifier rename. A changed stretch of that line is a span, widened to
 /// the token that contains it. One such span is a constant change when it is
-/// a boolean spelling or an integer outside a string and a comment, and an
+/// a boolean value or an integer outside a string and a comment, and an
 /// identifier rename when it is one name. A leading `-` is part of the integer
-/// when it starts the number. ANSI C lists no boolean spellings, so those
+/// when it starts the number. ANSI C lists no boolean values, so those
 /// words stay names. Several changed spans stay a line modification, unless
 /// both lines start with one of the dialect's import keywords and replacing
 /// the old import path produces the new line. That edit is an import move.
@@ -338,7 +340,8 @@ fn classify_line_change(
     let classifiers = [
         whitespace,
         identifier_rename,
-        constant_changed,
+        integer_constant_changed,
+        boolean_constant_changed,
         import_moved,
         expression_changed,
     ];
@@ -432,15 +435,63 @@ fn identifier_rename(
     ))))
 }
 
-/// The constant change for one paired line.
-fn constant_changed(
-    _file: &Scope,
-    _old: usize,
-    _new: usize,
-    _old_text: &str,
-    _new_text: &str,
+/// The integer constant change for one paired line, when that integer is the whole edit.
+fn integer_constant_changed(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
 ) -> Result<Option<Box<dyn Change>>, String> {
-    Ok(None)
+    let Some(constant) = integer_constant(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    Ok(Some(constant_record(
+        file,
+        old,
+        new,
+        constant.old_value,
+        constant.new_value,
+        constant.occurrence,
+    )?))
+}
+
+/// One boolean value replaced by another on a paired line, when that replacement is the whole edit.
+fn boolean_constant_changed(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(constant) = boolean_constant(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    Ok(Some(constant_record(
+        file,
+        old,
+        new,
+        constant.old_value,
+        constant.new_value,
+        constant.occurrence,
+    )?))
+}
+
+/// The constant-changed record for one integer or boolean on the old line.
+fn constant_record(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_value: String,
+    new_value: String,
+    occurrence: usize,
+) -> Result<Box<dyn Change>, String> {
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Box::new(ConstantChanged::new(
+        span, new, old_value, new_value, occurrence,
+    )))
 }
 
 /// The import move for one paired line.
