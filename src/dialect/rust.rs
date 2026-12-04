@@ -1,6 +1,6 @@
 //! Rust's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{Annotation, BlockCategory, Dialect, NamedBlockKeyword};
+use super::{Annotation, BlockCategory, Dialect, KeywordQualifier, NamedBlockKeyword};
 
 /// The Rust dialect.
 ///
@@ -10,8 +10,9 @@ use super::{Annotation, BlockCategory, Dialect, NamedBlockKeyword};
 /// Rust is a C-family language. A block of code starts with `{` and ends with
 /// `}`. An identifier starts with a letter or `_` and continues with letters,
 /// digits, or `_`. A named block is opened by `fn`, `struct`, `enum`, `union`,
-/// `trait`, or `impl`, optionally after a listed qualifier: `pub`,
-/// `pub(crate)`, `pub(super)`, `pub(self)`, `async`, `unsafe`, or `const`.
+/// `trait`, or `impl`, optionally after a listed qualifier: `pub`, `async`,
+/// `unsafe`, or `const`. `pub` may be followed by `(crate)`, `(super)`, or
+/// `(self)`.
 /// Those keywords are function, structure, enumeration, union, interface, and
 /// implementation. A `fn` inside `impl` or `trait` is a method. A `fn` inside
 /// another `fn` is a function. An annotation line opens with `#[` and closes
@@ -20,15 +21,11 @@ use super::{Annotation, BlockCategory, Dialect, NamedBlockKeyword};
 /// the path is the text after `use`.
 pub(crate) static RUST: Dialect = Dialect {
     extensions: &[".rs"],
-    block_prefixes: &[
-        "pub(crate)",
-        "pub(super)",
-        "pub(self)",
-        "pub",
-        "async",
-        "unsafe",
-        "const",
-    ],
+    block_prefixes: &["pub", "async", "unsafe", "const"],
+    keyword_qualifiers: &[KeywordQualifier {
+        keyword: "pub",
+        qualifiers: &["(crate)", "(super)", "(self)"],
+    }],
     annotation: Some(Annotation {
         open: "#[",
         close: Some("]"),

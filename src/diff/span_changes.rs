@@ -1063,30 +1063,60 @@ pub(crate) fn keyword_at<'a>(
         .then_some(word)
 }
 
-/// `span` grown forward to the longest listed spelling that covers it.
+/// The listed qualifier that begins at `at`.
 ///
-/// A keyword with no longer listed spelling stays as it is.
-pub(crate) fn widen_listed(
-    line: &str,
-    span: std::ops::Range<usize>,
-    listed: &[&str],
-) -> std::ops::Range<usize> {
-    let Some(keyword) = line.get(span.start..span.end) else {
-        return span;
-    };
-    if keyword.is_empty() {
-        return span;
+/// The qualifier grows forward through the characters of one listed spelling.
+/// It does not grow backward. A spelling the line does not contain in full is
+/// not a qualifier.
+pub(crate) fn qualifier_at<'a>(line: &'a str, at: usize, qualifiers: &[&str]) -> Option<&'a str> {
+    if at >= line.len() || !line.is_char_boundary(at) {
+        return None;
     }
-    let Some(extra) = listed
+    let seed = line[at..].chars().next()?;
+    let span = widen(
+        line,
+        at..at + seed.len_utf8(),
+        qualifier_acceptor(line, qualifiers),
+    )?;
+    if span.start != at {
+        return None;
+    }
+    let text = &line[span];
+    qualifiers
         .iter()
-        .filter(|spelling| spelling.len() > keyword.len() && spelling.starts_with(keyword))
-        .filter(|spelling| line[span.start..].starts_with(*spelling))
-        .map(|spelling| spelling.len())
-        .max()
-    else {
-        return span;
-    };
-    span.start..span.start + extra
+        .any(|qualifier| *qualifier == text)
+        .then_some(text)
+}
+
+/// The character rule for a listed qualifier.
+///
+/// A character belongs while the text from the start of the qualifier through
+/// that character is a prefix of one listed spelling. The qualifier does not
+/// grow backward.
+fn qualifier_acceptor<'a>(
+    line: &'a str,
+    qualifiers: &'a [&str],
+) -> impl Fn(char, std::ops::Range<usize>, Edge) -> bool + 'a {
+    move |character, span, edge| {
+        let (start, end) = match edge {
+            Edge::Start => {
+                if span.start != span.end {
+                    return false;
+                }
+                let Some(start) = span.start.checked_sub(character.len_utf8()) else {
+                    return false;
+                };
+                (start, span.start)
+            }
+            Edge::End => (span.start, span.end + character.len_utf8()),
+        };
+        let Some(text) = line.get(start..end) else {
+            return false;
+        };
+        qualifiers
+            .iter()
+            .any(|qualifier| !qualifier.is_empty() && qualifier.starts_with(text))
+    }
 }
 
 /// `span` grown back across `prefix` when the keyword there is negatable.
@@ -1327,7 +1357,7 @@ mod tests {
     use super::identifier::identifier_rename;
     use super::{
         character_is_escaped, directive_at, keyword_at, line_parts, name_acceptor, nth_range,
-        span_in_comment, span_in_string, widen, widen_listed, widen_negated, Edge, LinePart,
+        qualifier_at, span_in_comment, span_in_string, widen, widen_negated, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1471,19 +1501,19 @@ mod tests {
     }
 
     #[test]
-    fn a_longer_listed_spelling_grows_the_keyword_forward() {
-        let listed = &["go", "go(out)", "go(in)"];
-        let line = "go(out) next";
-        let span = widen_listed(line, 0.."go".len(), listed);
-        assert_eq!(&line[span], "go(out)");
+    fn a_listed_qualifier_follows_the_keyword() {
+        let qualifiers = &["(crate)", "(super)", "(self)"];
+        let line = "pub(crate) fn hidden() {}";
+        assert_eq!(qualifier_at(line, "pub".len(), qualifiers), Some("(crate)"));
 
-        let line = "go next";
-        let span = widen_listed(line, 0.."go".len(), listed);
-        assert_eq!(&line[span], "go");
+        let line = "pub fn hidden() {}";
+        assert_eq!(qualifier_at(line, "pub".len(), qualifiers), None);
 
-        let line = "go(away) next";
-        let span = widen_listed(line, 0.."go".len(), listed);
-        assert_eq!(&line[span], "go");
+        let line = "pub(in crate::util) fn hidden() {}";
+        assert_eq!(qualifier_at(line, "pub".len(), qualifiers), None);
+
+        let line = "pub(self) async fn hidden() {}";
+        assert_eq!(qualifier_at(line, "pub".len(), qualifiers), Some("(self)"));
     }
 
     #[test]
