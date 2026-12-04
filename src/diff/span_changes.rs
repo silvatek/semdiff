@@ -1041,12 +1041,24 @@ fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept
     true
 }
 
+/// The character rule for a list of characters.
+///
+/// A character belongs when it is in the list. The edge and the span do not
+/// change that, so the same characters belong on either side.
+fn characters_acceptor<'a>(
+    characters: &'a str,
+) -> impl Fn(char, std::ops::Range<usize>, Edge) -> bool + 'a {
+    move |character, _, _| characters.contains(character)
+}
+
 /// The listed keyword that is the whole word containing `at`.
 ///
-/// The word grows on both edges through the dialect's name characters. `useful`
-/// is one word, so it does not match `use`.
+/// The word grows through the characters that appear in the dialect's keywords.
+/// The finished word has to be one of `keywords`. A digit is not one of those
+/// characters, so `pub2` is `pub`. `useful` stays one word when its letters
+/// appear in the dialect's keywords, so it does not match `use`.
 pub(crate) fn keyword_at<'a>(
-    characters: &IdentifierCharacters,
+    dialect: &Dialect,
     line: &'a str,
     at: usize,
     keywords: &[&str],
@@ -1055,10 +1067,11 @@ pub(crate) fn keyword_at<'a>(
         return None;
     }
     let seed = line[at..].chars().next()?;
+    let characters = dialect.keyword_characters();
     let span = widen(
         line,
         at..at + seed.len_utf8(),
-        name_acceptor(characters, line),
+        characters_acceptor(&characters),
     )?;
     let word = &line[span];
     keywords
@@ -1360,8 +1373,9 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, directive_at, keyword_at, line_parts, name_acceptor, nth_range,
-        qualifier_at, span_in_comment, span_in_string, widen, widen_negated, Edge, LinePart,
+        character_is_escaped, characters_acceptor, directive_at, keyword_at, line_parts,
+        name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
+        widen_negated, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1471,37 +1485,43 @@ mod tests {
     }
 
     #[test]
+    fn a_character_list_accepts_only_those_characters() {
+        let line = "ab1c";
+        let span = widen(line, 0..1, characters_acceptor("abc")).unwrap();
+        assert_eq!(&line[span], "ab");
+        let span = widen(line, 3..4, characters_acceptor("abc")).unwrap();
+        assert_eq!(&line[span], "c");
+    }
+
+    #[test]
     fn keyword_at_matches_the_whole_word() {
-        let characters = &RUST.identifier_characters;
         let keywords = &["pub", "use"];
         assert_eq!(
-            keyword_at(characters, "use old::path::Item;", 0, keywords),
+            keyword_at(&RUST, "use old::path::Item;", 0, keywords),
             Some("use")
         );
-        assert_eq!(keyword_at(characters, "useful tool;", 0, keywords), None);
+        assert_eq!(keyword_at(&RUST, "useful tool;", 0, keywords), None);
         assert_eq!(
-            keyword_at(characters, "pub(crate) fn hidden() {}", 0, keywords),
+            keyword_at(&RUST, "pub(crate) fn hidden() {}", 0, keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(characters, "pub fn hidden() {}", 0, keywords),
+            keyword_at(&RUST, "pub fn hidden() {}", 0, keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(characters, "public fn hidden() {}", 0, keywords),
+            keyword_at(&RUST, "public fn hidden() {}", 0, keywords),
             None
         );
-        assert_eq!(keyword_at(characters, "pub(", 0, keywords), Some("pub"));
-        assert_eq!(
-            keyword_at(characters, "#include <stdio.h>", 0, keywords),
-            None
-        );
+        assert_eq!(keyword_at(&RUST, "pub2", 0, keywords), Some("pub"));
+        assert_eq!(keyword_at(&RUST, "pub(", 0, keywords), Some("pub"));
+        assert_eq!(keyword_at(&RUST, "#include <stdio.h>", 0, keywords), None);
         let useful = "useful tool;";
         let inside = useful.find('s').unwrap();
-        assert_eq!(keyword_at(characters, useful, inside, keywords), None);
+        assert_eq!(keyword_at(&RUST, useful, inside, keywords), None);
         let used = "use old::path::Item;";
         let inside = used.find('s').unwrap();
-        assert_eq!(keyword_at(characters, used, inside, keywords), Some("use"));
+        assert_eq!(keyword_at(&RUST, used, inside, keywords), Some("use"));
     }
 
     #[test]

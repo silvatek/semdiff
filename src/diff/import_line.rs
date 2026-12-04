@@ -306,12 +306,7 @@ fn import_path_len(tail: &str) -> usize {
 /// A keyword has to be a whole word at the start of `text`. ANSI C has no
 /// import keyword; its introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
-    if let Some(keyword) = keyword_at(
-        &dialect.identifier_characters,
-        text,
-        0,
-        dialect.import_keywords,
-    ) {
+    if let Some(keyword) = keyword_at(dialect, text, 0, dialect.import_keywords) {
         if text.starts_with(keyword) {
             return Some(keyword);
         }
@@ -332,8 +327,7 @@ fn whole_word(dialect: &Dialect, text: &str, word: &str, from: usize) -> Option<
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if text[at..].starts_with(word)
-            && keyword_at(&dialect.identifier_characters, text, at, &[word])
-                .is_some_and(|found| found == word)
+            && keyword_at(dialect, text, at, &[word]).is_some_and(|found| found == word)
         {
             return Some(at);
         }

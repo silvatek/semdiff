@@ -266,6 +266,49 @@ impl Dialect {
             import_path: ImportPath::AfterKeyword,
         }
     }
+
+    /// The characters that appear in this dialect's keywords.
+    ///
+    /// A keyword widens through these characters. A qualifier after a keyword
+    /// is not a keyword, so its spelling is left out.
+    pub(crate) fn keyword_characters(&self) -> String {
+        let mut characters = String::new();
+        let mut include = |word: &str| {
+            for character in word.chars() {
+                if !characters.contains(character) {
+                    characters.push(character);
+                }
+            }
+        };
+        for word in self.block_prefixes {
+            include(word);
+        }
+        for item in self.named_block_keywords {
+            include(item.keyword);
+        }
+        for word in self.method_scopes {
+            include(word);
+        }
+        for word in self.statement_keywords {
+            include(word);
+        }
+        for word in self.unary_minus_keywords {
+            include(word);
+        }
+        for word in self.import_keywords {
+            include(word);
+        }
+        if let Some(negation) = self.keyword_negation {
+            for word in negation.keywords {
+                include(word);
+            }
+        }
+        for item in self.followed_names {
+            include(item.introducer);
+            include(item.word);
+        }
+        characters
+    }
 }
 
 /// Where an import path sits on a line that starts with an import keyword.
