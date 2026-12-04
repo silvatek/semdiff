@@ -38,34 +38,32 @@ pub(crate) enum Classification {
 /// occurs once on the span's line is a rename. Anything else is `None`.
 pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
     let dialect = dialect_for_path(path)?;
+    let (old_text, new_text) = (span.old_text?, span.new_text?);
     let shielded = span.in_string || span.in_comment;
-    if !shielded
-        && constant::is_boolean(path, span.old_text)
-        && constant::is_boolean(path, span.new_text)
-    {
+    if !shielded && constant::is_boolean(path, old_text) && constant::is_boolean(path, new_text) {
         let occurrence = boolean_occurrence(dialect, span.line, span.start)?;
         return Some(Classification::Constant {
-            old_value: span.old_text.to_string(),
-            new_value: span.new_text.to_string(),
+            old_value: old_text.to_string(),
+            new_value: new_text.to_string(),
             occurrence,
         });
     }
-    if !shielded && constant::is_integer(span.old_text) && constant::is_integer(span.new_text) {
+    if !shielded && constant::is_integer(old_text) && constant::is_integer(new_text) {
         let digits = first_digit(span)?;
         let occurrence = constant::digit_run_index(dialect, span.line, digits)? + 1;
         return Some(Classification::Constant {
-            old_value: span.old_text.to_string(),
-            new_value: span.new_text.to_string(),
+            old_value: old_text.to_string(),
+            new_value: new_text.to_string(),
             occurrence,
         });
     }
-    if is_one_identifier(dialect, span.old_text)
-        && is_one_identifier(dialect, span.new_text)
-        && identifier::occurrence_count(path, span.line, span.old_text) == Some(1)
+    if is_one_identifier(dialect, old_text)
+        && is_one_identifier(dialect, new_text)
+        && identifier::occurrence_count(path, span.line, old_text) == Some(1)
     {
         return Some(Classification::Rename {
-            oldname: span.old_text.to_string(),
-            newname: span.new_text.to_string(),
+            oldname: old_text.to_string(),
+            newname: new_text.to_string(),
         });
     }
     None
@@ -121,7 +119,7 @@ fn lines_of(file: &Scope, start: usize, end: usize) -> Result<Scope, String> {
 /// The byte offset of the first digit in `span` on the old line.
 fn first_digit(span: &Span<'_>) -> Option<usize> {
     let relative = span
-        .old_text
+        .old_text?
         .char_indices()
         .find(|(_, character)| character.is_ascii_digit())?
         .0;
@@ -343,24 +341,42 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     line[span.end..].starts_with(end).then_some(span.end)
 }
 
-/// One changed stretch of a line.
+/// One stretch of a line.
 ///
-/// The text is the token that contains the edit. `line` is the old copy of
-/// the whole line, so a later step can count names and constants on it
-/// without being handed the line again.
+/// A comparison has the text on the old line and the text on the new line.
+/// A span with one version of the line has that text and no second version.
+/// `line` is the line `start` refers to, so a later step can count names and
+/// constants on it without being handed the line again.
 pub(crate) struct Span<'a> {
-    /// The old copy of the line this span sits in.
+    /// The line this span sits in.
     pub(crate) line: &'a str,
     /// Byte offset of this span on `line`.
     pub(crate) start: usize,
-    /// The changed text on the old line.
-    pub(crate) old_text: &'a str,
-    /// The changed text on the new line.
-    pub(crate) new_text: &'a str,
+    /// The text on `line` at `start`, when this span includes that version.
+    pub(crate) old_text: Option<&'a str>,
+    /// The text of the other version, when this span has one.
+    pub(crate) new_text: Option<&'a str>,
     /// Whether either side of the span lies inside a string.
     pub(crate) in_string: bool,
     /// Whether either side of the span lies inside a comment.
     pub(crate) in_comment: bool,
+}
+
+impl<'a> Span<'a> {
+    /// The span of `range` on `line`.
+    ///
+    /// The span has this one version of the line. A range `line` does not
+    /// contain leaves that version absent.
+    pub(crate) fn on_line(line: &'a str, range: std::ops::Range<usize>) -> Self {
+        Self {
+            line,
+            start: range.start,
+            old_text: line.get(range),
+            new_text: None,
+            in_string: false,
+            in_comment: false,
+        }
+    }
 }
 
 /// The changed spans between the two copies of a line, from left to right.
@@ -384,8 +400,8 @@ pub(crate) fn find_spans<'a>(path: &str, old_line: &'a str, new_line: &'a str) -
             Span {
                 line: old_line,
                 start,
-                old_text: &old_line[start..old_end],
-                new_text: &new_line[new_start..new_end],
+                old_text: Some(&old_line[start..old_end]),
+                new_text: Some(&new_line[new_start..new_end]),
                 in_string,
                 in_comment,
             }
@@ -683,8 +699,8 @@ fn slots_between(
             let span = Span {
                 line: old_line,
                 start: old_start,
-                old_text: &old_line[old_start..old_end],
-                new_text: &new_line[new_start..new_end],
+                old_text: Some(&old_line[old_start..old_end]),
+                new_text: Some(&new_line[new_start..new_end]),
                 in_string: span_in_string(dialect, old_line, old_start, old_end)
                     || span_in_string(dialect, new_line, new_start, new_end),
                 in_comment: span_in_comment(dialect, old_line, old_start, old_end)
@@ -1069,18 +1085,20 @@ fn characters_of(words: &[&str]) -> String {
 
 /// The listed keyword that contains `span`.
 ///
-/// `span` is the starting text, one character or a longer change. The word
-/// grows through the characters of `keywords`. The finished word has to be
-/// one of those spellings. `use` matches the start of `useful` when `f` is
-/// not in the list. `pub2` is `pub`, because a digit is not in the list.
-pub(crate) fn keyword_at<'a>(
-    line: &'a str,
-    span: std::ops::Range<usize>,
-    keywords: &[&str],
-) -> Option<&'a str> {
+/// `span` is the starting text on its one line, one character or a longer
+/// change. The word grows through the characters of `keywords`. The finished
+/// word has to be one of those spellings. `use` matches the start of `useful`
+/// when `f` is not in the list. `pub2` is `pub`, because a digit is not in
+/// the list.
+pub(crate) fn keyword_at<'a>(span: &Span<'a>, keywords: &[&str]) -> Option<&'a str> {
+    let text = span.old_text?;
     let characters = characters_of(keywords);
-    let span = widen(line, span, characters_acceptor(&characters))?;
-    let word = &line[span];
+    let widened = widen(
+        span.line,
+        span.start..span.start + text.len(),
+        characters_acceptor(&characters),
+    )?;
+    let word = &span.line[widened];
     if keywords.contains(&word) {
         return Some(word);
     }
@@ -1382,7 +1400,7 @@ mod tests {
     use super::{
         character_is_escaped, characters_acceptor, characters_of, directive_at, keyword_at,
         line_parts, name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
-        widen_negated, Edge, LinePart,
+        widen_negated, Edge, LinePart, Span,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1508,29 +1526,47 @@ mod tests {
         assert_eq!(&useful[span], "use");
 
         assert_eq!(
-            keyword_at("use old::path::Item;", 0..1, keywords),
+            keyword_at(&Span::on_line("use old::path::Item;", 0..1), keywords),
             Some("use")
         );
-        assert_eq!(keyword_at("useful tool;", 0..1, keywords), Some("use"));
+        assert_eq!(
+            keyword_at(&Span::on_line("useful tool;", 0..1), keywords),
+            Some("use")
+        );
         let se = useful.find("se").unwrap();
-        assert_eq!(keyword_at(useful, se..se + 2, keywords), Some("use"));
-        assert_eq!(keyword_at(useful, 0..4, keywords), None);
         assert_eq!(
-            keyword_at("public fn hidden() {}", 0..3, keywords),
-            Some("pub")
+            keyword_at(&Span::on_line(useful, se..se + 2), keywords),
+            Some("use")
         );
-        assert_eq!(keyword_at("pub2", 0..3, keywords), Some("pub"));
+        assert_eq!(keyword_at(&Span::on_line(useful, 0..4), keywords), None);
         assert_eq!(
-            keyword_at("pub(crate) fn hidden() {}", 0..1, keywords),
+            keyword_at(&Span::on_line("public fn hidden() {}", 0..3), keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at("pub fn hidden() {}", 0..3, keywords),
+            keyword_at(&Span::on_line("pub2", 0..3), keywords),
             Some("pub")
         );
-        assert_eq!(keyword_at("bus stop;", 0..3, keywords), None);
-        assert_eq!(keyword_at("#include <stdio.h>", 0..1, keywords), None);
-        assert_eq!(keyword_at("use", 0..0, keywords), None);
+        assert_eq!(
+            keyword_at(&Span::on_line("pub(crate) fn hidden() {}", 0..1), keywords),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(&Span::on_line("pub fn hidden() {}", 0..3), keywords),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(&Span::on_line("bus stop;", 0..3), keywords),
+            None
+        );
+        assert_eq!(
+            keyword_at(&Span::on_line("#include <stdio.h>", 0..1), keywords),
+            None
+        );
+        assert_eq!(keyword_at(&Span::on_line("use", 0..0), keywords), None);
+        let one_line = Span::on_line("pub fn", 0..3);
+        assert!(one_line.new_text.is_none());
+        assert_eq!(keyword_at(&one_line, keywords), Some("pub"));
     }
 
     #[test]

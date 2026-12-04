@@ -5,7 +5,7 @@
 
 use crate::dialect::{dialect_for_path, Dialect, ImportPath, ANSI_C};
 use crate::diff::span_changes::{
-    character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge,
+    character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge, Span,
 };
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
@@ -309,7 +309,10 @@ fn import_path_len(tail: &str) -> usize {
 /// introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
-        if let Some(keyword) = keyword_at(text, 0..seed.len_utf8(), dialect.import_keywords) {
+        if let Some(keyword) = keyword_at(
+            &Span::on_line(text, 0..seed.len_utf8()),
+            dialect.import_keywords,
+        ) {
             if text.starts_with(keyword) {
                 return Some(keyword);
             }
@@ -335,7 +338,8 @@ fn whole_word(text: &str, word: &str, from: usize) -> Option<usize> {
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if text[at..].starts_with(word)
-            && keyword_at(text, at..at + word.len(), &[word]).is_some_and(|found| found == word)
+            && keyword_at(&Span::on_line(text, at..at + word.len()), &[word])
+                .is_some_and(|found| found == word)
         {
             return Some(at);
         }
