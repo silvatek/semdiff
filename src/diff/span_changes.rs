@@ -971,6 +971,14 @@ pub(crate) enum Edge {
     End,
 }
 
+/// The character rule [`widen`] applies.
+///
+/// A closure of this shape is one, so a caller passes the closure it already
+/// has. The closure stays its own type.
+pub(crate) trait Accept: Fn(char, std::ops::Range<usize>, Edge) -> bool {}
+
+impl<F: Fn(char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
+
 /// `span` widened through the text around it that passes `accept`.
 ///
 /// `accept` sees the character, the span so far, and which edge is moving.
@@ -979,7 +987,7 @@ pub(crate) enum Edge {
 pub(crate) fn widen(
     line: &str,
     span: std::ops::Range<usize>,
-    accept: impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
+    accept: impl Accept,
 ) -> Option<std::ops::Range<usize>> {
     if !can_be_widened(line, span.clone(), &accept) {
         return None;
@@ -1011,11 +1019,7 @@ pub(crate) fn widen(
 ///
 /// The span has to be text, and every character of it has to pass `accept`.
 /// An empty span has no text.
-fn can_be_widened(
-    line: &str,
-    span: std::ops::Range<usize>,
-    accept: &impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
-) -> bool {
+fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept) -> bool {
     let Some(text) = line.get(span.clone()) else {
         return false;
     };
