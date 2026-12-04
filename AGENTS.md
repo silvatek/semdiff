@@ -8,6 +8,10 @@ The product owner is an experienced software architect and programmer, but is ne
 
 Design and implementation are collaborative, so the work draws on the different strengths of the agent and the product owner.
 
+## Answers
+
+A question asked in a chat is answered in that chat. The answer is the message itself. Sending the same text to another agent does not take the place of that message.
+
 ## Coding guidelines
 
 See `docs/coding-guidelines.md`
