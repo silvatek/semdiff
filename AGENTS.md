@@ -78,7 +78,7 @@ Either command failing means the branch is not ready. Fix the branch and run bot
 
 ## Explanations
 
-A new type or function carries a comment that says what it is for.
+A new type or function carries a comment that says what it is for. The comment does not describe where that type or function is used, and it does not name the callers. "Keyword lookup and widening use this. Classification does not." is that kind of comment.
 
 ## Tests
 

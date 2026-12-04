@@ -11,7 +11,7 @@ use crate::dialect::{
     dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
 };
 use crate::diff::span_changes::whitespace::trim_ascii_blank_start;
-use crate::diff::span_changes::{keyword_at, next_word, qualifier_at, widen_negated};
+use crate::diff::span_changes::{keyword_at, next_word, qualifier_at, widen_negated, Span};
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +59,10 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 /// The keyword that `rest` starts with, plus a qualifier the dialect lists after it.
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let seed = rest.chars().next()?;
-    let keyword = keyword_at(rest, 0..seed.len_utf8(), dialect.block_prefixes)?;
+    let keyword = keyword_at(
+        &Span::simple(rest, 0..seed.len_utf8()),
+        dialect.block_prefixes,
+    )?;
     if !rest.starts_with(keyword) {
         return None;
     }
@@ -80,7 +83,10 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     }
     let at = negation.prefix.len();
     let seed = rest.get(at..)?.chars().next()?;
-    let keyword = keyword_at(rest, at..at + seed.len_utf8(), negation.keywords)?;
+    let keyword = keyword_at(
+        &Span::simple(rest, at..at + seed.len_utf8()),
+        negation.keywords,
+    )?;
     if !rest[at..].starts_with(keyword) {
         return None;
     }
