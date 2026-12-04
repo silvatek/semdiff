@@ -342,9 +342,8 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
 
 /// A located stretch of a line.
 ///
-/// Classification compares both versions of a change. Keyword lookup and
-/// widening read the one line the caller has. The line stays with the span
-/// so a later step can count names and constants on it.
+/// The line stays with the span so a later step can count names and constants
+/// on it. A stretch with nothing to compare carries that one line.
 pub(crate) struct Span<'a> {
     /// The line later steps read around this span.
     pub(crate) line: &'a str,
@@ -363,8 +362,6 @@ pub(crate) struct Span<'a> {
 
 impl<'a> Span<'a> {
     /// A span for reading one line, when there is nothing to compare it with.
-    ///
-    /// Keyword lookup and widening use this. Classification does not.
     pub(crate) fn simple(line: &'a str, range: std::ops::Range<usize>) -> Self {
         Self {
             line,
@@ -378,8 +375,7 @@ impl<'a> Span<'a> {
 
     /// Where the text being read sits on `line`.
     ///
-    /// A scan resumes at the end, and a closer is checked there. Absent text
-    /// covers nothing.
+    /// Absent text covers nothing.
     pub(crate) fn range(&self) -> std::ops::Range<usize> {
         let end = self.start + self.old_text.map(str::len).unwrap_or(0);
         self.start..end
