@@ -257,18 +257,20 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
             break;
         };
         if characters.starts(character) {
-            let name =
-                super::name_containing(characters, line, index..index + character.len_utf8());
-            let text = &line[name.start..name.end];
-            if dialect
-                .boolean_constants
-                .iter()
-                .any(|spelling| *spelling == text)
+            if let Some(name) =
+                super::name_containing(characters, line, index..index + character.len_utf8())
             {
-                tokens.push((name.start, name.end));
+                let text = &line[name.start..name.end];
+                if dialect
+                    .boolean_constants
+                    .iter()
+                    .any(|spelling| *spelling == text)
+                {
+                    tokens.push((name.start, name.end));
+                }
+                index = name.end;
+                continue;
             }
-            index = name.end;
-            continue;
         }
         index += character.len_utf8();
     }
@@ -328,7 +330,8 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
             let span = super::widen(line, digits..digits, |character, span, edge| match edge {
                 super::Edge::End => character.is_ascii_digit(),
                 super::Edge::Start => extends_to_sign(dialect, line, digits, span.start, character),
-            });
+            })
+            .unwrap_or(digits..digits);
             let signed = if line[span.start..digits].contains('-') {
                 span.start
             } else {

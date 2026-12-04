@@ -196,6 +196,7 @@ fn delimited_path<'a>(
             && span.end < content_end
             && !line[span.end..content_end].starts_with(closer)
     })
+    .unwrap_or(interior..interior)
     .end;
     if end == interior || !line[end..content_end].starts_with(closer) {
         return None;
@@ -258,6 +259,7 @@ fn quoted_path<'a>(
         }
         !line[span.end..limit].starts_with(delimiter.end)
     })
+    .unwrap_or(interior..interior)
     .end;
     if end == interior || !line[end..limit].starts_with(delimiter.end) {
         return None;
