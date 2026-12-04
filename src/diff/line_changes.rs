@@ -344,20 +344,19 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
+    // Whitespace that is the whole edit is recorded, and this stops.
     if record_whitespace(changes, file, old, new, old_text, new_text)? {
         return Ok(());
     }
     let path = file.path();
     let found = find_spans(path, old_text, new_text);
+    // One changed stretch is recorded, and this stops when it is.
     if let [span] = found.as_slice() {
         if record(changes, file, old, new, span)? {
             return Ok(());
         }
     }
-
-    // When none of the known kinds hold, this goes on to the import check, then
-    // the check for several smaller edits, and otherwise a plain line
-    // modification.
+    // The import check records that move, and this stops when it does.
     if let Some((old_path, new_path)) = import_move(path, old_text, new_text) {
         changes.add(ImportMoved::new(
             file.at_lines(old, old)
@@ -368,11 +367,13 @@ fn modified_line(
         ));
         return Ok(());
     }
+    // Several smaller edits are recorded, and this stops when they are.
     if !stays_a_line_modification(path, old_text, new_text)
         && record_line_parts(changes, file, old, new, old_text, new_text)?
     {
         return Ok(());
     }
+    // Otherwise this is a plain line modification.
     changes.add(LineModified::new(
         file.clone(),
         old,
