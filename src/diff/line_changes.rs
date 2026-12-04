@@ -336,7 +336,14 @@ fn classify_line_change(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
-    let classifiers = [whitespace, identifier_rename];
+    let classifiers = [
+        whitespace,
+        identifier_rename,
+        constant_changed,
+        import_moved,
+        expression_changed,
+        line_modified,
+    ];
     for change in classifiers {
         if let Some(record) = change(file, old, new, old_text, new_text)? {
             changes.add_record(record);
@@ -428,6 +435,50 @@ fn identifier_rename(
         rename.oldname,
         rename.newname,
     ))))
+}
+
+/// The constant change for one paired line.
+fn constant_changed(
+    _file: &Scope,
+    _old: usize,
+    _new: usize,
+    _old_text: &str,
+    _new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    Ok(None)
+}
+
+/// The import move for one paired line.
+fn import_moved(
+    _file: &Scope,
+    _old: usize,
+    _new: usize,
+    _old_text: &str,
+    _new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    Ok(None)
+}
+
+/// The expression change for one paired line.
+fn expression_changed(
+    _file: &Scope,
+    _old: usize,
+    _new: usize,
+    _old_text: &str,
+    _new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    Ok(None)
+}
+
+/// The line modification for one paired line.
+fn line_modified(
+    _file: &Scope,
+    _old: usize,
+    _new: usize,
+    _old_text: &str,
+    _new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    Ok(None)
 }
 
 /// Whether this paired line stays a line modification.
