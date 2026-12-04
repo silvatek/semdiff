@@ -10,11 +10,10 @@
 //! string or a comment, and they do not continue an identifier. A file with
 //! no dialect is not read for constants.
 //!
-//! A boolean constant is a spelling the dialect lists. The edit is a constant
-//! change when the lines differ only by one such spelling changing to another,
-//! and that spelling is a whole name. A spelling inside a string or a comment
-//! stays an identifier rename. ANSI C lists none. `span_changes` makes that
-//! decision from the one changed span.
+//! A boolean constant is a value the dialect lists. The edit is a constant
+//! change when one of those values is replaced by another, and that value is
+//! a whole name. One inside a string or a comment stays an identifier rename.
+//! ANSI C lists none.
 
 use crate::dialect::{dialect_for_path, Dialect};
 
@@ -95,7 +94,7 @@ pub(crate) fn replace_integer(
 /// `occurrence` is the 1-based index among maximal digit sequences. The text
 /// of that integer, including a unary minus when the dialect counts it, has
 /// to be `old_value`. The range is the whole constant, including digits that
-/// the old and new spellings share.
+/// the old and new values share.
 pub(crate) fn integer_range(
     path: &str,
     line: &str,
@@ -135,22 +134,22 @@ pub(crate) fn is_integer(text: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|character| character.is_ascii_digit())
 }
 
-/// The old spelling, the new spelling, and which boolean on the old line changed.
+/// The old value, the new value, and which boolean on the old line changed.
 ///
-/// `occurrence` counts spellings of the dialect's boolean constants on the old
-/// line, starting at 1. A spelling inside a string still counts, so the index
-/// stays put when that one is not the constant that changed.
+/// `occurrence` counts the dialect's boolean values on the old line, starting
+/// at 1. A value inside a string still counts, so the index stays put when
+/// that one is not the constant that changed.
 pub(crate) struct BooleanConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
     pub(crate) occurrence: usize,
 }
 
-/// The boolean spelling changed between these two lines, when that spelling is the whole edit.
+/// One boolean value replaced by another, when that replacement is the whole edit.
 ///
-/// Both sides of the changed span have to be spellings the dialect lists,
-/// outside a string and a comment. A file with no dialect, and a dialect that
-/// lists none, is not read for boolean constants.
+/// Both values are constants the dialect lists, outside a string and a
+/// comment. A file with no dialect, and a dialect that lists none, is not
+/// read for boolean constants.
 pub(crate) fn boolean_constant(
     path: &str,
     old_line: &str,
@@ -180,8 +179,8 @@ pub(crate) fn boolean_constant(
 
 /// Replaces one boolean constant on `line`.
 ///
-/// `occurrence` is the 1-based index among the dialect's boolean spellings.
-/// The text of that spelling has to be `old_value`. A missing spelling is an
+/// `occurrence` is the 1-based index among the dialect's boolean values.
+/// The text of that value has to be `old_value`. A missing value is an
 /// error, so apply does not write a different edit.
 pub(crate) fn replace_boolean(
     path: &str,
@@ -198,11 +197,11 @@ pub(crate) fn replace_boolean(
     Ok(replaced)
 }
 
-/// The byte range of one boolean spelling on `line`.
+/// The byte range of one boolean value on `line`.
 ///
-/// `occurrence` is the 1-based index among the dialect's boolean spellings.
-/// The text of that spelling has to be `old_value`. The range is the whole
-/// spelling, including letters that the old and new spellings share.
+/// `occurrence` is the 1-based index among the dialect's boolean values.
+/// The text of that value has to be `old_value`. The range is the whole
+/// value, including letters that the old and new values share.
 pub(crate) fn boolean_range(
     path: &str,
     line: &str,
@@ -224,9 +223,9 @@ pub(crate) fn boolean_range(
     Ok((start, end))
 }
 
-/// Whether `text` is a boolean spelling for the file at `path`.
+/// Whether `text` is a boolean value for the file at `path`.
 ///
-/// The dialect lists the spellings. A file with no dialect, and a dialect
+/// The dialect lists the values. A file with no dialect, and a dialect
 /// that lists none, has no boolean constants.
 pub(crate) fn is_boolean(path: &str, text: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
@@ -238,11 +237,10 @@ pub(crate) fn is_boolean(path: &str, text: &str) -> bool {
         .any(|spelling| *spelling == text)
 }
 
-/// Boolean spellings on `line`, as byte offsets of the whole name.
+/// Boolean values on `line`, as byte offsets of the whole name.
 ///
-/// A spelling is a whole identifier. `true_flag` is a name, not the boolean
-/// `true`. A spelling inside a string is still listed, so `occurrence` stays
-/// put.
+/// A value is a whole name. `true_flag` is a name, not the boolean `true`.
+/// A value inside a string is still listed, so `occurrence` stays put.
 fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
     let characters = &dialect.identifier_characters;
     let mut tokens = Vec::new();

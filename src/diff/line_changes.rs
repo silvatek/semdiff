@@ -46,9 +46,9 @@ pub(crate) fn text_line_changes(
 /// only change is one identifier, occurring once on the old line, is an
 /// identifier rename. A changed stretch of that line is a span, widened to
 /// the token that contains it. One such span is a constant change when it is
-/// a boolean spelling or an integer outside a string and a comment, and an
+/// a boolean value or an integer outside a string and a comment, and an
 /// identifier rename when it is one name. A leading `-` is part of the integer
-/// when it starts the number. ANSI C lists no boolean spellings, so those
+/// when it starts the number. ANSI C lists no boolean values, so those
 /// words stay names. Several changed spans stay a line modification, unless
 /// both lines start with one of the dialect's import keywords and replacing
 /// the old import path produces the new line. That edit is an import move.
@@ -456,7 +456,7 @@ fn integer_constant_changed(
     )?))
 }
 
-/// The boolean constant change for one paired line, when that spelling is the whole edit.
+/// One boolean value replaced by another on a paired line, when that replacement is the whole edit.
 fn boolean_constant_changed(
     file: &Scope,
     old: usize,
