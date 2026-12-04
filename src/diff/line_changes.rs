@@ -340,7 +340,8 @@ fn classify_line_change(
     let classifiers = [
         whitespace,
         identifier_rename,
-        constant_changed,
+        integer_constant_changed,
+        boolean_constant_changed,
         import_moved,
         expression_changed,
     ];
@@ -434,37 +435,46 @@ fn identifier_rename(
     ))))
 }
 
-/// The constant change for one paired line, when one integer or one boolean
-/// spelling is the whole edit.
-fn constant_changed(
+/// The integer constant change for one paired line, when that integer is the whole edit.
+fn integer_constant_changed(
     file: &Scope,
     old: usize,
     new: usize,
     old_text: &str,
     new_text: &str,
 ) -> Result<Option<Box<dyn Change>>, String> {
-    let path = file.path();
-    if let Some(constant) = integer_constant(path, old_text, new_text) {
-        return Ok(Some(constant_record(
-            file,
-            old,
-            new,
-            constant.old_value,
-            constant.new_value,
-            constant.occurrence,
-        )?));
-    }
-    if let Some(constant) = boolean_constant(path, old_text, new_text) {
-        return Ok(Some(constant_record(
-            file,
-            old,
-            new,
-            constant.old_value,
-            constant.new_value,
-            constant.occurrence,
-        )?));
-    }
-    Ok(None)
+    let Some(constant) = integer_constant(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    Ok(Some(constant_record(
+        file,
+        old,
+        new,
+        constant.old_value,
+        constant.new_value,
+        constant.occurrence,
+    )?))
+}
+
+/// The boolean constant change for one paired line, when that spelling is the whole edit.
+fn boolean_constant_changed(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(constant) = boolean_constant(file.path(), old_text, new_text) else {
+        return Ok(None);
+    };
+    Ok(Some(constant_record(
+        file,
+        old,
+        new,
+        constant.old_value,
+        constant.new_value,
+        constant.occurrence,
+    )?))
 }
 
 /// The constant-changed record for one integer or boolean on the old line.
