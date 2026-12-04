@@ -342,7 +342,6 @@ fn classify_line_change(
         constant_changed,
         import_moved,
         expression_changed,
-        line_modified,
     ];
     for change in classifiers {
         if let Some(record) = change(file, old, new, old_text, new_text)? {
@@ -461,17 +460,6 @@ fn import_moved(
 
 /// The expression change for one paired line.
 fn expression_changed(
-    _file: &Scope,
-    _old: usize,
-    _new: usize,
-    _old_text: &str,
-    _new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    Ok(None)
-}
-
-/// The line modification for one paired line.
-fn line_modified(
     _file: &Scope,
     _old: usize,
     _new: usize,
