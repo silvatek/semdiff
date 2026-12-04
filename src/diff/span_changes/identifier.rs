@@ -122,17 +122,18 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
             .expect("index is on a character");
         if characters.starts(character) {
             if let Some(name) = super::widen(
-                line,
-                index..index + character.len_utf8(),
+                &super::Span::simple(line, index..index + character.len_utf8()),
                 super::name_acceptor(characters, line),
             ) {
-                found.push(Piece {
-                    identifier: true,
-                    text: &line[name.start..name.end],
-                    start: name.start,
-                });
-                index = name.end;
-                continue;
+                if let Some(text) = name.old_text {
+                    found.push(Piece {
+                        identifier: true,
+                        text,
+                        start: name.start,
+                    });
+                    index = name.start + text.len();
+                    continue;
+                }
             }
         }
         let end = index + character.len_utf8();

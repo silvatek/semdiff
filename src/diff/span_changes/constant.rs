@@ -258,20 +258,20 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
         };
         if characters.starts(character) {
             if let Some(name) = super::widen(
-                line,
-                index..index + character.len_utf8(),
+                &super::Span::simple(line, index..index + character.len_utf8()),
                 super::name_acceptor(characters, line),
             ) {
-                let text = &line[name.start..name.end];
-                if dialect
-                    .boolean_constants
-                    .iter()
-                    .any(|spelling| *spelling == text)
-                {
-                    tokens.push((name.start, name.end));
+                if let Some(text) = name.old_text {
+                    if dialect
+                        .boolean_constants
+                        .iter()
+                        .any(|spelling| *spelling == text)
+                    {
+                        tokens.push((name.start, name.start + text.len()));
+                    }
+                    index = name.start + text.len();
+                    continue;
                 }
-                index = name.end;
-                continue;
             }
         }
         index += character.len_utf8();
@@ -330,8 +330,7 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
         if character.is_ascii_digit() {
             let digits = index;
             let span = super::widen(
-                line,
-                digits..digits + character.len_utf8(),
+                &super::Span::simple(line, digits..digits + character.len_utf8()),
                 |character, span, edge| match edge {
                     super::Edge::End => character.is_ascii_digit(),
                     super::Edge::Start => {
@@ -340,6 +339,7 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
                     }
                 },
             )
+            .map(|span| span.range())
             .unwrap_or(digits..digits + character.len_utf8());
             let signed = if line[span.start..digits].contains('-') {
                 span.start
