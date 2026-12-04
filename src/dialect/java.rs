@@ -1,6 +1,8 @@
 //! Java's extensions, comments, strings, names, keywords, imports, and boolean spellings.
 
-use super::{Annotation, BlockCategory, Dialect, IdentifierCharacters, NamedBlockKeyword};
+use super::{
+    Annotation, BlockCategory, Dialect, IdentifierCharacters, KeywordNegation, NamedBlockKeyword,
+};
 
 const IDENTIFIER_START: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
 const IDENTIFIER_CONTINUE: &str =
@@ -15,7 +17,8 @@ const IDENTIFIER_CONTINUE: &str =
 /// `$` and continues with letters, digits, `_`, or `$`. A named block is
 /// opened by `class`, which is a class, optionally after a listed qualifier
 /// such as `public`, `protected`, `private`, `static`, `final`, or
-/// `abstract`. A method is a keywordless function with a type before its name, as
+/// `abstract`. `sealed` is a qualifier, and `non-` before it is `non-sealed`.
+/// A method is a keywordless function with a type before its name, as
 /// in `int step()` or `static int shifted(int n)`. Inside `class` it is a
 /// method. `Count()` has no type, so a constructor stays a line edit.
 /// `interface`, `enum`, and `record` stay line edits. `if`, `while`, `for`,
@@ -30,7 +33,6 @@ pub(crate) static JAVA: Dialect = Dialect {
         continue_with: IDENTIFIER_CONTINUE,
     },
     block_prefixes: &[
-        "non-sealed",
         "protected",
         "private",
         "public",
@@ -59,5 +61,9 @@ pub(crate) static JAVA: Dialect = Dialect {
     unary_minus_keywords: &["return", "throw", "case", "if", "while"],
     boolean_constants: &["true", "false"],
     import_keywords: &["import"],
+    keyword_negation: Some(KeywordNegation {
+        prefix: "non-",
+        keywords: &["sealed"],
+    }),
     ..Dialect::baseline()
 };

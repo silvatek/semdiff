@@ -86,8 +86,8 @@ pub(crate) fn line_whitespace(old_line: &str, new_line: &str) -> Option<LineWhit
 
 /// Records the whitespace span on line `old` of `file`, when that is the whole edit.
 ///
-/// `Ok(false)` means the line is not only inserted or deleted spaces and tabs,
-/// so the caller classifies it another way. `old` and `new` are the line
+/// `Ok(false)` means the line is not only inserted or deleted spaces and tabs.
+/// `old` and `new` are the line
 /// numbers from the line diff. Tightening `file` to that old line reports an
 /// error when `file` is not one file.
 pub(crate) fn record(

@@ -598,8 +598,7 @@ impl Node {
 
 /// The paths listed in an ignore file.
 ///
-/// Each line is one relative path. A blank line is skipped. The caller passes
-/// the result to [`StdFileSystem::with_ignores`] or [`MemoryFileSystem::with_ignores`].
+/// Each line is one relative path. A blank line is skipped.
 pub(crate) fn ignore_entries(text: &str) -> Strings {
     text.lines()
         .map(str::trim)

@@ -104,8 +104,8 @@ impl ChangeList {
     /// Lends the change at `index` and the change after it.
     ///
     /// `decide` can ask the first change whether it absorbs the second. The
-    /// borrows end when `decide` returns, so the caller can then remove the
-    /// second change. There is no following change when `index` is the last.
+    /// borrows end when `decide` returns. There is no following change when
+    /// `index` is the last.
     pub(crate) fn with_next<R>(
         &mut self,
         index: usize,

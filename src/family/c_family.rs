@@ -208,9 +208,7 @@ fn line_contains_block_start(dialect: &Dialect, line: &str) -> bool {
 fn skip_prefixes<'a>(dialect: &Dialect, line: &'a str) -> &'a str {
     let mut rest = trim_ascii_blank_start(line);
     loop {
-        let Some(qualifier) =
-            super::matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)
-        else {
+        let Some(qualifier) = super::matching_qualifier(dialect, rest) else {
             return rest;
         };
         let after = &rest[qualifier.len()..];
@@ -293,8 +291,7 @@ fn is_block_whitespace(character: char) -> bool {
 /// Whether `rest` is only what may follow a block that has already closed.
 ///
 /// Whitespace may follow. When the dialect allows a trailing semicolon, one
-/// `;` may follow as well, with whitespace on either side. The semicolon is
-/// part of the block the caller already gathered.
+/// `;` may follow as well, with whitespace on either side.
 fn block_tail(dialect: &Dialect, rest: &str) -> bool {
     if rest.chars().all(is_block_whitespace) {
         return true;
@@ -440,11 +437,7 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
             continue;
         }
         if in_header && !header_seen {
-            if let Some(qualifier) = super::matching_qualifier(
-                &dialect.identifier_characters,
-                dialect.block_prefixes,
-                rest,
-            ) {
+            if let Some(qualifier) = super::matching_qualifier(dialect, rest) {
                 rest = &rest[qualifier.len()..];
                 continue;
             }

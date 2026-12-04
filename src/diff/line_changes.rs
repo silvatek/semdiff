@@ -13,7 +13,7 @@ use crate::Strings;
 
 /// Line records for two copies of one file, when both copies are text.
 ///
-/// `Ok(None)` means a copy is not text, so the caller records the file as a whole.
+/// `Ok(None)` means a copy is not text.
 /// An empty list means the lines match. `file` is the scope those records share.
 /// A scope that is not one file is an error.
 pub(crate) fn text_line_changes(

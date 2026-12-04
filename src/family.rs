@@ -10,8 +10,8 @@ pub(crate) mod python;
 use crate::dialect::{
     dialect_for_path, BlockCategory, Dialect, Family, IdentifierCharacters, NamedBlockKeyword,
 };
-use crate::diff::span_changes::next_word;
 use crate::diff::span_changes::whitespace::trim_ascii_blank_start;
+use crate::diff::span_changes::{keyword_at, next_word, qualifier_at, widen_negated};
 
 /// The name and category of one named block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,38 +44,64 @@ pub(super) struct EnclosingBlock {
     pub name: Option<String>,
 }
 
-/// The longest listed qualifier that `rest` starts with.
+/// The listed qualifier that `rest` starts with.
 ///
-/// The match ends on a token boundary, so `pub` matches `pub fn` and does not
-/// match `public`. A longer entry wins, so `pub(crate)` is taken ahead of
-/// `pub`. The qualifier is the text to skip; the caller reads what follows.
-pub(super) fn matching_qualifier<'a>(
-    characters: &IdentifierCharacters,
-    qualifiers: &[&str],
-    rest: &'a str,
-) -> Option<&'a str> {
-    qualifiers
+/// A qualifier that is a keyword matches as a whole word, so `pub` matches
+/// `pub fn` and does not match `public`. A qualifier the dialect lists after
+/// that keyword extends it, so `pub(crate)` is `pub` followed by `(crate)`.
+/// A negation prefix before a negatable keyword extends the keyword back
+/// across the prefix.
+pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    listed_qualifier(dialect, rest).or_else(|| negated_qualifier(dialect, rest))
+}
+
+/// The keyword that `rest` starts with, plus a qualifier the dialect lists after it.
+fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    let keyword = keyword_at(
+        &dialect.identifier_characters,
+        rest,
+        0,
+        dialect.block_prefixes,
+    )?;
+    if !rest.starts_with(keyword) {
+        return None;
+    }
+    let qualifier = dialect
+        .keyword_qualifiers
         .iter()
-        .filter(|qualifier| {
-            let Some(after) = rest.strip_prefix(*qualifier) else {
-                return false;
-            };
-            match after.chars().next() {
-                Some(character) => !characters.continues(character),
-                None => true,
-            }
-        })
-        .max_by_key(|qualifier| qualifier.len())
-        .map(|qualifier| &rest[..qualifier.len()])
+        .find(|item| item.keyword == keyword)
+        .and_then(|item| qualifier_at(rest, keyword.len(), item.qualifiers));
+    let end = keyword.len() + qualifier.map(str::len).unwrap_or(0);
+    Some(&rest[..end])
+}
+
+/// The negation of a negatable keyword, when `rest` starts with that negation.
+fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    let negation = dialect.keyword_negation?;
+    if negation.prefix.is_empty() || !rest.starts_with(negation.prefix) {
+        return None;
+    }
+    let at = negation.prefix.len();
+    let keyword = keyword_at(&dialect.identifier_characters, rest, at, negation.keywords)?;
+    if !rest[at..].starts_with(keyword) {
+        return None;
+    }
+    let span = widen_negated(
+        &dialect.identifier_characters,
+        rest,
+        at..at + keyword.len(),
+        negation.prefix,
+        negation.keywords,
+    );
+    (span.start == 0).then_some(&rest[span])
 }
 
 /// Whether `following` is still inside the block opened by `addition`.
 ///
 /// `addition` is the text already included, from the header through the last
-/// line that belongs to the block. Blank lines are not an answer: the caller
-/// skips them and asks about the next line. A brace block resumes while a
-/// `{` is still open. Python uses indentation, so a further-indented line is
-/// still in the block.
+/// line that belongs to the block. A blank line is neither inside nor outside.
+/// A brace block resumes while a `{` is still open. Python uses indentation,
+/// so a further-indented line is still in the block.
 pub(crate) fn block_resumes(path: &str, addition: &str, following: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;
@@ -166,8 +192,7 @@ pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedB
                 return Some(OpenedBlock { category, name });
             }
         }
-        let qualifier =
-            matching_qualifier(&dialect.identifier_characters, dialect.block_prefixes, rest)?;
+        let qualifier = matching_qualifier(dialect, rest)?;
         let after = &rest[qualifier.len()..];
         let next = trim_ascii_blank_start(after);
         if next.len() == after.len() {
@@ -274,6 +299,14 @@ mod tests {
             Some((BlockCategory::Function, "hidden".to_string()))
         );
         assert_eq!(
+            opened("src/Count.java", "non-sealed class Count {}"),
+            Some((BlockCategory::Class, "Count".to_string()))
+        );
+        assert_eq!(
+            opened("src/Count.java", "sealed class Count {}"),
+            Some((BlockCategory::Class, "Count".to_string()))
+        );
+        assert_eq!(
             opened("src/main.rs", "pub(super) fn hidden() {}"),
             Some((BlockCategory::Function, "hidden".to_string()))
         );
@@ -368,6 +401,10 @@ mod tests {
         assert_eq!(named_block("src/main.rs", "let value = 1;"), None);
         assert_eq!(named_block("src/main.rs", "const VALUE: i32 = 1;"), None);
         assert_eq!(named_block("src/main.rs", "public fn hidden() {}"), None);
+        assert_eq!(
+            named_block("src/Count.java", "non-public class Count {}"),
+            None
+        );
         assert_eq!(
             named_block("src/main.rs", "pub(in crate::util) fn hidden() {}"),
             None

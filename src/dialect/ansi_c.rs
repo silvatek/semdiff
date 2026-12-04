@@ -32,7 +32,6 @@ pub(crate) static ANSI_C: Dialect = Dialect {
     trailing_semicolon: true,
     statement_keywords: &["if", "while", "for", "switch"],
     unary_minus_keywords: &["return", "case", "sizeof", "if", "while"],
-    import_keywords: &["#include"],
     import_path: ImportPath::Delimited,
     ..Dialect::baseline()
 };

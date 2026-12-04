@@ -121,14 +121,19 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
             .next()
             .expect("index is on a character");
         if characters.starts(character) {
-            let end = super::end_of_name(characters, line, index + character.len_utf8());
-            found.push(Piece {
-                identifier: true,
-                text: &line[index..end],
-                start: index,
-            });
-            index = end;
-            continue;
+            if let Some(name) = super::widen(
+                line,
+                index..index + character.len_utf8(),
+                super::name_acceptor(characters, line),
+            ) {
+                found.push(Piece {
+                    identifier: true,
+                    text: &line[name.start..name.end],
+                    start: name.start,
+                });
+                index = name.end;
+                continue;
+            }
         }
         let end = index + character.len_utf8();
         push_other(&mut found, line, index, end);

@@ -1245,7 +1245,7 @@ fn character_index(line: &str, index: usize) -> Option<usize> {
 /// The bytes of the spaces or tabs that a removal deletes.
 ///
 /// `start` and `count` are characters of `line`. A position past the line, or
-/// a slice that is not spaces and tabs, is the reason the caller reports.
+/// a slice that is not spaces and tabs, is an error.
 fn removed_bytes(line: &str, start: usize, count: usize) -> Result<(usize, usize), &'static str> {
     let end = start
         .checked_add(count)
@@ -1309,7 +1309,7 @@ fn substitute_name(
 /// The one region where `before` and `after` differ.
 ///
 /// The offsets are bytes of `before`. Two regions, or a split inside a
-/// character, are `None`, so the caller replaces the whole line.
+/// character, are `None`.
 fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
     let prefix = before
         .bytes()

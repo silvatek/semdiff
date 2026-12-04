@@ -3,8 +3,10 @@
 //! A dialect lists the keywords that introduce an import, and where the path
 //! sits on that line. Replacing that path is how an import move is replayed.
 
-use crate::dialect::{dialect_for_path, Dialect, ImportPath};
-use crate::diff::span_changes::line_comment_marker;
+use crate::dialect::{dialect_for_path, Dialect, ImportPath, ANSI_C};
+use crate::diff::span_changes::{
+    character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge,
+};
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
 ///
@@ -29,8 +31,7 @@ pub(crate) fn import_move(path: &str, old_line: &str, new_line: &str) -> Option<
 /// The byte range of `path` when it is the import path on this line.
 ///
 /// `Ok(None)` means the line does not import `path`. A file with no dialect
-/// is an error, so a highlight does not mark a different piece. The file
-/// path and the import path share the parameter names of the callers.
+/// is an error, so a highlight does not mark a different piece.
 pub(crate) fn import_range(
     file: &str,
     line: &str,
@@ -190,12 +191,23 @@ fn delimited_path<'a>(
         (None, None) => return None,
     };
     let interior = after_keyword + mark + 1;
-    let rest = &line[interior..content_end];
-    let end_rel = rest.find(closer)?;
-    if end_rel == 0 {
+    let inside = line.get(interior..content_end).unwrap_or("");
+    if inside.starts_with(closer) {
         return None;
     }
-    let end = interior + end_rel;
+    let character = inside.chars().next()?;
+    let end = widen(
+        line,
+        interior..interior + character.len_utf8(),
+        |_, span, edge| match edge {
+            Edge::Start => span.start > interior,
+            Edge::End => span.end < content_end && !line[span.end..content_end].starts_with(closer),
+        },
+    )?
+    .end;
+    if end == interior || !line[end..content_end].starts_with(closer) {
+        return None;
+    }
     Some(LocatedImport {
         path: &line[interior..end],
         start: interior,
@@ -240,8 +252,34 @@ fn quoted_path<'a>(
         .filter(|delimiter| !delimiter.start.is_empty() && text.starts_with(delimiter.start))
         .max_by_key(|delimiter| delimiter.start.len())?;
     let interior = start_search + delimiter.start.len();
-    let end = closer_at(dialect, line, interior, limit, delimiter.end)?;
-    if end == interior {
+    if delimiter.end.is_empty() {
+        return None;
+    }
+    let inside = line.get(interior..limit).unwrap_or("");
+    if inside.starts_with(delimiter.end) {
+        return None;
+    }
+    let character = inside.chars().next()?;
+    let end = widen(
+        line,
+        interior..interior + character.len_utf8(),
+        |character, span, edge| {
+            if edge == Edge::Start {
+                return span.start > interior;
+            }
+            if span.end >= limit {
+                return false;
+            }
+            if let Some(escape) = dialect.string_escape {
+                if character == escape || character_is_escaped(line, span.end, escape) {
+                    return true;
+                }
+            }
+            !line[span.end..limit].starts_with(delimiter.end)
+        },
+    )?
+    .end;
+    if end == interior || !line[end..limit].starts_with(delimiter.end) {
         return None;
     }
     Some(LocatedImport {
@@ -249,31 +287,6 @@ fn quoted_path<'a>(
         start: interior,
         end,
     })
-}
-
-/// The byte offset of `end` in `line[from..limit]`, skipping an escaped character.
-fn closer_at(dialect: &Dialect, line: &str, from: usize, limit: usize, end: &str) -> Option<usize> {
-    if end.is_empty() {
-        return None;
-    }
-    let mut index = from;
-    while index < limit {
-        let rest = &line[index..limit];
-        if let Some(escape) = dialect.string_escape {
-            if rest.starts_with(escape) {
-                let after_escape = index + escape.len_utf8();
-                let character = line[after_escape..limit].chars().next()?;
-                index = after_escape + character.len_utf8();
-                continue;
-            }
-        }
-        if rest.starts_with(end) {
-            return Some(index);
-        }
-        let character = rest.chars().next()?;
-        index += character.len_utf8();
-    }
-    None
 }
 
 /// The length of the import path at the start of `tail`.
@@ -288,28 +301,26 @@ fn import_path_len(tail: &str) -> usize {
     without_semicolon.trim_end().len()
 }
 
-/// The longest import keyword that `text` starts with, as a whole word.
-fn matching_keyword<'a>(dialect: &'a Dialect, text: &str) -> Option<&'a str> {
-    dialect
-        .import_keywords
-        .iter()
-        .copied()
-        .filter(|keyword| keyword_starts(dialect, text, keyword))
-        .max_by_key(|keyword| keyword.len())
-}
-
-/// Whether `text` starts with `keyword` and the next character does not continue a name.
-fn keyword_starts(dialect: &Dialect, text: &str, keyword: &str) -> bool {
-    if keyword.is_empty() {
-        return false;
+/// The import introducer that `text` starts with.
+///
+/// A keyword has to be a whole word at the start of `text`. ANSI C has no
+/// import keyword; its introducer is the directive `#include`.
+fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
+    if let Some(keyword) = keyword_at(
+        &dialect.identifier_characters,
+        text,
+        0,
+        dialect.import_keywords,
+    ) {
+        if text.starts_with(keyword) {
+            return Some(keyword);
+        }
     }
-    let Some(rest) = text.strip_prefix(keyword) else {
-        return false;
-    };
-    match rest.chars().next() {
-        None => true,
-        Some(character) => !dialect.identifier_characters.continues(character),
+    if std::ptr::eq(dialect, &ANSI_C) {
+        return directive_at(&dialect.identifier_characters, text, 0, "include", '#')
+            .filter(|directive| text.starts_with(directive));
     }
+    None
 }
 
 /// The offset of `word` as a whole word in `text`, at or after `from`.
@@ -320,20 +331,17 @@ fn whole_word(dialect: &Dialect, text: &str, word: &str, from: usize) -> Option<
     let mut search = from;
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
-        let before = at == 0
-            || text[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|character| !dialect.identifier_characters.continues(character));
-        let after = at + word.len();
-        let following = text[after..]
-            .chars()
-            .next()
-            .is_none_or(|character| !dialect.identifier_characters.continues(character));
-        if before && following {
+        if text[at..].starts_with(word)
+            && keyword_at(&dialect.identifier_characters, text, at, &[word])
+                .is_some_and(|found| found == word)
+        {
             return Some(at);
         }
-        search = after;
+        let next = at + word.len();
+        if next <= search {
+            break;
+        }
+        search = next;
     }
     None
 }
