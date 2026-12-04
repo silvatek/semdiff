@@ -2,11 +2,13 @@
 
 use super::import_line::import_move;
 use super::span_changes::whitespace::record as record_whitespace;
-use super::span_changes::whitespace::{leading_ascii_blank, only_ascii_blank};
+use super::span_changes::whitespace::{
+    leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
+};
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
-    LineRemoved, Scope,
+    merge_identifier_spans, merge_import_spans, Change, ChangeList, IdentifierRenamed, ImportMoved,
+    LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -293,7 +295,7 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     let paired = hunk.old_lines.len().min(hunk.new_lines.len());
     let mut changes = ChangeList::new();
     for offset in 0..paired {
-        modified_line(
+        classify_line_change(
             &mut changes,
             file,
             hunk.old_lines[offset].index + 1,
@@ -325,18 +327,8 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     Ok(changes)
 }
 
-/// A paired line, recorded as whitespace, a rename, a constant, an import, or an expression.
-///
-/// Inserted or deleted spaces and tabs are that record when they are the whole
-/// edit. One span that classifies is a rename or a constant. Otherwise a line
-/// that starts with an import keyword is an import move when the import path
-/// is the whole edit. A full-line comment, insignificant whitespace that is
-/// not that one insertion or deletion, a Python indent that replaces spaces
-/// with tabs, and any other edit in a file with no dialect stay line
-/// modifications. The
-/// spans that remain are renames, constants, and expressions. The scope of a
-/// span record is `path:line`, with the old line.
-fn modified_line(
+/// Picks the change record for one paired line and adds it to the change list.
+fn classify_line_change(
     changes: &mut ChangeList,
     file: &Scope,
     old: usize,
@@ -344,6 +336,13 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
+    let classifiers = [whitespace, identifier_rename];
+    for change in classifiers {
+        if let Some(record) = change(file, old, new, old_text, new_text)? {
+            changes.add_record(record);
+            return Ok(());
+        }
+    }
     if record_whitespace(changes, file, old, new, old_text, new_text)? {
         return Ok(());
     }
@@ -378,6 +377,57 @@ fn modified_line(
         margin_whitespace(path, old_text, new_text),
     ));
     Ok(())
+}
+
+/// The whitespace record for one paired line, when inserted or deleted
+/// spaces and tabs are the whole edit.
+fn whitespace(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(edit) = line_whitespace(old_text, new_text) else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    let record: Box<dyn Change> = match edit {
+        LineWhitespace::Added { start, text } => {
+            Box::new(WhitespaceAdded::new(span, new, start, text))
+        }
+        LineWhitespace::Removed { start, count } => {
+            Box::new(WhitespaceRemoved::new(span, new, start, count))
+        }
+    };
+    Ok(Some(record))
+}
+
+/// The identifier rename for one paired line, when one renamed name is the
+/// whole edit.
+fn identifier_rename(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(rename) =
+        super::span_changes::identifier::identifier_rename(file.path(), old_text, new_text)
+    else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Some(Box::new(IdentifierRenamed::new(
+        span,
+        new,
+        rename.oldname,
+        rename.newname,
+    ))))
 }
 
 /// Whether this paired line stays a line modification.
