@@ -2,11 +2,13 @@
 
 use super::import_line::import_move;
 use super::span_changes::whitespace::record as record_whitespace;
-use super::span_changes::whitespace::{leading_ascii_blank, only_ascii_blank};
+use super::span_changes::whitespace::{
+    leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
+};
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, ChangeList, ImportMoved, LineAdded, LineModified,
-    LineRemoved, Scope,
+    merge_identifier_spans, merge_import_spans, Change, ChangeList, ImportMoved, LineAdded,
+    LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -344,6 +346,12 @@ fn modified_line(
     old_text: &str,
     new_text: &str,
 ) -> Result<(), String> {
+    for change in [whitespace] {
+        if let Some(record) = change(file, old, new, old_text, new_text)? {
+            changes.add_record(record);
+            return Ok(());
+        }
+    }
     if record_whitespace(changes, file, old, new, old_text, new_text)? {
         return Ok(());
     }
@@ -378,6 +386,32 @@ fn modified_line(
         margin_whitespace(path, old_text, new_text),
     ));
     Ok(())
+}
+
+/// The whitespace record for one paired line, when inserted or deleted
+/// spaces and tabs are the whole edit.
+fn whitespace(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<Option<Box<dyn Change>>, String> {
+    let Some(edit) = line_whitespace(old_text, new_text) else {
+        return Ok(None);
+    };
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    let record: Box<dyn Change> = match edit {
+        LineWhitespace::Added { start, text } => {
+            Box::new(WhitespaceAdded::new(span, new, start, text))
+        }
+        LineWhitespace::Removed { start, count } => {
+            Box::new(WhitespaceRemoved::new(span, new, start, count))
+        }
+    };
+    Ok(Some(record))
 }
 
 /// Whether this paired line stays a line modification.

@@ -40,6 +40,11 @@ impl ChangeList {
         self.changes.push(Box::new(change));
     }
 
+    /// Adds one change record that has already been built.
+    pub(crate) fn add_record(&mut self, record: Box<dyn Change>) {
+        self.changes.push(record);
+    }
+
     /// Orders the changes by the pair each change uses to sort.
     pub(crate) fn sort(&mut self) {
         self.changes
