@@ -308,9 +308,11 @@ fn import_path_len(tail: &str) -> usize {
 /// `useful` because `f` is not in that list. ANSI C has no import keyword; its
 /// introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
-    if let Some(keyword) = keyword_at(text, 0, dialect.import_keywords) {
-        if text.starts_with(keyword) {
-            return Some(keyword);
+    if let Some(seed) = text.chars().next() {
+        if let Some(keyword) = keyword_at(text, 0..seed.len_utf8(), dialect.import_keywords) {
+            if text.starts_with(keyword) {
+                return Some(keyword);
+            }
         }
     }
     if std::ptr::eq(dialect, &ANSI_C) {
@@ -333,7 +335,7 @@ fn whole_word(text: &str, word: &str, from: usize) -> Option<usize> {
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if text[at..].starts_with(word)
-            && keyword_at(text, at, &[word]).is_some_and(|found| found == word)
+            && keyword_at(text, at..at + word.len(), &[word]).is_some_and(|found| found == word)
         {
             return Some(at);
         }

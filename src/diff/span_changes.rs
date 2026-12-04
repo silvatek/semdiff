@@ -1067,22 +1067,19 @@ fn characters_of(words: &[&str]) -> String {
     characters
 }
 
-/// The listed keyword that is the whole word containing `at`.
+/// The listed keyword that contains `span`.
 ///
-/// The word grows through the characters of `keywords`. The finished word has
-/// to be one of those spellings. `use` matches the start of `useful` when `f`
-/// is not in the list. `pub2` is `pub`, because a digit is not in the list.
-pub(crate) fn keyword_at<'a>(line: &'a str, at: usize, keywords: &[&str]) -> Option<&'a str> {
-    if at >= line.len() || !line.is_char_boundary(at) {
-        return None;
-    }
-    let seed = line[at..].chars().next()?;
+/// `span` is the starting text, one character or a longer change. The word
+/// grows through the characters of `keywords`. The finished word has to be
+/// one of those spellings. `use` matches the start of `useful` when `f` is
+/// not in the list. `pub2` is `pub`, because a digit is not in the list.
+pub(crate) fn keyword_at<'a>(
+    line: &'a str,
+    span: std::ops::Range<usize>,
+    keywords: &[&str],
+) -> Option<&'a str> {
     let characters = characters_of(keywords);
-    let span = widen(
-        line,
-        at..at + seed.len_utf8(),
-        characters_acceptor(&characters),
-    )?;
+    let span = widen(line, span, characters_acceptor(&characters))?;
     let word = &line[span];
     if keywords.contains(&word) {
         return Some(word);
@@ -1510,25 +1507,30 @@ mod tests {
         let span = widen(useful, 0..1, characters_acceptor(&characters_of(keywords))).unwrap();
         assert_eq!(&useful[span], "use");
 
-        assert_eq!(keyword_at("use old::path::Item;", 0, keywords), Some("use"));
-        assert_eq!(keyword_at("useful tool;", 0, keywords), Some("use"));
         assert_eq!(
-            keyword_at("public fn hidden() {}", 0, keywords),
+            keyword_at("use old::path::Item;", 0..1, keywords),
+            Some("use")
+        );
+        assert_eq!(keyword_at("useful tool;", 0..1, keywords), Some("use"));
+        let se = useful.find("se").unwrap();
+        assert_eq!(keyword_at(useful, se..se + 2, keywords), Some("use"));
+        assert_eq!(keyword_at(useful, 0..4, keywords), None);
+        assert_eq!(
+            keyword_at("public fn hidden() {}", 0..3, keywords),
             Some("pub")
         );
-        assert_eq!(keyword_at("pub2", 0, keywords), Some("pub"));
+        assert_eq!(keyword_at("pub2", 0..3, keywords), Some("pub"));
         assert_eq!(
-            keyword_at("pub(crate) fn hidden() {}", 0, keywords),
+            keyword_at("pub(crate) fn hidden() {}", 0..1, keywords),
             Some("pub")
         );
-        assert_eq!(keyword_at("pub fn hidden() {}", 0, keywords), Some("pub"));
-        assert_eq!(keyword_at("bus stop;", 0, keywords), None);
-        assert_eq!(keyword_at("#include <stdio.h>", 0, keywords), None);
-        let inside = useful.find('s').unwrap();
-        assert_eq!(keyword_at(useful, inside, keywords), Some("use"));
-        let used = "use old::path::Item;";
-        let inside = used.find('s').unwrap();
-        assert_eq!(keyword_at(used, inside, keywords), Some("use"));
+        assert_eq!(
+            keyword_at("pub fn hidden() {}", 0..3, keywords),
+            Some("pub")
+        );
+        assert_eq!(keyword_at("bus stop;", 0..3, keywords), None);
+        assert_eq!(keyword_at("#include <stdio.h>", 0..1, keywords), None);
+        assert_eq!(keyword_at("use", 0..0, keywords), None);
     }
 
     #[test]

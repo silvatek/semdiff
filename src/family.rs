@@ -58,7 +58,8 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 
 /// The keyword that `rest` starts with, plus a qualifier the dialect lists after it.
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
-    let keyword = keyword_at(rest, 0, dialect.block_prefixes)?;
+    let seed = rest.chars().next()?;
+    let keyword = keyword_at(rest, 0..seed.len_utf8(), dialect.block_prefixes)?;
     if !rest.starts_with(keyword) {
         return None;
     }
@@ -78,7 +79,8 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
         return None;
     }
     let at = negation.prefix.len();
-    let keyword = keyword_at(rest, at, negation.keywords)?;
+    let seed = rest.get(at..)?.chars().next()?;
+    let keyword = keyword_at(rest, at..at + seed.len_utf8(), negation.keywords)?;
     if !rest[at..].starts_with(keyword) {
         return None;
     }
