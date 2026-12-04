@@ -981,7 +981,7 @@ pub(crate) fn widen(
     span: std::ops::Range<usize>,
     accept: impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
 ) -> Option<std::ops::Range<usize>> {
-    if !seed_is_part(line, span.clone(), &accept) {
+    if !can_be_widened(line, span.clone(), &accept) {
         return None;
     }
     let mut start = span.start;
@@ -1007,10 +1007,11 @@ pub(crate) fn widen(
     Some(start..end)
 }
 
-/// Whether `span` is text that passes `accept`.
+/// Whether `widen` can take `span`.
 ///
+/// The span has to be text, and every character of it has to pass `accept`.
 /// An empty span has no text.
-fn seed_is_part(
+fn can_be_widened(
     line: &str,
     span: std::ops::Range<usize>,
     accept: &impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
