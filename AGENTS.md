@@ -8,6 +8,10 @@ The product owner is an experienced software architect and programmer, but is ne
 
 Design and implementation are collaborative, so the work draws on the different strengths of the agent and the product owner.
 
+## Existing code
+
+Do not assume that existing code is efficient or easy to work with. A lot of the code is pretty awful. That the code, or its comments, is written a particular way means only that it can work that way, not that it should.
+
 ## Answers
 
 A question asked in a chat is answered in that chat. The answer is the message itself. Sending the same text to another agent does not take the place of that message.
