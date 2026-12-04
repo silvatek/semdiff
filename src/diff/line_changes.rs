@@ -1,7 +1,6 @@
 //! Identifying and classifying changes at the line level.
 
 use super::import_line::import_move;
-use super::span_changes::whitespace::record as record_whitespace;
 use super::span_changes::whitespace::{
     leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
 };
@@ -348,9 +347,6 @@ fn classify_line_change(
             changes.add_record(record);
             return Ok(());
         }
-    }
-    if record_whitespace(changes, file, old, new, old_text, new_text)? {
-        return Ok(());
     }
     let path = file.path();
     let found = find_spans(path, old_text, new_text);
