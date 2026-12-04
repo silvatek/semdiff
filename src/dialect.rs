@@ -113,9 +113,10 @@ pub(crate) struct Dialect {
     pub identifier_characters: IdentifierCharacters,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
-    /// Each entry is a whole word, so `pub` matches `pub fn` and does not match
-    /// `public`. A qualifier that follows one of these words is
-    /// [`Dialect::keyword_qualifiers`].
+    /// Each entry is a spelling. The word grows through the characters in those
+    /// spellings, so `pub` matches `pub fn` and the `pub` at the start of
+    /// `public`, because `l` is not one of those characters. A qualifier that
+    /// follows one of these words is [`Dialect::keyword_qualifiers`].
     pub block_prefixes: &'static [&'static str],
     /// Qualifiers that may follow one of [`Dialect::block_prefixes`].
     ///
@@ -265,49 +266,6 @@ impl Dialect {
             import_keywords: &[],
             import_path: ImportPath::AfterKeyword,
         }
-    }
-
-    /// The characters that appear in this dialect's keywords.
-    ///
-    /// A keyword widens through these characters. A qualifier after a keyword
-    /// is not a keyword, so its spelling is left out.
-    pub(crate) fn keyword_characters(&self) -> String {
-        let mut characters = String::new();
-        let mut include = |word: &str| {
-            for character in word.chars() {
-                if !characters.contains(character) {
-                    characters.push(character);
-                }
-            }
-        };
-        for word in self.block_prefixes {
-            include(word);
-        }
-        for item in self.named_block_keywords {
-            include(item.keyword);
-        }
-        for word in self.method_scopes {
-            include(word);
-        }
-        for word in self.statement_keywords {
-            include(word);
-        }
-        for word in self.unary_minus_keywords {
-            include(word);
-        }
-        for word in self.import_keywords {
-            include(word);
-        }
-        if let Some(negation) = self.keyword_negation {
-            for word in negation.keywords {
-                include(word);
-            }
-        }
-        for item in self.followed_names {
-            include(item.introducer);
-            include(item.word);
-        }
-        characters
     }
 }
 

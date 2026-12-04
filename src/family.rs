@@ -46,8 +46,9 @@ pub(super) struct EnclosingBlock {
 
 /// The listed qualifier that `rest` starts with.
 ///
-/// A qualifier that is a keyword matches as a whole word, so `pub` matches
-/// `pub fn` and does not match `public`. A qualifier the dialect lists after
+/// A qualifier that is a keyword grows through the characters of the listed
+/// spellings. `pub` matches `pub fn` and the `pub` at the start of `public`,
+/// because `l` is not in those spellings. A qualifier the dialect lists after
 /// that keyword extends it, so `pub(crate)` is `pub` followed by `(crate)`.
 /// A negation prefix before a negatable keyword extends the keyword back
 /// across the prefix.
@@ -57,7 +58,7 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 
 /// The keyword that `rest` starts with, plus a qualifier the dialect lists after it.
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
-    let keyword = keyword_at(dialect, rest, 0, dialect.block_prefixes)?;
+    let keyword = keyword_at(rest, 0, dialect.block_prefixes)?;
     if !rest.starts_with(keyword) {
         return None;
     }
@@ -77,7 +78,7 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
         return None;
     }
     let at = negation.prefix.len();
-    let keyword = keyword_at(dialect, rest, at, negation.keywords)?;
+    let keyword = keyword_at(rest, at, negation.keywords)?;
     if !rest[at..].starts_with(keyword) {
         return None;
     }
