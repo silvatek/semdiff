@@ -380,6 +380,16 @@ impl<'a> Span<'a> {
         let end = self.start + self.original_text.map(str::len).unwrap_or(0);
         self.start..end
     }
+
+    /// Characters of `line` in `range`.
+    ///
+    /// `range` is a window on the line, not this span's own text.
+    pub(crate) fn chars(
+        &self,
+        range: impl std::slice::SliceIndex<str, Output = str>,
+    ) -> std::str::Chars<'_> {
+        self.line[range].chars()
+    }
 }
 
 /// The changed spans between the two copies of a line, from left to right.
@@ -1012,7 +1022,7 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         return None;
     }
     while start > 0 {
-        let Some(character) = span.line[..start].chars().next_back() else {
+        let Some(character) = span.chars(..start).next_back() else {
             break;
         };
         if !accept(character, start..end, Edge::Start) {
@@ -1021,7 +1031,7 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         start -= character.len_utf8();
     }
     while end < span.line.len() {
-        let Some(character) = span.line[end..].chars().next() else {
+        let Some(character) = span.chars(end..).next() else {
             break;
         };
         if !accept(character, start..end, Edge::End) {
@@ -1401,6 +1411,18 @@ mod tests {
         widen_negated, Edge, LinePart, Span,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+
+    #[test]
+    fn chars_reads_a_window_on_the_line() {
+        let line = "let count = 12;";
+        let name = line.find("count").unwrap();
+        let span = Span::simple(line, name..name + "count".len());
+        assert_eq!(span.chars(..name).collect::<String>(), "let ");
+        assert_eq!(
+            span.chars(name + "count".len()..).collect::<String>(),
+            " = 12;"
+        );
+    }
 
     #[test]
     fn widen_grows_both_ways_through_the_accepted_characters() {
