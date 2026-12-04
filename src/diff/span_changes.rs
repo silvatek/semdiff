@@ -1041,30 +1041,50 @@ fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept
     true
 }
 
-/// The listed keyword that is the whole word containing `at`.
+/// The character rule for a list of characters.
 ///
-/// The word grows on both edges through the dialect's name characters. `useful`
-/// is one word, so it does not match `use`.
+/// A character belongs when it is in the list. The edge and the span do not
+/// change that, so the same characters belong on either side.
+fn characters_acceptor<'a>(
+    characters: &'a str,
+) -> impl Fn(char, std::ops::Range<usize>, Edge) -> bool + 'a {
+    move |character, _, _| characters.contains(character)
+}
+
+/// The characters that appear in `words`.
+///
+/// The string is what [`characters_acceptor`] takes. A character that appears
+/// in none of the words is absent.
+fn characters_of(words: &[&str]) -> String {
+    let mut characters = String::new();
+    for word in words {
+        for character in word.chars() {
+            if !characters.contains(character) {
+                characters.push(character);
+            }
+        }
+    }
+    characters
+}
+
+/// The listed keyword that contains `span`.
+///
+/// `span` is the starting text, one character or a longer change. The word
+/// grows through the characters of `keywords`. The finished word has to be
+/// one of those spellings. `use` matches the start of `useful` when `f` is
+/// not in the list. `pub2` is `pub`, because a digit is not in the list.
 pub(crate) fn keyword_at<'a>(
-    characters: &IdentifierCharacters,
     line: &'a str,
-    at: usize,
+    span: std::ops::Range<usize>,
     keywords: &[&str],
 ) -> Option<&'a str> {
-    if at >= line.len() || !line.is_char_boundary(at) {
-        return None;
-    }
-    let seed = line[at..].chars().next()?;
-    let span = widen(
-        line,
-        at..at + seed.len_utf8(),
-        name_acceptor(characters, line),
-    )?;
+    let characters = characters_of(keywords);
+    let span = widen(line, span, characters_acceptor(&characters))?;
     let word = &line[span];
-    keywords
-        .iter()
-        .any(|keyword| *keyword == word)
-        .then_some(word)
+    if keywords.contains(&word) {
+        return Some(word);
+    }
+    None
 }
 
 /// The listed qualifier that begins at `at`.
@@ -1086,10 +1106,10 @@ pub(crate) fn qualifier_at<'a>(line: &'a str, at: usize, qualifiers: &[&str]) ->
         return None;
     }
     let text = &line[span];
-    qualifiers
-        .iter()
-        .any(|qualifier| *qualifier == text)
-        .then_some(text)
+    if qualifiers.contains(&text) {
+        return Some(text);
+    }
+    None
 }
 
 /// The character rule for a listed qualifier.
@@ -1360,8 +1380,9 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, directive_at, keyword_at, line_parts, name_acceptor, nth_range,
-        qualifier_at, span_in_comment, span_in_string, widen, widen_negated, Edge, LinePart,
+        character_is_escaped, characters_acceptor, characters_of, directive_at, keyword_at,
+        line_parts, name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
+        widen_negated, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1471,37 +1492,45 @@ mod tests {
     }
 
     #[test]
-    fn keyword_at_matches_the_whole_word() {
-        let characters = &RUST.identifier_characters;
+    fn a_character_list_accepts_only_those_characters() {
+        let line = "ab1c";
+        let span = widen(line, 0..1, characters_acceptor("abc")).unwrap();
+        assert_eq!(&line[span], "ab");
+        let span = widen(line, 3..4, characters_acceptor("abc")).unwrap();
+        assert_eq!(&line[span], "c");
+    }
+
+    #[test]
+    fn a_keyword_grows_through_the_characters_of_its_list() {
         let keywords = &["pub", "use"];
+        let useful = "useful";
+        let span = widen(useful, 0..1, characters_acceptor(&characters_of(keywords))).unwrap();
+        assert_eq!(&useful[span], "use");
+
         assert_eq!(
-            keyword_at(characters, "use old::path::Item;", 0, keywords),
+            keyword_at("use old::path::Item;", 0..1, keywords),
             Some("use")
         );
-        assert_eq!(keyword_at(characters, "useful tool;", 0, keywords), None);
+        assert_eq!(keyword_at("useful tool;", 0..1, keywords), Some("use"));
+        let se = useful.find("se").unwrap();
+        assert_eq!(keyword_at(useful, se..se + 2, keywords), Some("use"));
+        assert_eq!(keyword_at(useful, 0..4, keywords), None);
         assert_eq!(
-            keyword_at(characters, "pub(crate) fn hidden() {}", 0, keywords),
+            keyword_at("public fn hidden() {}", 0..3, keywords),
+            Some("pub")
+        );
+        assert_eq!(keyword_at("pub2", 0..3, keywords), Some("pub"));
+        assert_eq!(
+            keyword_at("pub(crate) fn hidden() {}", 0..1, keywords),
             Some("pub")
         );
         assert_eq!(
-            keyword_at(characters, "pub fn hidden() {}", 0, keywords),
+            keyword_at("pub fn hidden() {}", 0..3, keywords),
             Some("pub")
         );
-        assert_eq!(
-            keyword_at(characters, "public fn hidden() {}", 0, keywords),
-            None
-        );
-        assert_eq!(keyword_at(characters, "pub(", 0, keywords), Some("pub"));
-        assert_eq!(
-            keyword_at(characters, "#include <stdio.h>", 0, keywords),
-            None
-        );
-        let useful = "useful tool;";
-        let inside = useful.find('s').unwrap();
-        assert_eq!(keyword_at(characters, useful, inside, keywords), None);
-        let used = "use old::path::Item;";
-        let inside = used.find('s').unwrap();
-        assert_eq!(keyword_at(characters, used, inside, keywords), Some("use"));
+        assert_eq!(keyword_at("bus stop;", 0..3, keywords), None);
+        assert_eq!(keyword_at("#include <stdio.h>", 0..1, keywords), None);
+        assert_eq!(keyword_at("use", 0..0, keywords), None);
     }
 
     #[test]

@@ -113,9 +113,10 @@ pub(crate) struct Dialect {
     pub identifier_characters: IdentifierCharacters,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
-    /// Each entry is a whole word, so `pub` matches `pub fn` and does not match
-    /// `public`. A qualifier that follows one of these words is
-    /// [`Dialect::keyword_qualifiers`].
+    /// Each entry is a spelling. The word grows through the characters in those
+    /// spellings, so `pub` matches `pub fn` and the `pub` at the start of
+    /// `public`, because `l` is not one of those characters. A qualifier that
+    /// follows one of these words is [`Dialect::keyword_qualifiers`].
     pub block_prefixes: &'static [&'static str],
     /// Qualifiers that may follow one of [`Dialect::block_prefixes`].
     ///
