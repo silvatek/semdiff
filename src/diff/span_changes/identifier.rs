@@ -124,9 +124,7 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
             if let Some(name) = super::widen(
                 line,
                 index..index + character.len_utf8(),
-                |character, span, edge| {
-                    super::accepts_name(characters, line, character, span, edge)
-                },
+                super::name_acceptor(characters, line),
             ) {
                 found.push(Piece {
                     identifier: true,

@@ -260,9 +260,7 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
             if let Some(name) = super::widen(
                 line,
                 index..index + character.len_utf8(),
-                |character, span, edge| {
-                    super::accepts_name(characters, line, character, span, edge)
-                },
+                super::name_acceptor(characters, line),
             ) {
                 let text = &line[name.start..name.end];
                 if dialect

@@ -515,9 +515,7 @@ fn atoms<'a>(dialect: &Dialect, line: &'a str) -> Vec<Atom<'a>> {
             if let Some(name) = widen(
                 line,
                 index..index + character.len_utf8(),
-                |character, span, edge| {
-                    accepts_name(&dialect.identifier_characters, line, character, span, edge)
-                },
+                name_acceptor(&dialect.identifier_characters, line),
             ) {
                 found.push(Atom {
                     kind: AtomKind::Identifier,
@@ -1053,9 +1051,11 @@ pub(crate) fn keyword_at<'a>(
         return None;
     }
     let seed = line[at..].chars().next()?;
-    let span = widen(line, at..at + seed.len_utf8(), |character, span, edge| {
-        accepts_name(characters, line, character, span, edge)
-    })?;
+    let span = widen(
+        line,
+        at..at + seed.len_utf8(),
+        name_acceptor(characters, line),
+    )?;
     let word = &line[span];
     keywords
         .iter()
@@ -1147,7 +1147,7 @@ pub(crate) fn directive_at<'a>(
     let span = widen(
         line,
         word_at..word_at + seed.len_utf8(),
-        |character, span, edge| accepts_name(characters, line, character, span, edge),
+        name_acceptor(characters, line),
     )?;
     if &line[span.clone()] != name {
         return None;
@@ -1180,30 +1180,29 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
     count % 2 == 1
 }
 
-/// Whether `character` belongs in a name on `edge`.
+/// The character rule for a name.
 ///
 /// A digit continues a name and cannot open one. On the start edge it belongs
 /// only while an opening character remains further left, so `foo2` and `f2oo`
 /// are one name and the `2` in `2foo` is not.
-fn accepts_name(
-    characters: &IdentifierCharacters,
-    line: &str,
-    character: char,
-    span: std::ops::Range<usize>,
-    edge: Edge,
-) -> bool {
-    if !characters.continues(character) {
-        return false;
+fn name_acceptor<'a>(
+    characters: &'a IdentifierCharacters,
+    line: &'a str,
+) -> impl Fn(char, std::ops::Range<usize>, Edge) -> bool + 'a {
+    move |character, span, edge| {
+        if !characters.continues(character) {
+            return false;
+        }
+        if edge == Edge::End || characters.starts(character) {
+            return true;
+        }
+        let before = span.start - character.len_utf8();
+        line[..before]
+            .chars()
+            .rev()
+            .take_while(|earlier| characters.continues(*earlier))
+            .any(|earlier| characters.starts(earlier))
     }
-    if edge == Edge::End || characters.starts(character) {
-        return true;
-    }
-    let before = span.start - character.len_utf8();
-    line[..before]
-        .chars()
-        .rev()
-        .take_while(|earlier| characters.continues(*earlier))
-        .any(|earlier| characters.starts(earlier))
 }
 
 /// The next identifier in `text`, and the text that follows it.
@@ -1215,9 +1214,7 @@ pub(crate) fn next_word<'a>(
     if !characters.starts(first) {
         return None;
     }
-    let name = widen(text, 0..first.len_utf8(), |character, span, edge| {
-        accepts_name(characters, text, character, span, edge)
-    })?;
+    let name = widen(text, 0..first.len_utf8(), name_acceptor(characters, text))?;
     Some((&text[name.start..name.end], &text[name.end..]))
 }
 
@@ -1329,7 +1326,7 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        accepts_name, character_is_escaped, directive_at, keyword_at, line_parts, nth_range,
+        character_is_escaped, directive_at, keyword_at, line_parts, name_acceptor, nth_range,
         span_in_comment, span_in_string, widen, widen_listed, widen_negated, Edge, LinePart,
     };
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
@@ -1428,23 +1425,14 @@ mod tests {
         let characters = &RUST.identifier_characters;
         let line = "f2oo";
         let digit = line.find('2').unwrap();
-        let span = widen(line, digit..digit + 1, |character, span, edge| {
-            accepts_name(characters, line, character, span, edge)
-        })
-        .unwrap();
+        let span = widen(line, digit..digit + 1, name_acceptor(characters, line)).unwrap();
         assert_eq!(&line[span], "f2oo");
 
         let line = "2foo";
         let digit = line.find('2').unwrap();
-        assert!(widen(line, digit..digit + 1, |character, span, edge| {
-            accepts_name(characters, line, character, span, edge)
-        })
-        .is_none());
+        assert!(widen(line, digit..digit + 1, name_acceptor(characters, line)).is_none());
         let name = line.find('f').unwrap();
-        let span = widen(line, name..name + 1, |character, span, edge| {
-            accepts_name(characters, line, character, span, edge)
-        })
-        .unwrap();
+        let span = widen(line, name..name + 1, name_acceptor(characters, line)).unwrap();
         assert_eq!(&line[span], "foo");
     }
 
