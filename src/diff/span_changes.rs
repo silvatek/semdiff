@@ -2,7 +2,7 @@
 //!
 //! `line_changes` calls `find_spans` once it has two copies of a line. A span
 //! is text that differs, widened to the token that contains the edit.
-//! [`widen`] grows that text through the characters `accept` allows.
+//! [`widen`] grows a span through the characters `accept` allows.
 //! Characters that are the same on both lines are not a span. String and
 //! comment flags are set while the span is found. One span that classifies
 //! becomes its own record: a boolean spelling or an integer outside a string
@@ -971,21 +971,21 @@ pub(crate) enum Edge {
     End,
 }
 
-/// `change` widened through the text around it that passes `accept`.
+/// `span` widened through the text around it that passes `accept`.
 ///
 /// `accept` sees the character, the span so far, and which edge is moving.
-/// `change` is text inside `line`, on a character boundary, and every character
-/// of it has to pass `accept`. An empty range has nothing to widen.
+/// `span` is text inside `line`, on a character boundary, and every character
+/// of it has to pass `accept`. An empty span has nothing to widen.
 pub(crate) fn widen(
     line: &str,
-    change: std::ops::Range<usize>,
+    span: std::ops::Range<usize>,
     accept: impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
 ) -> Option<std::ops::Range<usize>> {
-    if !seed_is_part(line, change.clone(), &accept) {
+    if !seed_is_part(line, span.clone(), &accept) {
         return None;
     }
-    let mut start = change.start;
-    let mut end = change.end;
+    let mut start = span.start;
+    let mut end = span.end;
     while start > 0 {
         let Some(character) = line[..start].chars().next_back() else {
             break;
@@ -1007,31 +1007,31 @@ pub(crate) fn widen(
     Some(start..end)
 }
 
-/// Whether `change` is text that passes `accept`.
+/// Whether `span` is text that passes `accept`.
 ///
-/// An empty range has no text.
+/// An empty span has no text.
 fn seed_is_part(
     line: &str,
-    change: std::ops::Range<usize>,
+    span: std::ops::Range<usize>,
     accept: &impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
 ) -> bool {
-    let Some(text) = line.get(change.clone()) else {
+    let Some(text) = line.get(span.clone()) else {
         return false;
     };
     let mut characters = text.chars();
     let Some(first) = characters.next() else {
         return false;
     };
-    let after_first = change.start + first.len_utf8();
+    let after_first = span.start + first.len_utf8();
     if !accept(first, after_first..after_first, Edge::Start) {
         return false;
     }
-    let mut span = change.start..after_first;
+    let mut covered = span.start..after_first;
     for character in characters {
-        if !accept(character, span.clone(), Edge::End) {
+        if !accept(character, covered.clone(), Edge::End) {
             return false;
         }
-        span.end += character.len_utf8();
+        covered.end += character.len_utf8();
     }
     true
 }
@@ -1171,16 +1171,16 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
     count % 2 == 1
 }
 
-/// The name that contains `change`.
+/// The name that contains `span`.
 ///
 /// A digit continues a name and cannot open one. `foo2` and `f2oo` are one
 /// name. The `2` in `2foo` is not part of that name.
 fn name_containing(
     characters: &IdentifierCharacters,
     line: &str,
-    change: std::ops::Range<usize>,
+    span: std::ops::Range<usize>,
 ) -> Option<std::ops::Range<usize>> {
-    widen(line, change, |character, span, edge| {
+    widen(line, span, |character, span, edge| {
         if !characters.continues(character) {
             return false;
         }
