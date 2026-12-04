@@ -23,7 +23,6 @@ use crate::dialect::{dialect_for_path, Dialect};
 /// `occurrence` counts maximal digit sequences on the old line, starting at 1.
 /// A sequence inside a string or an identifier still counts, so the index
 /// stays put when those runs are not the integer that changed.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct IntegerConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
@@ -38,12 +37,11 @@ pub(crate) struct IntegerToken {
     pub(crate) end: usize,
 }
 
-/// The integer constant changed between these two lines, when that is the whole edit.
+/// The integer changed between these two lines, when that integer is the whole edit.
 ///
-/// `None` leaves the edit as a line modification. The changed span has to be
-/// one integer outside a string and a comment. Shared digits at either end of
-/// that integer belong to it, so `12` becoming `13` is one integer.
-#[cfg_attr(not(test), allow(dead_code))]
+/// The changed span has to be one integer outside a string and a comment.
+/// Shared digits at either end of that integer belong to it, so `12` becoming
+/// `13` is one integer.
 pub(crate) fn integer_constant(
     path: &str,
     old_line: &str,
@@ -142,20 +140,17 @@ pub(crate) fn is_integer(text: &str) -> bool {
 /// `occurrence` counts spellings of the dialect's boolean constants on the old
 /// line, starting at 1. A spelling inside a string still counts, so the index
 /// stays put when that one is not the constant that changed.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct BooleanConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
     pub(crate) occurrence: usize,
 }
 
-/// The boolean constant changed between these two lines, when that is the whole edit.
+/// The boolean spelling changed between these two lines, when that spelling is the whole edit.
 ///
-/// `None` leaves the edit to the other classifiers. Both sides of the changed
-/// span have to be spellings the dialect lists, outside a string and a
-/// comment. A file with no dialect, and a dialect that lists none, is not read
-/// for boolean constants.
-#[cfg_attr(not(test), allow(dead_code))]
+/// Both sides of the changed span have to be spellings the dialect lists,
+/// outside a string and a comment. A file with no dialect, and a dialect that
+/// lists none, is not read for boolean constants.
 pub(crate) fn boolean_constant(
     path: &str,
     old_line: &str,

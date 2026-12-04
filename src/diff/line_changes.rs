@@ -1,13 +1,15 @@
 //! Identifying and classifying changes at the line level.
 
 use super::import_line::import_move;
+use super::span_changes::constant::{boolean_constant, integer_constant};
 use super::span_changes::whitespace::{
     leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
 };
 use super::span_changes::{find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, Change, ChangeList, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
+    merge_identifier_spans, merge_import_spans, Change, ChangeList, ConstantChanged,
+    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, Scope, WhitespaceAdded,
+    WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -432,15 +434,54 @@ fn identifier_rename(
     ))))
 }
 
-/// The constant change for one paired line.
+/// The constant change for one paired line, when one integer or one boolean
+/// spelling is the whole edit.
 fn constant_changed(
-    _file: &Scope,
-    _old: usize,
-    _new: usize,
-    _old_text: &str,
-    _new_text: &str,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
 ) -> Result<Option<Box<dyn Change>>, String> {
+    let path = file.path();
+    if let Some(constant) = integer_constant(path, old_text, new_text) {
+        return Ok(Some(constant_record(
+            file,
+            old,
+            new,
+            constant.old_value,
+            constant.new_value,
+            constant.occurrence,
+        )?));
+    }
+    if let Some(constant) = boolean_constant(path, old_text, new_text) {
+        return Ok(Some(constant_record(
+            file,
+            old,
+            new,
+            constant.old_value,
+            constant.new_value,
+            constant.occurrence,
+        )?));
+    }
     Ok(None)
+}
+
+/// The constant-changed record for one integer or boolean on the old line.
+fn constant_record(
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_value: String,
+    new_value: String,
+    occurrence: usize,
+) -> Result<Box<dyn Change>, String> {
+    let span = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    Ok(Box::new(ConstantChanged::new(
+        span, new, old_value, new_value, occurrence,
+    )))
 }
 
 /// The import move for one paired line.
