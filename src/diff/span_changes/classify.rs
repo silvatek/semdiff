@@ -104,7 +104,7 @@ fn is_integer_character(
 ) -> bool {
     match edge {
         Edge::End => character.is_ascii_digit(),
-        Edge::Start => character.is_ascii_digit() || leading_minus(line, character, grown),
+        Edge::Start => character.is_ascii_digit() || is_leading_minus(line, character, grown),
     }
 }
 
@@ -112,7 +112,7 @@ fn is_integer_character(
 ///
 /// A minus after a name, a digit, or a closing bracket is subtraction. A
 /// second minus glued to the digits is an operator.
-fn leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>) -> bool {
+fn is_leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>) -> bool {
     if character != '-' {
         return false;
     }
