@@ -33,7 +33,7 @@ pub(crate) fn classify_spans(
             changes.add_record(change);
         }
     }
-    if changes.len() == spans.len() && !changes.is_empty() && !overlaps(&changes) {
+    if changes.len() == spans.len() && !overlaps(&changes) {
         changes
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
