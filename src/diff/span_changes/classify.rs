@@ -10,26 +10,17 @@ use crate::change::{ChangeList, ConstantChanged, Scope};
 
 use super::{find_changed_spans, Classification, Edge, Span};
 
-/// The file and the old and new line numbers of one line.
-pub(crate) struct FileLine<'a> {
-    path: &'a str,
-    old: usize,
-    new: usize,
-}
-
-impl<'a> FileLine<'a> {
-    /// `path` is the file. `old` is one line there, and `new` is that line in
-    /// the new file.
-    pub(crate) fn new(path: &'a str, old: usize, new: usize) -> Self {
-        Self { path, old, new }
-    }
-}
-
 /// The integer changes for the changed spans on one line.
 ///
-/// The list is empty when a span is not an integer, when two widened spans
-/// cover the same characters, or when the lines have no changed spans.
-pub(crate) fn classify_spans(line: &FileLine<'_>, old_line: &str, new_line: &str) -> ChangeList {
+/// `scope` names that line in the old file. `new` is the same line in the new
+/// file. The list is empty when a span is not an integer, when two widened
+/// spans cover the same characters, or when the lines have no changed spans.
+pub(crate) fn classify_spans(
+    scope: &Scope,
+    new: usize,
+    old_line: &str,
+    new_line: &str,
+) -> ChangeList {
     let spans = find_changed_spans(old_line, new_line);
     let mut changes = ChangeList::new();
     let mut old_ranges = Vec::new();
@@ -52,8 +43,8 @@ pub(crate) fn classify_spans(line: &FileLine<'_>, old_line: &str, new_line: &str
             return ChangeList::new();
         };
         changes.add(ConstantChanged::new(
-            Scope::line(line.path, line.old),
-            line.new,
+            scope.clone(),
+            new,
             old_value,
             new_value,
             occurrence,
@@ -215,8 +206,8 @@ fn occurrence_of_digits(line: &str, digits_at: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_spans, FileLine};
-    use crate::change::Change;
+    use super::classify_spans;
+    use crate::change::{Change, Scope};
 
     /// The file line, the new line number, the two integers, and which copy changed.
     fn integer_changes(
@@ -226,7 +217,7 @@ mod tests {
         old_line: &str,
         new_line: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        let found = classify_spans(&FileLine::new(path, old, new), old_line, new_line);
+        let found = classify_spans(&Scope::line(path, old), new, old_line, new_line);
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "constant-changed");
