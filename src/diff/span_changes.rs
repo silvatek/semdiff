@@ -12,6 +12,7 @@
 //! `constant`. One renamed name is recognized in `identifier`.
 
 mod changed;
+mod classify;
 pub(crate) mod constant;
 pub(crate) mod identifier;
 pub(crate) mod whitespace;

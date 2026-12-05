@@ -21,7 +21,7 @@ mod line_changes;
 pub(crate) mod span_changes;
 
 pub(crate) use file_change::sha256_hex;
-pub(crate) use line_changes::{join_text, split_text, Text};
+pub(crate) use line_changes::{full_line_comment, join_text, margin_whitespace, split_text, Text};
 
 use std::collections::BTreeSet;
 use std::path::Path;
