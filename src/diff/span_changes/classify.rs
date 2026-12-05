@@ -1,9 +1,9 @@
-//! Integer changes read from the changed spans on one line.
+//! Changes read from the changed spans on one line.
 //!
-//! Each changed span widens through digits, and through a minus when that
-//! minus starts the number. When every span is an integer and those changes
-//! do not cover the same bytes of the old line, the line is those integer
-//! changes. Anything else on two different lines is one modified line.
+//! Each changed span is classified on its own. When every span classifies,
+//! and those changes do not cover the same bytes of the old line, the line
+//! is those changes. Two different lines that do not classify that way are
+//! one modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
@@ -11,11 +11,12 @@ use crate::change::{Change, ChangeList, ConstantChanged, LineModified, Scope};
 
 use super::{find_changed_spans, Edge, Span};
 
-/// The integer changes for the changed spans on one line.
+/// The changes for the changed spans on one line.
 ///
-/// `scope` names that line in the old file. `new_line_number` is the same line
-/// in the new file. The list is empty when the two texts are the same.
-/// Overlapping integers, and a line that is not an integer, are one modified line.
+/// `scope` names that line in the old file. `new_line_number` is that line in
+/// the new file. The list is empty when the two texts are the same. Spans
+/// that do not all classify, and changes that cover the same bytes, are one
+/// modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
     new_text: &str,
@@ -63,9 +64,9 @@ fn modified_line(
     changes
 }
 
-/// The integer change for one changed span.
+/// The change for one changed span.
 ///
-/// `None` means the span is not an integer.
+/// `None` means the span does not classify.
 fn classify_span(
     old_line: &str,
     new_line: &str,
@@ -76,10 +77,9 @@ fn classify_span(
     try_integer(old_line, new_line, span, scope, new_line_number)
 }
 
-/// The integer on both sides of one span, when both sides are an integer.
+/// An integer replacing an integer on one span.
 ///
-/// Each side widens through digits and a leading minus. `None` means this
-/// span is not an integer.
+/// `None` means this span is not that integer.
 fn try_integer(
     old_line: &str,
     new_line: &str,
