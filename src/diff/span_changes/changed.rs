@@ -169,41 +169,50 @@ fn spans_from<'a>(lines: &LineInfo<'a>, steps: &[Step]) -> Vec<Span<'a>> {
     let mut found = Vec::new();
     let mut old_index = 0;
     let mut new_index = 0;
-    // The start of the current run of steps that are not kept.
+    // The current run of steps that are not kept, as one span.
     //
-    // Empty when the current characters match. A kept character, or the end
-    // of the lines, closes the run into one span and clears `open`.
-    let mut open = None;
+    // Empty when the characters match. A kept character, or the end of the
+    // lines, closes the run.
+    let mut span = None;
     for step in steps {
         if *step == Step::Same {
-            push_span(&mut found, &mut open, lines, old_index, new_index);
+            push_span(&mut found, &mut span);
         } else {
-            open.get_or_insert((old_index, new_index));
+            grow_span(&mut span, lines, *step, old_index, new_index);
         }
         consume(*step, &mut old_index, &mut new_index);
     }
-    push_span(&mut found, &mut open, lines, old_index, new_index);
+    push_span(&mut found, &mut span);
     found
 }
 
-/// Records the open stretch as one span and clears it.
+/// Adds the characters `step` took to the current span.
 ///
 /// Inserted text has an empty old side. Deleted text has an empty new side.
-fn push_span<'a>(
-    found: &mut Vec<Span<'a>>,
-    open: &mut Option<(usize, usize)>,
+fn grow_span<'a>(
+    span: &mut Option<Span<'a>>,
     lines: &LineInfo<'a>,
+    step: Step,
     old_index: usize,
     new_index: usize,
 ) {
-    let Some((old_from, new_from)) = open.take() else {
-        return;
+    let (old_take, new_take) = match step {
+        Step::Change => (1, 1),
+        Step::Removed => (1, 0),
+        Step::Added => (0, 1),
+        Step::Same => return,
     };
-    let old_start = lines.old_offsets[old_from];
-    let old_end = lines.old_offsets[old_index];
-    let new_start = lines.new_offsets[new_from];
-    let new_end = lines.new_offsets[new_index];
-    found.push(Span {
+    let old_end = lines.old_offsets[old_index + old_take];
+    let new_end = lines.new_offsets[new_index + new_take];
+    if let Some(current) = span.as_mut() {
+        let new_start = lines.new_offsets[new_index] - current.new_text.unwrap().len();
+        current.original_text = Some(&lines.old_line[current.start..old_end]);
+        current.new_text = Some(&lines.new_line[new_start..new_end]);
+        return;
+    }
+    let old_start = lines.old_offsets[old_index];
+    let new_start = lines.new_offsets[new_index];
+    *span = Some(Span {
         line: lines.old_line,
         start: old_start,
         original_text: Some(&lines.old_line[old_start..old_end]),
@@ -211,6 +220,13 @@ fn push_span<'a>(
         in_string: false,
         in_comment: false,
     });
+}
+
+/// Pushes the finished span and clears it.
+fn push_span<'a>(found: &mut Vec<Span<'a>>, span: &mut Option<Span<'a>>) {
+    if let Some(done) = span.take() {
+        found.push(done);
+    }
 }
 
 /// Moves past the characters `step` consumed.
