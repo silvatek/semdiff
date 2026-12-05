@@ -1,4 +1,12 @@
 //! The changed stretches on one paired line, as character spans.
+//!
+//! Cost is how many characters must be added, removed, or replaced to turn a
+//! prefix of the old line into a prefix of the new line. Alignment is the
+//! cheapest way to pair the two lines, so characters that match stay between
+//! the stretches and each run of characters that differ is one span. Trace
+//! recovers that pairing from the costs and lays the steps out from the start
+//! of both lines. Consume moves past the characters one step has already
+//! taken, so the next stretch starts after them.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
