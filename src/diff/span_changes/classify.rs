@@ -12,21 +12,21 @@ use super::{find_changed_spans, Classification, Edge, Span};
 
 /// The integer changes for the changed spans on one line.
 ///
-/// `scope` names that line in the old file. `new` is the same line in the new
-/// file. The list is empty when a span is not an integer, when two widened
+/// `scope` names that line in the old file. `new_line` is the same line in the
+/// new file. The list is empty when a span is not an integer, when two widened
 /// spans cover the same characters, or when the lines have no changed spans.
 pub(crate) fn classify_spans(
     scope: &Scope,
-    new: usize,
-    old_line: &str,
-    new_line: &str,
+    new_line: usize,
+    old_text: &str,
+    new_text: &str,
 ) -> ChangeList {
-    let spans = find_changed_spans(old_line, new_line);
+    let spans = find_changed_spans(old_text, new_text);
     let mut changes = ChangeList::new();
     let mut old_ranges = Vec::new();
     let mut new_ranges = Vec::new();
     for span in &spans {
-        let Some((change, old_range, new_range)) = classify_span(old_line, new_line, span) else {
+        let Some((change, old_range, new_range)) = classify_span(old_text, new_text, span) else {
             return ChangeList::new();
         };
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
@@ -44,7 +44,7 @@ pub(crate) fn classify_spans(
         };
         changes.add(ConstantChanged::new(
             scope.clone(),
-            new,
+            new_line,
             old_value,
             new_value,
             occurrence,
@@ -213,11 +213,11 @@ mod tests {
     fn integer_changes(
         path: &str,
         old: usize,
-        new: usize,
-        old_line: &str,
-        new_line: &str,
+        new_line: usize,
+        old_text: &str,
+        new_text: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        let found = classify_spans(&Scope::line(path, old), new, old_line, new_line);
+        let found = classify_spans(&Scope::line(path, old), new_line, old_text, new_text);
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "constant-changed");
