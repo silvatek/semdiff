@@ -16,7 +16,6 @@ pub(crate) mod constant;
 pub(crate) mod identifier;
 pub(crate) mod whitespace;
 
-// Kept for the later step that widens each span.
 #[allow(unused_imports)]
 pub(crate) use changed::find_changed_spans;
 

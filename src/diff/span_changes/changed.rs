@@ -1,16 +1,10 @@
-//! The changed stretches on one paired line.
-//!
-//! Each stretch is a character span. A later step widens a span for one kind
-//! of change. A file with no dialect still has spans.
+//! The changed stretches on one paired line, as character spans.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
 use super::Span;
 
 /// The changed stretches on one paired line, as character spans.
-///
-/// A later step widens each span for one kind of change. A file with no
-/// dialect still has spans.
 pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
     let old_offsets = character_offsets(old_line);
     let new_offsets = character_offsets(new_line);
