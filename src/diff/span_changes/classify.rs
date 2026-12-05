@@ -34,6 +34,7 @@ pub(crate) fn classify_spans(
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
             return ChangeList::new();
         }
+        let position = old_range.start;
         old_ranges.push(old_range);
         new_ranges.push(new_range);
         let Classification::Constant {
@@ -50,6 +51,7 @@ pub(crate) fn classify_spans(
             old_value,
             new_value,
             occurrence,
+            position,
         ));
     }
     changes
@@ -211,14 +213,14 @@ mod tests {
     use super::classify_spans;
     use crate::change::{Change, Scope};
 
-    /// The file line, the new line number, the two integers, and which copy changed.
+    /// The file line, the new line number, the two integers, which copy changed, and where it starts.
     fn integer_changes(
         path: &str,
         old: usize,
         new_line: usize,
         old_text: &str,
         new_text: &str,
-    ) -> Vec<(String, usize, String, String, usize)> {
+    ) -> Vec<(String, usize, String, String, usize, usize)> {
         let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
         let mut values = Vec::new();
         for change in &found {
@@ -230,21 +232,23 @@ mod tests {
                 new_line_no,
                 old_value.to_string(),
                 new_value.to_string(),
-                recorded_occurrence(change),
+                recorded_detail(change, "occurrence"),
+                recorded_detail(change, "position"),
             ));
         }
         values
     }
 
-    fn recorded_occurrence(change: &dyn Change) -> usize {
+    fn recorded_detail(change: &dyn Change, name: &str) -> usize {
         let mut details = String::new();
         change.write_details(&mut details);
+        let prefix = format!("{name}: ");
         details
             .lines()
-            .find_map(|line| line.trim().strip_prefix("occurrence: "))
-            .expect("occurrence")
+            .find_map(|line| line.trim().strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("{name}"))
             .parse()
-            .expect("occurrence number")
+            .unwrap_or_else(|_| panic!("{name} number"))
     }
 
     #[test]
@@ -256,7 +260,8 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                1
+                1,
+                8
             )]
         );
         assert_eq!(
@@ -266,7 +271,8 @@ mod tests {
                 8,
                 "9".to_string(),
                 "10".to_string(),
-                1
+                1,
+                8
             )]
         );
         assert_eq!(
@@ -276,7 +282,8 @@ mod tests {
                 4,
                 "10".to_string(),
                 "9".to_string(),
-                1
+                1,
+                8
             )]
         );
         assert_eq!(
@@ -286,7 +293,8 @@ mod tests {
                 6,
                 "-9".to_string(),
                 "-10".to_string(),
-                1
+                1,
+                8
             )]
         );
         assert_eq!(
@@ -296,7 +304,8 @@ mod tests {
                 9,
                 "-12".to_string(),
                 "-3".to_string(),
-                1
+                1,
+                8
             )]
         );
         assert_eq!(
@@ -306,7 +315,8 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                1
+                1,
+                10
             )]
         );
         assert_eq!(
@@ -316,7 +326,8 @@ mod tests {
                 12,
                 "12".to_string(),
                 "13".to_string(),
-                1
+                1,
+                10
             )]
         );
         assert_eq!(
@@ -326,7 +337,8 @@ mod tests {
                 2,
                 "9".to_string(),
                 "10".to_string(),
-                2
+                2,
+                13
             )]
         );
         assert_eq!(
@@ -342,7 +354,8 @@ mod tests {
                 10,
                 "12".to_string(),
                 "13".to_string(),
-                2
+                2,
+                19
             )]
         );
     }
