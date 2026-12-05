@@ -3,38 +3,54 @@
 //! Each changed span widens through digits, and through a minus when that
 //! minus starts the number. When every span is an integer and those changes
 //! do not cover the same bytes of the old line, the line is those integer
-//! changes.
+//! changes. Anything else on two different lines is one modified line.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use crate::change::{Change, ChangeList, ConstantChanged, Scope};
+use crate::change::{Change, ChangeList, ConstantChanged, LineModified, Scope};
 
 use super::{find_changed_spans, Edge, Span};
 
 /// The integer changes for the changed spans on one line.
 ///
 /// `scope` names that line in the old file. `new_line_number` is the same line
-/// in the new file. The list is empty when a span is not an integer, when two
-/// changes cover the same bytes of the old line, or when the lines have no
-/// changed spans.
+/// in the new file. The list is empty when the two texts are the same.
+/// Overlapping integers, and a line that is not an integer, are one modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
     new_text: &str,
     scope: &Scope,
     new_line_number: usize,
 ) -> ChangeList {
+    if original_text == new_text {
+        return ChangeList::new();
+    }
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
     for span in &spans {
         let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number)
         else {
-            return ChangeList::new();
+            return modified_line(new_text, scope, new_line_number);
         };
         changes.add_record(change);
     }
-    if overlaps(&changes) {
-        return ChangeList::new();
+    if changes.is_empty() || overlaps(&changes) {
+        return modified_line(new_text, scope, new_line_number);
     }
+    changes
+}
+
+/// The whole new line, recorded as one modification.
+fn modified_line(new_text: &str, scope: &Scope, new_line_number: usize) -> ChangeList {
+    let mut changes = ChangeList::new();
+    changes.add(LineModified::new(
+        Scope::file(scope.path()),
+        scope.start(),
+        new_line_number,
+        new_text.to_string(),
+        false,
+        false,
+    ));
     changes
 }
 
@@ -376,31 +392,63 @@ mod tests {
         );
     }
 
+    /// The file, the old line, the new line, and the new text of one modified line.
+    fn whole_line(
+        path: &str,
+        old: usize,
+        new_line: usize,
+        old_text: &str,
+        new_text: &str,
+    ) -> (String, usize, usize, String) {
+        let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        let edit = change.line_edit().expect("line");
+        assert!(!edit.is_comment());
+        assert!(!edit.is_whitespace());
+        let (old_line, new_line_no) = edit.position();
+        (
+            change.scope().as_str().to_string(),
+            old_line,
+            new_line_no,
+            edit.text().expect("text").to_string(),
+        )
+    }
+
     #[test]
-    fn a_span_that_is_not_an_integer_returns_nothing() {
-        assert_eq!(
-            integer_changes("src/main.rs", 1, 1, "let n = foo;", "let n = bar;"),
-            vec![]
-        );
-        assert_eq!(
-            integer_changes("src/main.rs", 2, 2, "let n = 1;", "let n =  1;"),
-            vec![]
-        );
-        assert_eq!(
-            integer_changes("src/main.rs", 3, 4, "let p = foo/bar;", "let p = foo/baz;"),
-            vec![]
-        );
-        assert_eq!(
-            integer_changes("src/main.rs", 4, 5, "let n = 1 + x;", "let n = 2 + y;"),
-            vec![]
-        );
-        assert_eq!(
-            integer_changes("src/main.rs", 8, 8, "let n = 101;", "let n = 202;"),
-            vec![]
-        );
+    fn identical_lines_return_nothing() {
         assert_eq!(
             integer_changes("src/main.rs", 1, 2, "let n = 12;", "let n = 12;"),
             vec![]
+        );
+    }
+
+    #[test]
+    fn an_unclassified_line_is_modified() {
+        assert_eq!(
+            whole_line("src/main.rs", 1, 1, "let n = foo;", "let n = bar;"),
+            ("src/main.rs".into(), 1, 1, "let n = bar;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 2, 2, "let n = 1;", "let n =  1;"),
+            ("src/main.rs".into(), 2, 2, "let n =  1;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 3, 4, "let p = foo/bar;", "let p = foo/baz;"),
+            ("src/main.rs".into(), 3, 4, "let p = foo/baz;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 4, 5, "let n = 1 + x;", "let n = 2 + y;"),
+            ("src/main.rs".into(), 4, 5, "let n = 2 + y;".into())
+        );
+    }
+
+    #[test]
+    fn overlapping_integers_are_one_modified_line() {
+        assert_eq!(
+            whole_line("src/main.rs", 8, 9, "let n = 101;", "let n = 202;"),
+            ("src/main.rs".into(), 8, 9, "let n = 202;".into())
         );
     }
 }
