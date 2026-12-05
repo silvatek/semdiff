@@ -6,20 +6,28 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
+use crate::change::{ConstantChanged, Scope};
+
 use super::{find_changed_spans, Classification, Edge, Span};
 
 /// The integer changes for the changed spans on one line.
 ///
+/// `old` is that line in the old file. `new` is the same line in the new file.
 /// The list is empty when a span is not an integer, when two widened spans
 /// cover the same characters, or when the lines have no changed spans.
-pub(crate) fn classify_spans(path: &str, old_line: &str, new_line: &str) -> Vec<Classification> {
+pub(crate) fn classify_spans(
+    path: &str,
+    old: usize,
+    new: usize,
+    old_line: &str,
+    new_line: &str,
+) -> Vec<ConstantChanged> {
     let spans = find_changed_spans(old_line, new_line);
     let mut changes = Vec::new();
     let mut old_ranges = Vec::new();
     let mut new_ranges = Vec::new();
     for span in &spans {
-        let Some((change, old_range, new_range)) = classify_span(path, old_line, new_line, span)
-        else {
+        let Some((change, old_range, new_range)) = classify_span(old_line, new_line, span) else {
             return Vec::new();
         };
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
@@ -27,7 +35,21 @@ pub(crate) fn classify_spans(path: &str, old_line: &str, new_line: &str) -> Vec<
         }
         old_ranges.push(old_range);
         new_ranges.push(new_range);
-        changes.push(change);
+        let Classification::Constant {
+            old_value,
+            new_value,
+            occurrence,
+        } = change
+        else {
+            return Vec::new();
+        };
+        changes.push(ConstantChanged::new(
+            Scope::line(path, old),
+            new,
+            old_value,
+            new_value,
+            occurrence,
+        ));
     }
     changes
 }
@@ -36,7 +58,6 @@ pub(crate) fn classify_spans(path: &str, old_line: &str, new_line: &str) -> Vec<
 ///
 /// `None` means the span is not an integer.
 fn classify_span(
-    path: &str,
     old_line: &str,
     new_line: &str,
     span: &Span<'_>,
@@ -45,7 +66,7 @@ fn classify_span(
     std::ops::Range<usize>,
     std::ops::Range<usize>,
 )> {
-    try_integer(path, old_line, new_line, span)
+    try_integer(old_line, new_line, span)
 }
 
 /// The integer on both sides of one span, when both sides are an integer.
@@ -53,7 +74,6 @@ fn classify_span(
 /// Each side widens through digits and a leading minus. `None` means this
 /// span is not an integer.
 fn try_integer(
-    _path: &str,
     old_line: &str,
     new_line: &str,
     span: &Span<'_>,
@@ -188,74 +208,168 @@ fn occurrence_of_digits(line: &str, digits_at: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::classify_spans;
-    use super::Classification;
+    use crate::change::Change;
 
-    fn integer_changes(old_line: &str, new_line: &str) -> Vec<(String, String, usize)> {
-        let mut values = Vec::new();
-        for change in classify_spans("src/main.rs", old_line, new_line) {
-            let Classification::Constant {
-                old_value,
-                new_value,
-                occurrence,
-            } = change
-            else {
-                panic!("classify_spans returned a change that is not an integer");
-            };
-            values.push((old_value, new_value, occurrence));
-        }
-        values
+    /// The file line, the new line number, the two integers, and which copy changed.
+    fn integer_changes(
+        path: &str,
+        old: usize,
+        new: usize,
+        old_line: &str,
+        new_line: &str,
+    ) -> Vec<(String, usize, String, String, usize)> {
+        classify_spans(path, old, new, old_line, new_line)
+            .iter()
+            .map(|change| {
+                let (old_value, new_value) = change.replaced_text().expect("integer text");
+                let (_, new_line_no) = change.line_edit().expect("line").position();
+                (
+                    change.scope().as_str().to_string(),
+                    new_line_no,
+                    old_value.to_string(),
+                    new_value.to_string(),
+                    recorded_occurrence(change),
+                )
+            })
+            .collect()
+    }
+
+    fn recorded_occurrence(change: &crate::change::ConstantChanged) -> usize {
+        let mut details = String::new();
+        change.write_details(&mut details);
+        details
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("occurrence: "))
+            .expect("occurrence")
+            .parse()
+            .expect("occurrence number")
     }
 
     #[test]
     fn digits_widen_to_an_integer() {
         assert_eq!(
-            integer_changes("let n = 12;", "let n = 13;"),
-            vec![("12".to_string(), "13".to_string(), 1)]
+            integer_changes("src/main.rs", 2, 3, "let n = 12;", "let n = 13;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "12".to_string(),
+                "13".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = 9;", "let n = 10;"),
-            vec![("9".to_string(), "10".to_string(), 1)]
+            integer_changes("src/main.rs", 5, 8, "let n = 9;", "let n = 10;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                8,
+                "9".to_string(),
+                "10".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = 10;", "let n = 9;"),
-            vec![("10".to_string(), "9".to_string(), 1)]
+            integer_changes("src/lib.rs", 4, 4, "let n = 10;", "let n = 9;"),
+            vec![(
+                "src/lib.rs:4".to_string(),
+                4,
+                "10".to_string(),
+                "9".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = -9;", "let n = -10;"),
-            vec![("-9".to_string(), "-10".to_string(), 1)]
+            integer_changes("src/main.rs", 1, 6, "let n = -9;", "let n = -10;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                6,
+                "-9".to_string(),
+                "-10".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = -12;", "let n = -3;"),
-            vec![("-12".to_string(), "-3".to_string(), 1)]
+            integer_changes("src/main.rs", 7, 9, "let n = -12;", "let n = -3;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                9,
+                "-12".to_string(),
+                "-3".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = a-12;", "let n = a-13;"),
-            vec![("12".to_string(), "13".to_string(), 1)]
+            integer_changes("src/main.rs", 3, 3, "let n = a-12;", "let n = a-13;"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "12".to_string(),
+                "13".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n = --12;", "let n = --13;"),
-            vec![("12".to_string(), "13".to_string(), 1)]
+            integer_changes("src/main.rs", 11, 12, "let n = --12;", "let n = --13;"),
+            vec![(
+                "src/main.rs:11".to_string(),
+                12,
+                "12".to_string(),
+                "13".to_string(),
+                1
+            )]
         );
         assert_eq!(
-            integer_changes("let n: u32 = 9;", "let n: u32 = 10;"),
-            vec![("9".to_string(), "10".to_string(), 2)]
+            integer_changes("src/main.rs", 2, 2, "let n: u32 = 9;", "let n: u32 = 10;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "9".to_string(),
+                "10".to_string(),
+                2
+            )]
         );
         assert_eq!(
-            integer_changes("let a = 1; let b = 12;", "let a = 1; let b = 13;"),
-            vec![("12".to_string(), "13".to_string(), 2)]
+            integer_changes(
+                "src/main.rs",
+                6,
+                10,
+                "let a = 1; let b = 12;",
+                "let a = 1; let b = 13;"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                10,
+                "12".to_string(),
+                "13".to_string(),
+                2
+            )]
         );
     }
 
     #[test]
     fn a_span_that_is_not_an_integer_returns_nothing() {
-        assert_eq!(integer_changes("let n = foo;", "let n = bar;"), vec![]);
-        assert_eq!(integer_changes("let n = 1;", "let n =  1;"), vec![]);
         assert_eq!(
-            integer_changes("let p = foo/bar;", "let p = foo/baz;"),
+            integer_changes("src/main.rs", 1, 1, "let n = foo;", "let n = bar;"),
             vec![]
         );
-        assert_eq!(integer_changes("let n = 1 + x;", "let n = 2 + y;"), vec![]);
-        assert_eq!(integer_changes("let n = 101;", "let n = 202;"), vec![]);
-        assert_eq!(integer_changes("let n = 12;", "let n = 12;"), vec![]);
+        assert_eq!(
+            integer_changes("src/main.rs", 2, 2, "let n = 1;", "let n =  1;"),
+            vec![]
+        );
+        assert_eq!(
+            integer_changes("src/main.rs", 3, 4, "let p = foo/bar;", "let p = foo/baz;"),
+            vec![]
+        );
+        assert_eq!(
+            integer_changes("src/main.rs", 4, 5, "let n = 1 + x;", "let n = 2 + y;"),
+            vec![]
+        );
+        assert_eq!(
+            integer_changes("src/main.rs", 8, 8, "let n = 101;", "let n = 202;"),
+            vec![]
+        );
+        assert_eq!(
+            integer_changes("src/main.rs", 1, 2, "let n = 12;", "let n = 12;"),
+            vec![]
+        );
     }
 }
