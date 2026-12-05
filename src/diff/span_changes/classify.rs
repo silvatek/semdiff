@@ -6,7 +6,7 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use crate::change::{ConstantChanged, Scope};
+use crate::change::{ChangeList, ConstantChanged, Scope};
 
 use super::{find_changed_spans, Classification, Edge, Span};
 
@@ -21,17 +21,17 @@ pub(crate) fn classify_spans(
     new: usize,
     old_line: &str,
     new_line: &str,
-) -> Vec<ConstantChanged> {
+) -> ChangeList {
     let spans = find_changed_spans(old_line, new_line);
-    let mut changes = Vec::new();
+    let mut changes = ChangeList::new();
     let mut old_ranges = Vec::new();
     let mut new_ranges = Vec::new();
     for span in &spans {
         let Some((change, old_range, new_range)) = classify_span(old_line, new_line, span) else {
-            return Vec::new();
+            return ChangeList::new();
         };
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
-            return Vec::new();
+            return ChangeList::new();
         }
         old_ranges.push(old_range);
         new_ranges.push(new_range);
@@ -41,9 +41,9 @@ pub(crate) fn classify_spans(
             occurrence,
         } = change
         else {
-            return Vec::new();
+            return ChangeList::new();
         };
-        changes.push(ConstantChanged::new(
+        changes.add(ConstantChanged::new(
             Scope::line(path, old),
             new,
             old_value,
@@ -218,23 +218,24 @@ mod tests {
         old_line: &str,
         new_line: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        classify_spans(path, old, new, old_line, new_line)
-            .iter()
-            .map(|change| {
-                let (old_value, new_value) = change.replaced_text().expect("integer text");
-                let (_, new_line_no) = change.line_edit().expect("line").position();
-                (
-                    change.scope().as_str().to_string(),
-                    new_line_no,
-                    old_value.to_string(),
-                    new_value.to_string(),
-                    recorded_occurrence(change),
-                )
-            })
-            .collect()
+        let found = classify_spans(path, old, new, old_line, new_line);
+        let mut values = Vec::new();
+        for change in &found {
+            assert_eq!(change.kind(), "constant-changed");
+            let (old_value, new_value) = change.replaced_text().expect("integer text");
+            let (_, new_line_no) = change.line_edit().expect("line").position();
+            values.push((
+                change.scope().as_str().to_string(),
+                new_line_no,
+                old_value.to_string(),
+                new_value.to_string(),
+                recorded_occurrence(change),
+            ));
+        }
+        values
     }
 
-    fn recorded_occurrence(change: &crate::change::ConstantChanged) -> usize {
+    fn recorded_occurrence(change: &dyn Change) -> usize {
         let mut details = String::new();
         change.write_details(&mut details);
         details
