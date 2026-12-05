@@ -81,6 +81,9 @@ fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
     trace(lines, &costs)
 }
 
+/// The borrowed cost of aligning each pair of prefixes.
+type Costs<'a> = &'a [Vec<usize>];
+
 /// The cost of aligning each pair of prefixes.
 fn alignment_costs(lines: &LineInfo<'_>) -> Vec<Vec<usize>> {
     let mut costs = vec![vec![0; lines.new_chars.len() + 1]; lines.old_chars.len() + 1];
@@ -101,7 +104,7 @@ fn alignment_costs(lines: &LineInfo<'_>) -> Vec<Vec<usize>> {
 /// The cost of the prefixes that end at these indexes.
 fn prefix_cost(
     lines: &LineInfo<'_>,
-    costs: &[Vec<usize>],
+    costs: Costs<'_>,
     old_index: usize,
     new_index: usize,
 ) -> usize {
@@ -114,7 +117,7 @@ fn prefix_cost(
 /// The cost of taking both characters at these indexes.
 fn replace_cost(
     lines: &LineInfo<'_>,
-    costs: &[Vec<usize>],
+    costs: Costs<'_>,
     old_index: usize,
     new_index: usize,
 ) -> usize {
@@ -123,7 +126,7 @@ fn replace_cost(
 }
 
 /// The alignment that produces `costs`, from the start of both lines.
-fn trace(lines: &LineInfo<'_>, costs: &[Vec<usize>]) -> Vec<Step> {
+fn trace(lines: &LineInfo<'_>, costs: Costs<'_>) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut old_index = lines.old_chars.len();
     let mut new_index = lines.new_chars.len();
@@ -137,7 +140,7 @@ fn trace(lines: &LineInfo<'_>, costs: &[Vec<usize>]) -> Vec<Step> {
 /// The step that ends at these indexes.
 fn next_step(
     lines: &LineInfo<'_>,
-    costs: &[Vec<usize>],
+    costs: Costs<'_>,
     old_index: &mut usize,
     new_index: &mut usize,
 ) -> Step {
@@ -156,12 +159,7 @@ fn next_step(
 }
 
 /// Whether the cheapest alignment takes both characters at these indexes.
-fn took_both(
-    lines: &LineInfo<'_>,
-    costs: &[Vec<usize>],
-    old_index: usize,
-    new_index: usize,
-) -> bool {
+fn took_both(lines: &LineInfo<'_>, costs: Costs<'_>, old_index: usize, new_index: usize) -> bool {
     old_index > 0
         && new_index > 0
         && costs[old_index][new_index] == replace_cost(lines, costs, old_index, new_index)
