@@ -169,10 +169,6 @@ fn spans_from<'a>(lines: &LineInfo<'a>, steps: &[Step]) -> Vec<Span<'a>> {
     let mut spans = Vec::new();
     let mut old_index = 0;
     let mut new_index = 0;
-    // The current run of steps that are not kept, as one span.
-    //
-    // Empty when the characters match. A kept character, or the end of the
-    // lines, closes the run.
     let mut span = None;
     for step in steps {
         if *step == Step::Same {
