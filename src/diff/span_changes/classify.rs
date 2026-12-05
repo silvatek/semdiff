@@ -450,4 +450,71 @@ mod tests {
             ("src/main.rs".into(), 8, 9, "let n = 202;".into())
         );
     }
+
+    #[test]
+    fn classify_spans_lists_an_integer() {
+        let found = classify_spans(
+            "let n = 12;",
+            "let n = 13;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "constant-changed");
+        assert_eq!(change.scope().as_str(), "src/main.rs:2");
+        assert_eq!(change.line_edit().expect("line").position(), (2, 3));
+        assert_eq!(change.replaced_text(), Some(("12", "13")));
+        assert_eq!(recorded_detail(change, "occurrence"), 1);
+        assert_eq!(recorded_detail(change, "position"), 8);
+    }
+
+    #[test]
+    fn classify_spans_lists_one_modified_line_for_a_mix() {
+        let found = classify_spans(
+            "let n = 12 + foo;",
+            "let n = 13 + bar;",
+            &Scope::line("src/main.rs", 4),
+            5,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        assert_eq!(change.scope().as_str(), "src/main.rs");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.position(), (4, 5));
+        assert_eq!(edit.text(), Some("let n = 13 + bar;"));
+        assert!(!edit.is_comment());
+        assert!(!edit.is_whitespace());
+    }
+
+    #[test]
+    fn classify_spans_lists_one_modified_line_for_an_overlap() {
+        let found = classify_spans(
+            "let n = 101;",
+            "let n = 202;",
+            &Scope::line("src/main.rs", 8),
+            9,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        assert_eq!(change.scope().as_str(), "src/main.rs");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.position(), (8, 9));
+        assert_eq!(edit.text(), Some("let n = 202;"));
+        assert!(!edit.is_comment());
+        assert!(!edit.is_whitespace());
+    }
+
+    #[test]
+    fn classify_spans_lists_nothing_for_identical_text() {
+        let found = classify_spans(
+            "let n = 12;",
+            "let n = 12;",
+            &Scope::line("src/main.rs", 1),
+            2,
+        );
+        assert!(found.is_empty());
+    }
 }
