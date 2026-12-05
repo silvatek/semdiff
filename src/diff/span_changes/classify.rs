@@ -36,22 +36,29 @@ pub(crate) fn classify_spans(
         }
     }
     if !integers || changes.is_empty() || overlaps(&changes) {
-        modified_line(new_text, scope, new_line_number)
+        modified_line(original_text, new_text, scope, new_line_number)
     } else {
         changes
     }
 }
 
 /// The whole new line, recorded as one modification.
-fn modified_line(new_text: &str, scope: &Scope, new_line_number: usize) -> ChangeList {
+fn modified_line(
+    original_text: &str,
+    new_text: &str,
+    scope: &Scope,
+    new_line_number: usize,
+) -> ChangeList {
+    let path = scope.path();
     let mut changes = ChangeList::new();
     changes.add(LineModified::new(
-        Scope::file(scope.path()),
+        Scope::file(path),
         scope.start(),
         new_line_number,
         new_text.to_string(),
-        false,
-        false,
+        crate::diff::full_line_comment(path, original_text)
+            && crate::diff::full_line_comment(path, new_text),
+        crate::diff::margin_whitespace(path, original_text, new_text),
     ));
     changes
 }
@@ -142,8 +149,8 @@ fn is_integer_character(
 
 /// Whether this minus starts the number that follows it.
 ///
-/// A minus after a name, a digit, or a closing bracket is subtraction. A
-/// second minus glued to the digits is an operator.
+/// The number takes one minus. A minus after an identifier character, or
+/// after another minus, does not start the number.
 fn is_leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>) -> bool {
     if character != '-' {
         return false;
@@ -157,22 +164,15 @@ fn is_leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>)
     {
         return false;
     }
-    if minus_at > 0
-        && line.as_bytes()[minus_at - 1] == b'-'
-        && line[minus_at + character.len_utf8()..grown.end]
-            .chars()
-            .all(|item| item.is_ascii_digit())
-    {
-        return false;
-    }
     match line[..minus_at].chars().next_back() {
         None => true,
-        Some(before) => {
-            !before.is_ascii_alphanumeric()
-                && before != '_'
-                && !matches!(before, ')' | ']' | '}' | '\'' | '"' | '`')
-        }
+        Some(before) => !is_identifier_character(before) && before != '-',
     }
+}
+
+/// Whether `character` can continue an identifier.
+fn is_identifier_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
 /// The byte offset of `text` inside `line`.
