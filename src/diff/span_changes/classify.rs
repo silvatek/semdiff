@@ -27,17 +27,19 @@ pub(crate) fn classify_spans(
     }
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
+    let mut integers = true;
     for span in &spans {
-        let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number)
-        else {
-            return modified_line(new_text, scope, new_line_number);
-        };
-        changes.add_record(change);
+        if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
+            changes.add_record(change);
+        } else {
+            integers = false;
+        }
     }
-    if changes.is_empty() || overlaps(&changes) {
-        return modified_line(new_text, scope, new_line_number);
+    if !integers || changes.is_empty() || overlaps(&changes) {
+        modified_line(new_text, scope, new_line_number)
+    } else {
+        changes
     }
-    changes
 }
 
 /// The whole new line, recorded as one modification.
