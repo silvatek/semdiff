@@ -6,7 +6,9 @@
 //!    must be added, removed, or replaced to turn that much of the old line
 //!    into that much of the new line.
 //! 2. Alignment then keeps the pairing whose cost is smallest, so characters
-//!    that are the same on both lines fall between the stretches.
+//!    that are the same on both lines fall between the stretches. A step is
+//!    one character's place in the alignment: kept, replaced, removed, or
+//!    added.
 //! 3. Trace reads that pairing from the end of both lines back to the start,
 //!    one step at a time, and turns the steps around so they run from the left.
 //! 4. Consume walks those steps from the left and moves past the characters
