@@ -50,15 +50,14 @@ fn classify_span(
     std::ops::Range<usize>,
     std::ops::Range<usize>,
 )> {
-    as_integer(path, old_line, new_line, span)
+    try_integer(path, old_line, new_line, span)
 }
 
-/// One integer, widened through digits and a leading minus on each side.
+/// The integer on both sides of one span, when both sides are an integer.
 ///
-/// The old side widens on the old line and the new side widens on the new
-/// line. `None` means a side is empty, off its line, or already holds a
-/// character an integer rejects.
-fn as_integer(
+/// Each side widens through digits and a leading minus. `None` means this
+/// span is not an integer.
+fn try_integer(
     _path: &str,
     old_line: &str,
     new_line: &str,
@@ -68,11 +67,16 @@ fn as_integer(
     std::ops::Range<usize>,
     std::ops::Range<usize>,
 )> {
-    let old = widen_integer(span)?;
+    let old = super::widen(span, |character, grown, edge| {
+        is_integer_character(span.line, character, &grown, edge)
+    })?;
     let new_text = span.new_text?;
     let new_start = offset_in(new_line, new_text)?;
     let new_end = new_start + new_text.len();
-    let new = widen_integer(&Span::simple(new_line, new_start..new_end))?;
+    let new_span = Span::simple(new_line, new_start..new_end);
+    let new = super::widen(&new_span, |character, grown, edge| {
+        is_integer_character(new_line, character, &grown, edge)
+    })?;
     let old_value = old.original_text?;
     let new_value = new.original_text?;
     if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
@@ -91,16 +95,8 @@ fn as_integer(
     ))
 }
 
-/// `span` grown through digits, and through a minus that starts the number.
-fn widen_integer<'a>(span: &Span<'a>) -> Option<Span<'a>> {
-    let line = span.line;
-    super::widen(span, move |character, grown, edge| {
-        integer_character(line, character, &grown, edge)
-    })
-}
-
 /// Whether `character` can sit in an integer at `edge`.
-fn integer_character(
+fn is_integer_character(
     line: &str,
     character: char,
     grown: &std::ops::Range<usize>,
