@@ -26,6 +26,8 @@ pub(crate) struct IntegerConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
     pub(crate) occurrence: usize,
+    /// The byte offset where this integer starts on the old line.
+    pub(crate) position: usize,
 }
 
 /// One integer on a line.
@@ -50,6 +52,7 @@ pub(crate) fn integer_constant(
     let [span] = found.as_slice() else {
         return None;
     };
+    let position = span.start;
     let super::Classification::Constant {
         old_value,
         new_value,
@@ -65,6 +68,7 @@ pub(crate) fn integer_constant(
         old_value,
         new_value,
         occurrence,
+        position,
     })
 }
 
@@ -143,6 +147,8 @@ pub(crate) struct BooleanConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
     pub(crate) occurrence: usize,
+    /// The byte offset where this value starts on the old line.
+    pub(crate) position: usize,
 }
 
 /// One boolean value replaced by another, when that replacement is the whole edit.
@@ -159,6 +165,7 @@ pub(crate) fn boolean_constant(
     let [span] = found.as_slice() else {
         return None;
     };
+    let position = span.start;
     let super::Classification::Constant {
         old_value,
         new_value,
@@ -174,6 +181,7 @@ pub(crate) fn boolean_constant(
         old_value,
         new_value,
         occurrence,
+        position,
     })
 }
 

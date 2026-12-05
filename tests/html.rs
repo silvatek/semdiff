@@ -453,6 +453,7 @@ changes:
       oldvalue: \"1\"
       newvalue: \"42\"
       occurrence: 1
+      position: 0
   - type: expression-changed
     scope: \"note.txt:3\"
     details:
@@ -1304,6 +1305,7 @@ changes:
       oldvalue: \"true\"
       newvalue: \"false\"
       occurrence: 1
+      position: 12
   - type: constant-changed
     scope: \"src/main.rs:2\"
     details:
@@ -1311,6 +1313,7 @@ changes:
       oldvalue: \"10\"
       newvalue: \"20\"
       occurrence: 1
+      position: 21
 ",
     )
     .unwrap();
@@ -1681,6 +1684,7 @@ changes:
       oldvalue: \"1\"
       newvalue: \"42\"
       occurrence: 1
+      position: 16
   - type: expression-changed
     scope: \"src/main.rs:1\"
     details:

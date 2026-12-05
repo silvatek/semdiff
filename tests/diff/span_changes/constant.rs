@@ -14,7 +14,7 @@ fn records_an_integer_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n      position: 12\n"
     ));
     assert!(document.contains(
         "  - type: expression-changed\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldtext: \"1\"\n      newtext: \"2\"\n      occurrence: 1\n"
@@ -49,13 +49,13 @@ fn records_a_boolean_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n      occurrence: 1\n      position: 12\n"
     ));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/main.rs:3-4\"\n    details:\n      oldname: \"true\"\n      newname: \"false\"\n"
     ));
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"calc.py:1\"\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"calc.py:1\"\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n      occurrence: 1\n      position: 7\n"
     ));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/main.c:1\"\n    details:\n      new: 1\n      oldname: \"true\"\n      newname: \"false\"\n"

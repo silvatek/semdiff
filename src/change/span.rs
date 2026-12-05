@@ -628,12 +628,14 @@ impl ImportMoved {
 /// The scope is that line. Apply replaces one integer or one boolean spelling
 /// there. `new` is that line in the new file. `occurrence` is the 1-based
 /// index of that constant among the constants of its kind on the old line.
+/// `position` is the byte offset where that constant starts on the old line.
 pub(crate) struct ConstantChanged {
     span: Scope,
     new_line: usize,
     old_value: String,
     new_value: String,
     occurrence: usize,
+    position: usize,
 }
 
 impl ConstantChanged {
@@ -641,12 +643,14 @@ impl ConstantChanged {
     ///
     /// `new_line` is that line's number in the new file. `occurrence` selects
     /// which constant of that kind changed when the line has several.
+    /// `position` is the byte offset where the constant starts on the old line.
     pub(crate) fn new(
         span: Scope,
         new_line: usize,
         old_value: String,
         new_value: String,
         occurrence: usize,
+        position: usize,
     ) -> Self {
         Self {
             span,
@@ -654,6 +658,7 @@ impl ConstantChanged {
             old_value,
             new_value,
             occurrence,
+            position,
         }
     }
 }
@@ -717,6 +722,7 @@ impl Change for ConstantChanged {
         write_detail(document, "oldvalue", &self.old_value);
         write_detail(document, "newvalue", &self.new_value);
         write_plain(document, "occurrence", &self.occurrence.to_string());
+        write_plain(document, "position", &self.position.to_string());
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1907,6 +1913,7 @@ mod tests {
             "1".to_string(),
             "2".to_string(),
             1,
+            0,
         )));
         assert!(Change::is_semantic(&ExpressionChanged::new(
             line.clone(),
