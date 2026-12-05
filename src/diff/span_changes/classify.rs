@@ -10,39 +10,32 @@ use crate::change::{ChangeList, ConstantChanged, Scope};
 
 use super::{find_changed_spans, Classification, Edge, Span};
 
-/// The file and the two texts of one line.
+/// The file and the old and new line numbers of one line.
 pub(crate) struct FileLine<'a> {
     path: &'a str,
-    old_line: &'a str,
-    new_line: &'a str,
+    old: usize,
+    new: usize,
 }
 
 impl<'a> FileLine<'a> {
-    /// `path` is the file. `old_line` is the text of one line there, and
-    /// `new_line` is the text of that line after the edit.
-    pub(crate) fn new(path: &'a str, old_line: &'a str, new_line: &'a str) -> Self {
-        Self {
-            path,
-            old_line,
-            new_line,
-        }
+    /// `path` is the file. `old` is one line there, and `new` is that line in
+    /// the new file.
+    pub(crate) fn new(path: &'a str, old: usize, new: usize) -> Self {
+        Self { path, old, new }
     }
 }
 
 /// The integer changes for the changed spans on one line.
 ///
-/// `old` is that line in the old file. `new` is the same line in the new file.
 /// The list is empty when a span is not an integer, when two widened spans
 /// cover the same characters, or when the lines have no changed spans.
-pub(crate) fn classify_spans(line: &FileLine<'_>, old: usize, new: usize) -> ChangeList {
-    let spans = find_changed_spans(line.old_line, line.new_line);
+pub(crate) fn classify_spans(line: &FileLine<'_>, old_line: &str, new_line: &str) -> ChangeList {
+    let spans = find_changed_spans(old_line, new_line);
     let mut changes = ChangeList::new();
     let mut old_ranges = Vec::new();
     let mut new_ranges = Vec::new();
     for span in &spans {
-        let Some((change, old_range, new_range)) =
-            classify_span(line.old_line, line.new_line, span)
-        else {
+        let Some((change, old_range, new_range)) = classify_span(old_line, new_line, span) else {
             return ChangeList::new();
         };
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
@@ -59,8 +52,8 @@ pub(crate) fn classify_spans(line: &FileLine<'_>, old: usize, new: usize) -> Cha
             return ChangeList::new();
         };
         changes.add(ConstantChanged::new(
-            Scope::line(line.path, old),
-            new,
+            Scope::line(line.path, line.old),
+            line.new,
             old_value,
             new_value,
             occurrence,
@@ -233,7 +226,7 @@ mod tests {
         old_line: &str,
         new_line: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        let found = classify_spans(&FileLine::new(path, old_line, new_line), old, new);
+        let found = classify_spans(&FileLine::new(path, old, new), old_line, new_line);
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "constant-changed");
