@@ -1,0 +1,364 @@
+//! The changed stretches on one paired line.
+//!
+//! Each stretch is a character span. A later step widens a span for one kind
+//! of change. A file with no dialect still has spans.
+
+#![cfg_attr(not(test), allow(dead_code))]
+
+use std::ops::Range;
+
+use super::Span;
+
+/// The changed stretches on one paired line, as character spans.
+///
+/// A later step widens each span for one kind of change. A file with no
+/// dialect still has spans.
+pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
+    stretches(old_line, new_line)
+        .into_iter()
+        .map(|stretch| span_for(old_line, new_line, stretch))
+        .collect()
+}
+
+/// One changed stretch, with the old text and the new text.
+///
+/// Inserted text has an empty old side. Deleted text has an empty new side.
+fn span_for<'a>(old_line: &'a str, new_line: &'a str, stretch: Stretch) -> Span<'a> {
+    Span {
+        line: old_line,
+        start: stretch.old.start,
+        original_text: Some(&old_line[stretch.old]),
+        new_text: Some(&new_line[stretch.new]),
+        in_string: false,
+        in_comment: false,
+    }
+}
+
+/// The old and new byte ranges of one changed stretch.
+struct Stretch {
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
+/// Whether one character was kept, replaced, removed, or added.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The character is on both lines.
+    Same,
+    /// The old character and the new character differ.
+    Change,
+    /// The character is only on the old line.
+    Removed,
+    /// The character is only on the new line.
+    Added,
+}
+
+/// The changed stretches, in order, as byte ranges on each line.
+fn stretches(old_line: &str, new_line: &str) -> Vec<Stretch> {
+    let old_offsets = character_offsets(old_line);
+    let new_offsets = character_offsets(new_line);
+    let old_chars: Vec<char> = old_line.chars().collect();
+    let new_chars: Vec<char> = new_line.chars().collect();
+    let steps = alignment(&old_chars, &new_chars);
+    stretches_from(&steps, &old_offsets, &new_offsets)
+}
+
+/// The byte offset of each character in `line`, followed by `line`'s length.
+///
+/// A stretch starts and ends on a character.
+fn character_offsets(line: &str) -> Vec<usize> {
+    let mut offsets: Vec<usize> = line.char_indices().map(|(offset, _)| offset).collect();
+    offsets.push(line.len());
+    offsets
+}
+
+/// The alignment that keeps the unchanged characters between stretches.
+fn alignment(old_chars: &[char], new_chars: &[char]) -> Vec<Step> {
+    let costs = alignment_costs(old_chars, new_chars);
+    trace(&costs, old_chars, new_chars)
+}
+
+/// The cost of aligning each pair of prefixes.
+fn alignment_costs(old_chars: &[char], new_chars: &[char]) -> Vec<Vec<usize>> {
+    let mut costs = vec![vec![0; new_chars.len() + 1]; old_chars.len() + 1];
+    for (old_index, row) in costs.iter_mut().enumerate() {
+        row[0] = old_index;
+    }
+    for (new_index, cost) in costs[0].iter_mut().enumerate() {
+        *cost = new_index;
+    }
+    for old_index in 1..=old_chars.len() {
+        for new_index in 1..=new_chars.len() {
+            costs[old_index][new_index] =
+                prefix_cost(&costs, old_chars, new_chars, old_index, new_index);
+        }
+    }
+    costs
+}
+
+/// The cost of the prefixes that end at these indexes.
+fn prefix_cost(
+    costs: &[Vec<usize>],
+    old_chars: &[char],
+    new_chars: &[char],
+    old_index: usize,
+    new_index: usize,
+) -> usize {
+    let replace = replace_cost(costs, old_chars, new_chars, old_index, new_index);
+    let remove = costs[old_index - 1][new_index] + 1;
+    let add = costs[old_index][new_index - 1] + 1;
+    replace.min(remove).min(add)
+}
+
+/// The cost of taking both characters at these indexes.
+fn replace_cost(
+    costs: &[Vec<usize>],
+    old_chars: &[char],
+    new_chars: &[char],
+    old_index: usize,
+    new_index: usize,
+) -> usize {
+    let changed = usize::from(old_chars[old_index - 1] != new_chars[new_index - 1]);
+    costs[old_index - 1][new_index - 1] + changed
+}
+
+/// The alignment that produces `costs`, from the start of both lines.
+fn trace(costs: &[Vec<usize>], old_chars: &[char], new_chars: &[char]) -> Vec<Step> {
+    let mut steps = Vec::new();
+    let mut old_index = old_chars.len();
+    let mut new_index = new_chars.len();
+    while old_index > 0 || new_index > 0 {
+        steps.push(next_step(
+            costs,
+            old_chars,
+            new_chars,
+            &mut old_index,
+            &mut new_index,
+        ));
+    }
+    steps.reverse();
+    steps
+}
+
+/// The step that ends at these indexes.
+fn next_step(
+    costs: &[Vec<usize>],
+    old_chars: &[char],
+    new_chars: &[char],
+    old_index: &mut usize,
+    new_index: &mut usize,
+) -> Step {
+    if took_both(costs, old_chars, new_chars, *old_index, *new_index) {
+        let same = old_chars[*old_index - 1] == new_chars[*new_index - 1];
+        *old_index -= 1;
+        *new_index -= 1;
+        return if same { Step::Same } else { Step::Change };
+    }
+    if *old_index > 0 && costs[*old_index][*new_index] == costs[*old_index - 1][*new_index] + 1 {
+        *old_index -= 1;
+        return Step::Removed;
+    }
+    *new_index -= 1;
+    Step::Added
+}
+
+/// Whether the cheapest alignment takes both characters at these indexes.
+fn took_both(
+    costs: &[Vec<usize>],
+    old_chars: &[char],
+    new_chars: &[char],
+    old_index: usize,
+    new_index: usize,
+) -> bool {
+    old_index > 0
+        && new_index > 0
+        && costs[old_index][new_index]
+            == replace_cost(costs, old_chars, new_chars, old_index, new_index)
+}
+
+/// The runs of steps that are not [`Step::Same`].
+fn stretches_from(steps: &[Step], old_offsets: &[usize], new_offsets: &[usize]) -> Vec<Stretch> {
+    let mut found = Vec::new();
+    let mut old_index = 0;
+    let mut new_index = 0;
+    let mut open = None;
+    for step in steps {
+        if *step == Step::Same {
+            push_stretch(
+                &mut found,
+                &mut open,
+                old_index,
+                new_index,
+                old_offsets,
+                new_offsets,
+            );
+        } else {
+            open.get_or_insert((old_index, new_index));
+        }
+        consume(*step, &mut old_index, &mut new_index);
+    }
+    push_stretch(
+        &mut found,
+        &mut open,
+        old_index,
+        new_index,
+        old_offsets,
+        new_offsets,
+    );
+    found
+}
+
+/// Records `open` and clears it.
+fn push_stretch(
+    found: &mut Vec<Stretch>,
+    open: &mut Option<(usize, usize)>,
+    old_index: usize,
+    new_index: usize,
+    old_offsets: &[usize],
+    new_offsets: &[usize],
+) {
+    let Some((old_from, new_from)) = open.take() else {
+        return;
+    };
+    found.push(Stretch {
+        old: old_offsets[old_from]..old_offsets[old_index],
+        new: new_offsets[new_from]..new_offsets[new_index],
+    });
+}
+
+/// Moves past the characters `step` consumed.
+fn consume(step: Step, old_index: &mut usize, new_index: &mut usize) {
+    match step {
+        Step::Same | Step::Change => {
+            *old_index += 1;
+            *new_index += 1;
+        }
+        Step::Removed => *old_index += 1,
+        Step::Added => *new_index += 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_changed_spans, Span};
+
+    /// The old line with each span's new side written over its old side.
+    fn replay(old_line: &str, spans: &[Span<'_>]) -> String {
+        let mut text = old_line.to_string();
+        for span in spans.iter().rev() {
+            text.replace_range(span.range(), span.new_text.unwrap());
+        }
+        text
+    }
+
+    #[test]
+    fn a_change_in_the_middle_is_one_span() {
+        let old_line = "111 cat 222";
+        let new_line = "111 dog 222";
+        let found = find_changed_spans(old_line, new_line);
+        assert_eq!(found.len(), 1);
+        let span = &found[0];
+        assert_eq!(span.line, old_line);
+        assert_eq!(span.start, old_line.find("cat").unwrap());
+        assert_eq!(span.original_text, Some("cat"));
+        assert_eq!(span.new_text, Some("dog"));
+        assert!(!span.in_string);
+        assert!(!span.in_comment);
+        assert_eq!(replay(old_line, &found), new_line);
+    }
+
+    #[test]
+    fn a_multibyte_change_is_that_character() {
+        let old_line = "111 pré 222";
+        let new_line = "111 pró 222";
+        let found = find_changed_spans(old_line, new_line);
+        assert_eq!(found.len(), 1);
+        let span = &found[0];
+        assert_eq!(span.start, old_line.find('é').unwrap());
+        assert_eq!(span.original_text, Some("é"));
+        assert_eq!(span.new_text, Some("ó"));
+        assert!(old_line.is_char_boundary(span.start));
+        assert!(old_line.is_char_boundary(span.range().end));
+        assert_eq!(replay(old_line, &found), new_line);
+    }
+
+    #[test]
+    fn an_insertion_has_an_empty_old_side() {
+        let old_line = "111-222";
+        let new_line = "111-cat222";
+        let found = find_changed_spans(old_line, new_line);
+        assert_eq!(found.len(), 1);
+        let span = &found[0];
+        assert_eq!(span.line, old_line);
+        assert_eq!(span.start, old_line.find("222").unwrap());
+        assert_eq!(span.original_text, Some(""));
+        assert_eq!(span.new_text, Some("cat"));
+        assert_eq!(span.original_len(), 0);
+        assert_eq!(replay(old_line, &found), new_line);
+    }
+
+    #[test]
+    fn a_deletion_has_an_empty_new_side() {
+        let old_line = "111-cat222";
+        let new_line = "111-222";
+        let found = find_changed_spans(old_line, new_line);
+        assert_eq!(found.len(), 1);
+        let span = &found[0];
+        assert_eq!(span.start, old_line.find("cat").unwrap());
+        assert_eq!(span.original_text, Some("cat"));
+        assert_eq!(span.new_text, Some(""));
+        assert_eq!(replay(old_line, &found), new_line);
+    }
+
+    #[test]
+    fn two_changes_on_one_line_stay_separate() {
+        let old_line = "111 cat 222 pun 333";
+        let new_line = "111 dog 222 vim 333";
+        let found = find_changed_spans(old_line, new_line);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].start, old_line.find("cat").unwrap());
+        assert_eq!(found[0].original_text, Some("cat"));
+        assert_eq!(found[0].new_text, Some("dog"));
+        assert_eq!(found[1].start, old_line.find("pun").unwrap());
+        assert_eq!(found[1].original_text, Some("pun"));
+        assert_eq!(found[1].new_text, Some("vim"));
+        assert!(found[0].range().end < found[1].start);
+        let first_new = found[0].new_text.unwrap();
+        let second_new = found[1].new_text.unwrap();
+        let first_at = new_line.find(first_new).unwrap();
+        let second_at = new_line.find(second_new).unwrap();
+        assert!(first_at + first_new.len() <= second_at);
+        assert_eq!(replay(old_line, &found), new_line);
+    }
+
+    #[test]
+    fn an_unchanged_line_has_no_spans() {
+        let line = "111 cat 222";
+        let found = find_changed_spans(line, line);
+        assert!(found.is_empty());
+        assert_eq!(replay(line, &found), line);
+    }
+
+    #[test]
+    fn the_spans_rebuild_the_new_line_without_overlapping() {
+        let pairs = [
+            ("", "cat"),
+            ("cat", ""),
+            ("count", "total"),
+            ("ab", "aXb"),
+            ("aXb", "ab"),
+            ("préfix", "prófix"),
+        ];
+        for (old_line, new_line) in pairs {
+            let found = find_changed_spans(old_line, new_line);
+            assert_eq!(replay(old_line, &found), new_line);
+            let mut previous_end = 0;
+            for span in &found {
+                assert!(span.start >= previous_end);
+                assert!(span.original_text.is_some());
+                assert!(span.new_text.is_some());
+                previous_end = span.range().end;
+            }
+        }
+    }
+}

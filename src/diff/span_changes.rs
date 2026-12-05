@@ -11,9 +11,14 @@
 //! into expressions. An integer or a boolean spelling is recognized in
 //! `constant`. One renamed name is recognized in `identifier`.
 
+mod changed;
 pub(crate) mod constant;
 pub(crate) mod identifier;
 pub(crate) mod whitespace;
+
+// Kept for the later step that widens each span.
+#[allow(unused_imports)]
+pub(crate) use changed::find_changed_spans;
 
 use crate::change::{ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, Scope};
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters, StringDelimiter};
