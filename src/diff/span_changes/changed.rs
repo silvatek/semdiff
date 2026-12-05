@@ -171,10 +171,10 @@ fn spans_from<'a>(lines: &LineInfo<'a>, steps: &[Step]) -> Vec<Span<'a>> {
     let mut new_index = 0;
     let mut span = None;
     for step in steps {
-        if *step == Step::Same {
-            add_span(&mut spans, &mut span);
-        } else {
+        if *step != Step::Same {
             grow_span(&mut span, lines, *step, old_index, new_index);
+        } else {
+            add_span(&mut spans, &mut span);
         }
         consume(*step, &mut old_index, &mut new_index);
     }
