@@ -22,14 +22,35 @@
 
 use super::Span;
 
+/// Both copies of one paired line, as text, characters, and byte offsets.
+struct LineInfo<'a> {
+    old_line: &'a str,
+    new_line: &'a str,
+    old_offsets: Vec<usize>,
+    new_offsets: Vec<usize>,
+    old_chars: Vec<char>,
+    new_chars: Vec<char>,
+}
+
+impl<'a> LineInfo<'a> {
+    /// The characters and byte offsets of `old_line` and `new_line`, with the text.
+    fn new(old_line: &'a str, new_line: &'a str) -> Self {
+        Self {
+            old_line,
+            new_line,
+            old_offsets: character_offsets(old_line),
+            new_offsets: character_offsets(new_line),
+            old_chars: old_line.chars().collect(),
+            new_chars: new_line.chars().collect(),
+        }
+    }
+}
+
 /// The changed stretches on one paired line, as character spans.
 pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
-    let old_offsets = character_offsets(old_line);
-    let new_offsets = character_offsets(new_line);
-    let old_chars: Vec<char> = old_line.chars().collect();
-    let new_chars: Vec<char> = new_line.chars().collect();
-    let steps = alignment(&old_chars, &new_chars);
-    spans_from(old_line, new_line, &steps, &old_offsets, &new_offsets)
+    let lines = LineInfo::new(old_line, new_line);
+    let steps = alignment(&lines);
+    spans_from(&lines, &steps)
 }
 
 /// Whether one character was kept, replaced, removed, or added.
@@ -55,24 +76,23 @@ fn character_offsets(line: &str) -> Vec<usize> {
 }
 
 /// The alignment that keeps the unchanged characters between stretches.
-fn alignment(old_chars: &[char], new_chars: &[char]) -> Vec<Step> {
-    let costs = alignment_costs(old_chars, new_chars);
-    trace(&costs, old_chars, new_chars)
+fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
+    let costs = alignment_costs(lines);
+    trace(lines, &costs)
 }
 
 /// The cost of aligning each pair of prefixes.
-fn alignment_costs(old_chars: &[char], new_chars: &[char]) -> Vec<Vec<usize>> {
-    let mut costs = vec![vec![0; new_chars.len() + 1]; old_chars.len() + 1];
+fn alignment_costs(lines: &LineInfo<'_>) -> Vec<Vec<usize>> {
+    let mut costs = vec![vec![0; lines.new_chars.len() + 1]; lines.old_chars.len() + 1];
     for (old_index, row) in costs.iter_mut().enumerate() {
         row[0] = old_index;
     }
     for (new_index, cost) in costs[0].iter_mut().enumerate() {
         *cost = new_index;
     }
-    for old_index in 1..=old_chars.len() {
-        for new_index in 1..=new_chars.len() {
-            costs[old_index][new_index] =
-                prefix_cost(&costs, old_chars, new_chars, old_index, new_index);
+    for old_index in 1..=lines.old_chars.len() {
+        for new_index in 1..=lines.new_chars.len() {
+            costs[old_index][new_index] = prefix_cost(lines, &costs, old_index, new_index);
         }
     }
     costs
@@ -80,13 +100,12 @@ fn alignment_costs(old_chars: &[char], new_chars: &[char]) -> Vec<Vec<usize>> {
 
 /// The cost of the prefixes that end at these indexes.
 fn prefix_cost(
+    lines: &LineInfo<'_>,
     costs: &[Vec<usize>],
-    old_chars: &[char],
-    new_chars: &[char],
     old_index: usize,
     new_index: usize,
 ) -> usize {
-    let replace = replace_cost(costs, old_chars, new_chars, old_index, new_index);
+    let replace = replace_cost(lines, costs, old_index, new_index);
     let remove = costs[old_index - 1][new_index] + 1;
     let add = costs[old_index][new_index - 1] + 1;
     replace.min(remove).min(add)
@@ -94,29 +113,22 @@ fn prefix_cost(
 
 /// The cost of taking both characters at these indexes.
 fn replace_cost(
+    lines: &LineInfo<'_>,
     costs: &[Vec<usize>],
-    old_chars: &[char],
-    new_chars: &[char],
     old_index: usize,
     new_index: usize,
 ) -> usize {
-    let changed = usize::from(old_chars[old_index - 1] != new_chars[new_index - 1]);
+    let changed = usize::from(lines.old_chars[old_index - 1] != lines.new_chars[new_index - 1]);
     costs[old_index - 1][new_index - 1] + changed
 }
 
 /// The alignment that produces `costs`, from the start of both lines.
-fn trace(costs: &[Vec<usize>], old_chars: &[char], new_chars: &[char]) -> Vec<Step> {
+fn trace(lines: &LineInfo<'_>, costs: &[Vec<usize>]) -> Vec<Step> {
     let mut steps = Vec::new();
-    let mut old_index = old_chars.len();
-    let mut new_index = new_chars.len();
+    let mut old_index = lines.old_chars.len();
+    let mut new_index = lines.new_chars.len();
     while old_index > 0 || new_index > 0 {
-        steps.push(next_step(
-            costs,
-            old_chars,
-            new_chars,
-            &mut old_index,
-            &mut new_index,
-        ));
+        steps.push(next_step(lines, costs, &mut old_index, &mut new_index));
     }
     steps.reverse();
     steps
@@ -124,14 +136,13 @@ fn trace(costs: &[Vec<usize>], old_chars: &[char], new_chars: &[char]) -> Vec<St
 
 /// The step that ends at these indexes.
 fn next_step(
+    lines: &LineInfo<'_>,
     costs: &[Vec<usize>],
-    old_chars: &[char],
-    new_chars: &[char],
     old_index: &mut usize,
     new_index: &mut usize,
 ) -> Step {
-    if took_both(costs, old_chars, new_chars, *old_index, *new_index) {
-        let same = old_chars[*old_index - 1] == new_chars[*new_index - 1];
+    if took_both(lines, costs, *old_index, *new_index) {
+        let same = lines.old_chars[*old_index - 1] == lines.new_chars[*new_index - 1];
         *old_index -= 1;
         *new_index -= 1;
         return if same { Step::Same } else { Step::Change };
@@ -146,57 +157,31 @@ fn next_step(
 
 /// Whether the cheapest alignment takes both characters at these indexes.
 fn took_both(
+    lines: &LineInfo<'_>,
     costs: &[Vec<usize>],
-    old_chars: &[char],
-    new_chars: &[char],
     old_index: usize,
     new_index: usize,
 ) -> bool {
     old_index > 0
         && new_index > 0
-        && costs[old_index][new_index]
-            == replace_cost(costs, old_chars, new_chars, old_index, new_index)
+        && costs[old_index][new_index] == replace_cost(lines, costs, old_index, new_index)
 }
 
 /// The spans for the runs of steps that differ.
-fn spans_from<'a>(
-    old_line: &'a str,
-    new_line: &'a str,
-    steps: &[Step],
-    old_offsets: &[usize],
-    new_offsets: &[usize],
-) -> Vec<Span<'a>> {
+fn spans_from<'a>(lines: &LineInfo<'a>, steps: &[Step]) -> Vec<Span<'a>> {
     let mut found = Vec::new();
     let mut old_index = 0;
     let mut new_index = 0;
     let mut open = None;
     for step in steps {
         if *step == Step::Same {
-            push_span(
-                &mut found,
-                &mut open,
-                old_line,
-                new_line,
-                old_index,
-                new_index,
-                old_offsets,
-                new_offsets,
-            );
+            push_span(&mut found, &mut open, lines, old_index, new_index);
         } else {
             open.get_or_insert((old_index, new_index));
         }
         consume(*step, &mut old_index, &mut new_index);
     }
-    push_span(
-        &mut found,
-        &mut open,
-        old_line,
-        new_line,
-        old_index,
-        new_index,
-        old_offsets,
-        new_offsets,
-    );
+    push_span(&mut found, &mut open, lines, old_index, new_index);
     found
 }
 
@@ -206,25 +191,22 @@ fn spans_from<'a>(
 fn push_span<'a>(
     found: &mut Vec<Span<'a>>,
     open: &mut Option<(usize, usize)>,
-    old_line: &'a str,
-    new_line: &'a str,
+    lines: &LineInfo<'a>,
     old_index: usize,
     new_index: usize,
-    old_offsets: &[usize],
-    new_offsets: &[usize],
 ) {
     let Some((old_from, new_from)) = open.take() else {
         return;
     };
-    let old_start = old_offsets[old_from];
-    let old_end = old_offsets[old_index];
-    let new_start = new_offsets[new_from];
-    let new_end = new_offsets[new_index];
+    let old_start = lines.old_offsets[old_from];
+    let old_end = lines.old_offsets[old_index];
+    let new_start = lines.new_offsets[new_from];
+    let new_end = lines.new_offsets[new_index];
     found.push(Span {
-        line: old_line,
+        line: lines.old_line,
         start: old_start,
-        original_text: Some(&old_line[old_start..old_end]),
-        new_text: Some(&new_line[new_start..new_end]),
+        original_text: Some(&lines.old_line[old_start..old_end]),
+        new_text: Some(&lines.new_line[new_start..new_end]),
         in_string: false,
         in_comment: false,
     });
