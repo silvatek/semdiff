@@ -443,6 +443,7 @@ fn integer_constant_changed(
         constant.old_value,
         constant.new_value,
         constant.occurrence,
+        constant.position,
     )?))
 }
 
@@ -464,10 +465,13 @@ fn boolean_constant_changed(
         constant.old_value,
         constant.new_value,
         constant.occurrence,
+        constant.position,
     )?))
 }
 
 /// The constant-changed record for one integer or boolean on the old line.
+///
+/// `position` is the byte offset where that constant starts on the old line.
 fn constant_record(
     file: &Scope,
     old: usize,
@@ -475,12 +479,13 @@ fn constant_record(
     old_value: String,
     new_value: String,
     occurrence: usize,
+    position: usize,
 ) -> Result<Box<dyn Change>, String> {
     let span = file
         .at_lines(old, old)
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
     Ok(Box::new(ConstantChanged::new(
-        span, new, old_value, new_value, occurrence,
+        span, new, old_value, new_value, occurrence, position,
     )))
 }
 

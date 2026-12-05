@@ -770,6 +770,7 @@ fn parse_constant_changed(
         old_value,
         new_value,
         required_line(&fields, "occurrence", "constant-changed")?,
+        required_offset(&fields, "position", "constant-changed")?,
     ));
     Ok(())
 }
@@ -856,7 +857,7 @@ fn one_line(scope: &str, kind: &str) -> Result<Scope, String> {
     Ok(span)
 }
 
-/// A character offset recorded on a whitespace span.
+/// A byte offset recorded on a span.
 ///
 /// Zero is the start of the line. A value that is not a whole number is rejected.
 fn required_offset(
@@ -1299,6 +1300,7 @@ changes:
       oldvalue: \"1\"
       newvalue: \"42\"
       occurrence: 1
+      position: 8
 ";
         let changes = parse_changes(document).expect("constant");
         assert_eq!(changes[0].kind(), "constant-changed");
@@ -1307,6 +1309,7 @@ changes:
         assert!(details.contains("oldvalue: \"1\"\n"), "{details}");
         assert!(details.contains("newvalue: \"42\"\n"), "{details}");
         assert!(details.contains("occurrence: 1\n"), "{details}");
+        assert!(details.contains("position: 8\n"), "{details}");
 
         let invalid = "\
 changes:
@@ -1333,6 +1336,7 @@ changes:
       oldvalue: \"-1\"
       newvalue: \"-2\"
       occurrence: 1
+      position: 8
 ";
         let changes = parse_changes(negative).expect("negative integer");
         let mut details = String::new();
@@ -1364,6 +1368,7 @@ changes:
       oldvalue: \"true\"
       newvalue: \"false\"
       occurrence: 1
+      position: 4
 ";
         let changes = parse_changes(boolean).expect("boolean");
         let mut details = String::new();
@@ -1380,6 +1385,7 @@ changes:
       oldvalue: \"True\"
       newvalue: \"False\"
       occurrence: 1
+      position: 4
 ";
         parse_changes(python).expect("python boolean");
 

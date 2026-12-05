@@ -98,6 +98,7 @@ pub(crate) fn record(
                 old_value,
                 new_value,
                 occurrence,
+                span.start,
             ));
             Ok(true)
         }
@@ -611,10 +612,13 @@ enum LinePart {
     /// One identifier whose old name occurs once.
     Rename { oldname: String, newname: String },
     /// One integer or boolean spelling.
+    ///
+    /// `position` is the byte offset where that constant starts on the old line.
     Constant {
         old_value: String,
         new_value: String,
         occurrence: usize,
+        position: usize,
     },
     /// Text that is not a rename or a constant.
     Expression {
@@ -721,9 +725,10 @@ fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
             old_value,
             new_value,
             occurrence,
+            position,
         } => {
             changes.add(ConstantChanged::new(
-                span, new, old_value, new_value, occurrence,
+                span, new, old_value, new_value, occurrence, position,
             ));
         }
         LinePart::Expression {
@@ -767,14 +772,16 @@ fn slots_between(
                 old_end,
                 new_start,
                 new_end,
-                kept: classify(path, &span).map(kept_part),
+                kept: classify(path, &span).map(|found| kept_part(found, old_start)),
             }
         })
         .collect()
 }
 
 /// The classified form of one span.
-fn kept_part(classification: Classification) -> LinePart {
+///
+/// `position` is the byte offset where that span starts on the old line.
+fn kept_part(classification: Classification, position: usize) -> LinePart {
     match classification {
         Classification::Rename { oldname, newname } => LinePart::Rename { oldname, newname },
         Classification::Constant {
@@ -785,6 +792,7 @@ fn kept_part(classification: Classification) -> LinePart {
             old_value,
             new_value,
             occurrence,
+            position,
         },
     }
 }
@@ -1972,6 +1980,7 @@ mod tests {
                     old_value,
                     new_value,
                     occurrence,
+                    position: _,
                 } => (old_value.as_str(), new_value.clone(), *occurrence),
             };
             let (start, end) = nth_range(line, text, occurrence).expect("occurrence");
