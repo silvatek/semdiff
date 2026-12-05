@@ -10,31 +10,26 @@ use super::{find_changed_spans, Classification, Edge, Span};
 
 /// The integer changes for the changed spans on one line.
 ///
-/// `None` means a span is not an integer, or two widened spans cover the same
-/// characters.
-pub(crate) fn classify_spans(
-    path: &str,
-    old_line: &str,
-    new_line: &str,
-) -> Option<Vec<Classification>> {
+/// The list is empty when a span is not an integer, when two widened spans
+/// cover the same characters, or when the lines have no changed spans.
+pub(crate) fn classify_spans(path: &str, old_line: &str, new_line: &str) -> Vec<Classification> {
     let spans = find_changed_spans(old_line, new_line);
     let mut changes = Vec::new();
     let mut old_ranges = Vec::new();
     let mut new_ranges = Vec::new();
     for span in &spans {
-        let (change, old_range, new_range) = classify_span(path, old_line, new_line, span)?;
+        let Some((change, old_range, new_range)) = classify_span(path, old_line, new_line, span)
+        else {
+            return Vec::new();
+        };
         if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
-            return None;
+            return Vec::new();
         }
         old_ranges.push(old_range);
         new_ranges.push(new_range);
         changes.push(change);
     }
-    if changes.is_empty() {
-        None
-    } else {
-        Some(changes)
-    }
+    changes
 }
 
 /// The integer change for one changed span.
@@ -195,73 +190,72 @@ mod tests {
     use super::classify_spans;
     use super::Classification;
 
-    fn integer_changes(old_line: &str, new_line: &str) -> Option<Vec<(String, String, usize)>> {
-        let changes = classify_spans("src/main.rs", old_line, new_line)?;
+    fn integer_changes(old_line: &str, new_line: &str) -> Vec<(String, String, usize)> {
         let mut values = Vec::new();
-        for change in changes {
+        for change in classify_spans("src/main.rs", old_line, new_line) {
             let Classification::Constant {
                 old_value,
                 new_value,
                 occurrence,
             } = change
             else {
-                return None;
+                panic!("classify_spans returned a change that is not an integer");
             };
             values.push((old_value, new_value, occurrence));
         }
-        Some(values)
+        values
     }
 
     #[test]
     fn digits_widen_to_an_integer() {
         assert_eq!(
             integer_changes("let n = 12;", "let n = 13;"),
-            Some(vec![("12".to_string(), "13".to_string(), 1)])
+            vec![("12".to_string(), "13".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = 9;", "let n = 10;"),
-            Some(vec![("9".to_string(), "10".to_string(), 1)])
+            vec![("9".to_string(), "10".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = 10;", "let n = 9;"),
-            Some(vec![("10".to_string(), "9".to_string(), 1)])
+            vec![("10".to_string(), "9".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = -9;", "let n = -10;"),
-            Some(vec![("-9".to_string(), "-10".to_string(), 1)])
+            vec![("-9".to_string(), "-10".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = -12;", "let n = -3;"),
-            Some(vec![("-12".to_string(), "-3".to_string(), 1)])
+            vec![("-12".to_string(), "-3".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = a-12;", "let n = a-13;"),
-            Some(vec![("12".to_string(), "13".to_string(), 1)])
+            vec![("12".to_string(), "13".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n = --12;", "let n = --13;"),
-            Some(vec![("12".to_string(), "13".to_string(), 1)])
+            vec![("12".to_string(), "13".to_string(), 1)]
         );
         assert_eq!(
             integer_changes("let n: u32 = 9;", "let n: u32 = 10;"),
-            Some(vec![("9".to_string(), "10".to_string(), 2)])
+            vec![("9".to_string(), "10".to_string(), 2)]
         );
         assert_eq!(
             integer_changes("let a = 1; let b = 12;", "let a = 1; let b = 13;"),
-            Some(vec![("12".to_string(), "13".to_string(), 2)])
+            vec![("12".to_string(), "13".to_string(), 2)]
         );
     }
 
     #[test]
     fn a_span_that_is_not_an_integer_returns_nothing() {
-        assert_eq!(integer_changes("let n = foo;", "let n = bar;"), None);
-        assert_eq!(integer_changes("let n = 1;", "let n =  1;"), None);
+        assert_eq!(integer_changes("let n = foo;", "let n = bar;"), vec![]);
+        assert_eq!(integer_changes("let n = 1;", "let n =  1;"), vec![]);
         assert_eq!(
             integer_changes("let p = foo/bar;", "let p = foo/baz;"),
-            None
+            vec![]
         );
-        assert_eq!(integer_changes("let n = 1 + x;", "let n = 2 + y;"), None);
-        assert_eq!(integer_changes("let n = 101;", "let n = 202;"), None);
-        assert_eq!(integer_changes("let n = 12;", "let n = 12;"), None);
+        assert_eq!(integer_changes("let n = 1 + x;", "let n = 2 + y;"), vec![]);
+        assert_eq!(integer_changes("let n = 101;", "let n = 202;"), vec![]);
+        assert_eq!(integer_changes("let n = 12;", "let n = 12;"), vec![]);
     }
 }
