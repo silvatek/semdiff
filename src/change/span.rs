@@ -696,6 +696,11 @@ impl Change for ConstantChanged {
         Some((&self.old_value, &self.new_value))
     }
 
+    fn covered(&self) -> Option<(usize, usize)> {
+        let end = self.position.checked_add(self.old_value.len())?;
+        Some((self.position, end))
+    }
+
     fn old_ranges(
         &self,
         _path: &str,

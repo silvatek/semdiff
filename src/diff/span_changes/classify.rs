@@ -1,21 +1,22 @@
 //! Integer changes read from the changed spans on one line.
 //!
 //! Each changed span widens through digits, and through a minus when that
-//! minus starts the number. When every span is an integer and those widened
-//! spans do not cover the same characters, the line is those integer changes.
+//! minus starts the number. When every span is an integer and those changes
+//! do not cover the same bytes of the old line, the line is those integer
+//! changes.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use crate::change::{ChangeList, ConstantChanged, Scope};
+use crate::change::{Change, ChangeList, ConstantChanged, Scope};
 
-use super::{find_changed_spans, Classification, Edge, Span};
+use super::{find_changed_spans, Edge, Span};
 
 /// The integer changes for the changed spans on one line.
 ///
 /// `scope` names that line in the old file. `new_line_number` is the same line
 /// in the new file. The list is empty when a span is not an integer, when two
-/// widened spans cover the same characters, or when the lines have no changed
-/// spans.
+/// changes cover the same bytes of the old line, or when the lines have no
+/// changed spans.
 pub(crate) fn classify_spans(
     original_text: &str,
     new_text: &str,
@@ -24,35 +25,15 @@ pub(crate) fn classify_spans(
 ) -> ChangeList {
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
-    let mut old_ranges = Vec::new();
-    let mut new_ranges = Vec::new();
     for span in &spans {
-        let Some((change, old_range, new_range)) = classify_span(original_text, new_text, span)
+        let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number)
         else {
             return ChangeList::new();
         };
-        if covers(&old_ranges, &old_range) || covers(&new_ranges, &new_range) {
-            return ChangeList::new();
-        }
-        let position = old_range.start;
-        old_ranges.push(old_range);
-        new_ranges.push(new_range);
-        let Classification::Constant {
-            old_value,
-            new_value,
-            occurrence,
-        } = change
-        else {
-            return ChangeList::new();
-        };
-        changes.add(ConstantChanged::new(
-            scope.clone(),
-            new_line_number,
-            old_value,
-            new_value,
-            occurrence,
-            position,
-        ));
+        changes.add_record(change);
+    }
+    if overlaps(&changes) {
+        return ChangeList::new();
     }
     changes
 }
@@ -64,12 +45,10 @@ fn classify_span(
     old_line: &str,
     new_line: &str,
     span: &Span<'_>,
-) -> Option<(
-    Classification,
-    std::ops::Range<usize>,
-    std::ops::Range<usize>,
-)> {
-    try_integer(old_line, new_line, span)
+    scope: &Scope,
+    new_line_number: usize,
+) -> Option<Box<dyn Change>> {
+    try_integer(old_line, new_line, span, scope, new_line_number)
 }
 
 /// The integer on both sides of one span, when both sides are an integer.
@@ -80,11 +59,9 @@ fn try_integer(
     old_line: &str,
     new_line: &str,
     span: &Span<'_>,
-) -> Option<(
-    Classification,
-    std::ops::Range<usize>,
-    std::ops::Range<usize>,
-)> {
+    scope: &Scope,
+    new_line_number: usize,
+) -> Option<Box<dyn Change>> {
     let old = super::widen(span, |character, grown, edge| {
         is_integer_character(span.line, character, &grown, edge)
     })?;
@@ -102,15 +79,34 @@ fn try_integer(
     }
     let digits_at = old.start + old_value.find(|character: char| character.is_ascii_digit())?;
     let occurrence = occurrence_of_digits(old_line, digits_at)?;
-    Some((
-        Classification::Constant {
-            old_value: old_value.to_string(),
-            new_value: new_value.to_string(),
-            occurrence,
-        },
-        old.range(),
-        new.range(),
-    ))
+    Some(Box::new(ConstantChanged::new(
+        scope.clone(),
+        new_line_number,
+        old_value.to_string(),
+        new_value.to_string(),
+        occurrence,
+        old.start,
+    )))
+}
+
+/// Whether two changes cover the same bytes of the old line.
+///
+/// A change that does not record where it starts is not compared.
+fn overlaps(changes: &ChangeList) -> bool {
+    let mut places = Vec::new();
+    for change in changes {
+        let Some((start, end)) = change.covered() else {
+            continue;
+        };
+        if places
+            .iter()
+            .any(|&(found_start, found_end)| found_start < end && start < found_end)
+        {
+            return true;
+        }
+        places.push((start, end));
+    }
+    false
 }
 
 /// Whether `character` can sit in an integer at `edge`.
@@ -159,13 +155,6 @@ fn is_leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>)
                 && !matches!(before, ')' | ']' | '}' | '\'' | '"' | '`')
         }
     }
-}
-
-/// Whether `range` covers a character already listed in `ranges`.
-fn covers(ranges: &[std::ops::Range<usize>], range: &std::ops::Range<usize>) -> bool {
-    ranges
-        .iter()
-        .any(|found| found.start < range.end && range.start < found.end)
 }
 
 /// The byte offset of `text` inside `line`.
@@ -357,6 +346,33 @@ mod tests {
                 2,
                 19
             )]
+        );
+        assert_eq!(
+            integer_changes(
+                "src/main.rs",
+                4,
+                4,
+                "let a = 12; let b = 34;",
+                "let a = 13; let b = 35;"
+            ),
+            vec![
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "12".to_string(),
+                    "13".to_string(),
+                    1,
+                    8
+                ),
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "34".to_string(),
+                    "35".to_string(),
+                    2,
+                    20
+                )
+            ]
         );
     }
 
