@@ -176,18 +176,23 @@ fn spans_from<'a>(lines: &LineInfo<'a>, steps: &[Step]) -> Vec<Span<'a>> {
     let mut span = None;
     for step in steps {
         if *step == Step::Same {
-            if let Some(closed) = span.take() {
-                spans.push(closed);
-            }
+            add_span(&mut spans, &mut span);
         } else {
             grow_span(&mut span, lines, *step, old_index, new_index);
         }
         consume(*step, &mut old_index, &mut new_index);
     }
+    add_span(&mut spans, &mut span);
+    spans
+}
+
+/// Appends the held span to the list.
+///
+/// An empty run adds nothing.
+fn add_span<'a>(spans: &mut Vec<Span<'a>>, span: &mut Option<Span<'a>>) {
     if let Some(closed) = span.take() {
         spans.push(closed);
     }
-    spans
 }
 
 /// Adds the characters `step` took to the current span.
