@@ -81,52 +81,47 @@ fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
     trace(lines, &costs)
 }
 
-/// The borrowed cost of aligning each pair of prefixes.
-type Costs<'a> = &'a [Vec<usize>];
+/// The cost of aligning each pair of prefixes.
+struct Costs {
+    rows: Vec<Vec<usize>>,
+}
 
 /// The cost of aligning each pair of prefixes.
-fn alignment_costs(lines: &LineInfo<'_>) -> Vec<Vec<usize>> {
-    let mut costs = vec![vec![0; lines.new_chars.len() + 1]; lines.old_chars.len() + 1];
-    for (old_index, row) in costs.iter_mut().enumerate() {
+fn alignment_costs(lines: &LineInfo<'_>) -> Costs {
+    let mut costs = Costs {
+        rows: vec![vec![0; lines.new_chars.len() + 1]; lines.old_chars.len() + 1],
+    };
+    for (old_index, row) in costs.rows.iter_mut().enumerate() {
         row[0] = old_index;
     }
-    for (new_index, cost) in costs[0].iter_mut().enumerate() {
+    for (new_index, cost) in costs.rows[0].iter_mut().enumerate() {
         *cost = new_index;
     }
     for old_index in 1..=lines.old_chars.len() {
         for new_index in 1..=lines.new_chars.len() {
-            costs[old_index][new_index] = prefix_cost(lines, &costs, old_index, new_index);
+            let cost = prefix_cost(lines, &costs, old_index, new_index);
+            costs.rows[old_index][new_index] = cost;
         }
     }
     costs
 }
 
 /// The cost of the prefixes that end at these indexes.
-fn prefix_cost(
-    lines: &LineInfo<'_>,
-    costs: Costs<'_>,
-    old_index: usize,
-    new_index: usize,
-) -> usize {
+fn prefix_cost(lines: &LineInfo<'_>, costs: &Costs, old_index: usize, new_index: usize) -> usize {
     let replace = replace_cost(lines, costs, old_index, new_index);
-    let remove = costs[old_index - 1][new_index] + 1;
-    let add = costs[old_index][new_index - 1] + 1;
+    let remove = costs.rows[old_index - 1][new_index] + 1;
+    let add = costs.rows[old_index][new_index - 1] + 1;
     replace.min(remove).min(add)
 }
 
 /// The cost of taking both characters at these indexes.
-fn replace_cost(
-    lines: &LineInfo<'_>,
-    costs: Costs<'_>,
-    old_index: usize,
-    new_index: usize,
-) -> usize {
+fn replace_cost(lines: &LineInfo<'_>, costs: &Costs, old_index: usize, new_index: usize) -> usize {
     let changed = usize::from(lines.old_chars[old_index - 1] != lines.new_chars[new_index - 1]);
-    costs[old_index - 1][new_index - 1] + changed
+    costs.rows[old_index - 1][new_index - 1] + changed
 }
 
 /// The alignment that produces `costs`, from the start of both lines.
-fn trace(lines: &LineInfo<'_>, costs: Costs<'_>) -> Vec<Step> {
+fn trace(lines: &LineInfo<'_>, costs: &Costs) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut old_index = lines.old_chars.len();
     let mut new_index = lines.new_chars.len();
@@ -140,7 +135,7 @@ fn trace(lines: &LineInfo<'_>, costs: Costs<'_>) -> Vec<Step> {
 /// The step that ends at these indexes.
 fn next_step(
     lines: &LineInfo<'_>,
-    costs: Costs<'_>,
+    costs: &Costs,
     old_index: &mut usize,
     new_index: &mut usize,
 ) -> Step {
@@ -150,7 +145,9 @@ fn next_step(
         *new_index -= 1;
         return if same { Step::Same } else { Step::Change };
     }
-    if *old_index > 0 && costs[*old_index][*new_index] == costs[*old_index - 1][*new_index] + 1 {
+    if *old_index > 0
+        && costs.rows[*old_index][*new_index] == costs.rows[*old_index - 1][*new_index] + 1
+    {
         *old_index -= 1;
         return Step::Removed;
     }
@@ -159,10 +156,10 @@ fn next_step(
 }
 
 /// Whether the cheapest alignment takes both characters at these indexes.
-fn took_both(lines: &LineInfo<'_>, costs: Costs<'_>, old_index: usize, new_index: usize) -> bool {
+fn took_both(lines: &LineInfo<'_>, costs: &Costs, old_index: usize, new_index: usize) -> bool {
     old_index > 0
         && new_index > 0
-        && costs[old_index][new_index] == replace_cost(lines, costs, old_index, new_index)
+        && costs.rows[old_index][new_index] == replace_cost(lines, costs, old_index, new_index)
 }
 
 /// The spans for the runs of steps that differ.
