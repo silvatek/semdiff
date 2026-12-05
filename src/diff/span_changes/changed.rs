@@ -22,6 +22,13 @@
 
 use super::Span;
 
+/// The changed stretches on one paired line, as character spans.
+pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
+    let lines = LineInfo::new(old_line, new_line);
+    let steps = alignment(&lines);
+    spans_from(&lines, &steps)
+}
+
 /// Both copies of one paired line, as text, characters, and byte offsets.
 struct LineInfo<'a> {
     old_line: &'a str,
@@ -44,13 +51,6 @@ impl<'a> LineInfo<'a> {
             new_chars: new_line.chars().collect(),
         }
     }
-}
-
-/// The changed stretches on one paired line, as character spans.
-pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
-    let lines = LineInfo::new(old_line, new_line);
-    let steps = alignment(&lines);
-    spans_from(&lines, &steps)
 }
 
 /// Whether one character was kept, replaced, removed, or added.
