@@ -1,17 +1,22 @@
 //! The changed stretches on one paired line, as character spans.
 //!
-//! The two lines are paired one character at a time. The cost of each pair of
-//! prefixes is counted first: how many characters must be added, removed, or
-//! replaced to turn that much of the old line into that much of the new line.
-//! Alignment then keeps the pairing whose cost is smallest, so characters that
-//! are the same on both lines fall between the stretches. Trace reads that
-//! pairing from the end of both lines back to the start, one step at a time,
-//! and turns the steps around so they run from the left. Consume walks those
-//! steps from the left and moves past the characters each step has taken. A
-//! run of steps that add, remove, or replace characters becomes one span,
+//! The two lines are paired one character at a time.
+//!
+//! 1. The cost of each pair of prefixes is counted first: how many characters
+//!    must be added, removed, or replaced to turn that much of the old line
+//!    into that much of the new line.
+//! 2. Alignment then keeps the pairing whose cost is smallest, so characters
+//!    that are the same on both lines fall between the stretches.
+//! 3. Trace reads that pairing from the end of both lines back to the start,
+//!    one step at a time, and turns the steps around so they run from the left.
+//! 4. Consume walks those steps from the left and moves past the characters
+//!    each step has taken.
+//!
+//! A run of steps that add, remove, or replace characters becomes one span,
 //! closed when a character is kept or the lines end. The span holds the old
-//! characters and the new characters. Inserted text has an empty old side.
-//! Deleted text has an empty new side.
+//! characters and the new characters.
+//!
+//! Inserted text has an empty old side. Deleted text has an empty new side.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
