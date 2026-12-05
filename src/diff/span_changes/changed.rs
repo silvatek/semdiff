@@ -5,8 +5,6 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use std::ops::Range;
-
 use super::Span;
 
 /// The changed stretches on one paired line, as character spans.
@@ -14,30 +12,12 @@ use super::Span;
 /// A later step widens each span for one kind of change. A file with no
 /// dialect still has spans.
 pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
-    stretches(old_line, new_line)
-        .into_iter()
-        .map(|stretch| span_for(old_line, new_line, stretch))
-        .collect()
-}
-
-/// One changed stretch, with the old text and the new text.
-///
-/// Inserted text has an empty old side. Deleted text has an empty new side.
-fn span_for<'a>(old_line: &'a str, new_line: &'a str, stretch: Stretch) -> Span<'a> {
-    Span {
-        line: old_line,
-        start: stretch.old.start,
-        original_text: Some(&old_line[stretch.old]),
-        new_text: Some(&new_line[stretch.new]),
-        in_string: false,
-        in_comment: false,
-    }
-}
-
-/// The old and new byte ranges of one changed stretch.
-struct Stretch {
-    old: Range<usize>,
-    new: Range<usize>,
+    let old_offsets = character_offsets(old_line);
+    let new_offsets = character_offsets(new_line);
+    let old_chars: Vec<char> = old_line.chars().collect();
+    let new_chars: Vec<char> = new_line.chars().collect();
+    let steps = alignment(&old_chars, &new_chars);
+    spans_from(old_line, new_line, &steps, &old_offsets, &new_offsets)
 }
 
 /// Whether one character was kept, replaced, removed, or added.
@@ -51,16 +31,6 @@ enum Step {
     Removed,
     /// The character is only on the new line.
     Added,
-}
-
-/// The changed stretches, in order, as byte ranges on each line.
-fn stretches(old_line: &str, new_line: &str) -> Vec<Stretch> {
-    let old_offsets = character_offsets(old_line);
-    let new_offsets = character_offsets(new_line);
-    let old_chars: Vec<char> = old_line.chars().collect();
-    let new_chars: Vec<char> = new_line.chars().collect();
-    let steps = alignment(&old_chars, &new_chars);
-    stretches_from(&steps, &old_offsets, &new_offsets)
 }
 
 /// The byte offset of each character in `line`, followed by `line`'s length.
@@ -176,17 +146,25 @@ fn took_both(
             == replace_cost(costs, old_chars, new_chars, old_index, new_index)
 }
 
-/// The runs of steps that are not [`Step::Same`].
-fn stretches_from(steps: &[Step], old_offsets: &[usize], new_offsets: &[usize]) -> Vec<Stretch> {
+/// The spans for the runs of steps that differ.
+fn spans_from<'a>(
+    old_line: &'a str,
+    new_line: &'a str,
+    steps: &[Step],
+    old_offsets: &[usize],
+    new_offsets: &[usize],
+) -> Vec<Span<'a>> {
     let mut found = Vec::new();
     let mut old_index = 0;
     let mut new_index = 0;
     let mut open = None;
     for step in steps {
         if *step == Step::Same {
-            push_stretch(
+            push_span(
                 &mut found,
                 &mut open,
+                old_line,
+                new_line,
                 old_index,
                 new_index,
                 old_offsets,
@@ -197,9 +175,11 @@ fn stretches_from(steps: &[Step], old_offsets: &[usize], new_offsets: &[usize]) 
         }
         consume(*step, &mut old_index, &mut new_index);
     }
-    push_stretch(
+    push_span(
         &mut found,
         &mut open,
+        old_line,
+        new_line,
         old_index,
         new_index,
         old_offsets,
@@ -208,10 +188,14 @@ fn stretches_from(steps: &[Step], old_offsets: &[usize], new_offsets: &[usize]) 
     found
 }
 
-/// Records `open` and clears it.
-fn push_stretch(
-    found: &mut Vec<Stretch>,
+/// Records the open stretch as one span and clears it.
+///
+/// Inserted text has an empty old side. Deleted text has an empty new side.
+fn push_span<'a>(
+    found: &mut Vec<Span<'a>>,
     open: &mut Option<(usize, usize)>,
+    old_line: &'a str,
+    new_line: &'a str,
     old_index: usize,
     new_index: usize,
     old_offsets: &[usize],
@@ -220,9 +204,17 @@ fn push_stretch(
     let Some((old_from, new_from)) = open.take() else {
         return;
     };
-    found.push(Stretch {
-        old: old_offsets[old_from]..old_offsets[old_index],
-        new: new_offsets[new_from]..new_offsets[new_index],
+    let old_start = old_offsets[old_from];
+    let old_end = old_offsets[old_index];
+    let new_start = new_offsets[new_from];
+    let new_end = new_offsets[new_index];
+    found.push(Span {
+        line: old_line,
+        start: old_start,
+        original_text: Some(&old_line[old_start..old_end]),
+        new_text: Some(&new_line[new_start..new_end]),
+        in_string: false,
+        in_comment: false,
     });
 }
 
