@@ -28,18 +28,15 @@ pub(crate) fn classify_spans(
     }
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
-    let mut integers = true;
     for span in &spans {
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
             changes.add_record(change);
-        } else {
-            integers = false;
         }
     }
-    if !integers || changes.is_empty() || overlaps(&changes) {
-        modified_line(original_text, new_text, scope, new_line_number)
-    } else {
+    if changes.len() == spans.len() && !changes.is_empty() && !overlaps(&changes) {
         changes
+    } else {
+        modified_line(original_text, new_text, scope, new_line_number)
     }
 }
 
