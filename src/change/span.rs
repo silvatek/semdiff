@@ -737,7 +737,7 @@ impl Change for ConstantChanged {
         self.spans
     }
 
-    fn collapse_span(&mut self) {
+    fn increment_spans(&mut self) {
         self.spans += 1;
     }
 

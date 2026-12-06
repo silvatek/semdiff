@@ -33,7 +33,7 @@ pub(crate) fn classify_spans(
     for span in &spans {
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
             if let Some(index) = find_duplicate(&changes, change.as_ref()) {
-                changes.get_mut(index).collapse_span();
+                changes.get_mut(index).increment_spans();
             } else {
                 changes.add_record(change);
             }

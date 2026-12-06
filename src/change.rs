@@ -182,7 +182,7 @@ pub(crate) trait Change {
     }
 
     /// Counts one more span that widened to this change.
-    fn collapse_span(&mut self) {}
+    fn increment_spans(&mut self) {}
 
     /// The category and identifier of a named block, when this change records one.
     fn named_block(&self) -> Option<NamedBlock<'_>> {
