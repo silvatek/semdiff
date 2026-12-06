@@ -83,9 +83,9 @@ fn modified_line(
 
 /// The change for one changed span.
 ///
-/// A span inside a string or a comment does not classify. Otherwise an integer
-/// is tried, then a boolean. `None` from a kind means the span is not that
-/// kind. A span that is neither does not classify.
+/// A span inside a string or a comment does not classify. Otherwise each kind
+/// is tried in order. `None` means the span is not that kind. A span that
+/// matches none of them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
@@ -95,8 +95,13 @@ fn classify_span(
     if span_inside_string_or_comment(scope.path(), span.line, new_line, span) {
         return None;
     }
-    try_integer(span, scope, new_line, new_line_number)
-        .or_else(|| try_boolean(span, scope, new_line, new_line_number))
+    let classifiers = [try_integer, try_boolean];
+    for change in classifiers {
+        if let Some(record) = change(span, scope, new_line, new_line_number) {
+            return Some(record);
+        }
+    }
+    None
 }
 
 /// Whether either side of `span` lies inside a string or a comment.
