@@ -1,10 +1,10 @@
 //! Changes read from the changed spans on one line.
 //!
-//! Each changed span is classified on its own. When every span classifies
-//! as the same kind of change at the same place, the line is that one change.
-//! When every span classifies and the changes do not cover the same bytes,
-//! the line is those changes. Anything else on two different lines is one
-//! modification.
+//! Each changed span is classified on its own. A span that widens to the
+//! same kind of change at the same place as one already kept is counted on
+//! that change. When every span classifies and the changes do not cover the
+//! same bytes, the line is those changes. Anything else on two different
+//! lines is one modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
@@ -15,9 +15,9 @@ use super::{find_changed_spans, Edge, Span};
 /// The changes for the changed spans on one line.
 ///
 /// `scope` names that line in the old file. `new_line_number` is that line in
-/// the new file. The list is empty when the two texts are the same. Spans
-/// that classify as one repeated change are that change. Spans that do not
-/// all classify, and other changes that cover the same bytes, are one
+/// the new file. The list is empty when the two texts are the same. A span
+/// that widens to a change already kept is counted on that change. Spans
+/// that do not all classify, and changes that cover the same bytes, are one
 /// modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
@@ -30,18 +30,18 @@ pub(crate) fn classify_spans(
     }
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
+    let mut classified = 0;
     for span in &spans {
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
-            changes.add_record(change);
+            classified += 1;
+            if let Some(index) = kept_index(&changes, change.as_ref()) {
+                changes.get_mut(index).collapse_span();
+            } else {
+                changes.add_record(change);
+            }
         }
     }
-    if changes.len() == spans.len() && repeated_change(&changes) {
-        while changes.len() > 1 {
-            changes.remove(1);
-        }
-        return changes;
-    }
-    if changes.len() == spans.len() && !overlaps(&changes) {
+    if classified == spans.len() && !overlaps(&changes) {
         changes
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
@@ -119,21 +119,15 @@ fn try_integer(
     )))
 }
 
-/// Whether every change is the same kind and starts at the same place.
+/// The kept change a widened span repeats, when one is already in the list.
 ///
-/// The spans widened to one change. A change that does not record where it
-/// starts is not that change.
-fn repeated_change(changes: &ChangeList) -> bool {
-    let mut records = changes.into_iter();
-    let Some(first) = records.next() else {
-        return false;
-    };
-    let Some(place) = first.covered().map(|(start, _)| start) else {
-        return false;
-    };
-    let kind = first.kind();
-    records.all(|change| {
-        change.kind() == kind && change.covered().is_some_and(|(start, _)| start == place)
+/// The match is the same kind of change starting at the same place. A change
+/// that does not record where it starts is not a match.
+fn kept_index(changes: &ChangeList, change: &dyn Change) -> Option<usize> {
+    let place = change.covered().map(|(start, _)| start)?;
+    let kind = change.kind();
+    changes.into_iter().position(|kept| {
+        kept.kind() == kind && kept.covered().is_some_and(|(start, _)| start == place)
     })
 }
 
@@ -470,17 +464,24 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_integers_are_one_modified_line() {
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                8,
-                9,
-                "let a = 101; let b = 5;",
-                "let a = 202; let b = 6;"
-            ),
-            ("src/main.rs".into(), 8, 9, "let a = 202; let b = 6;".into())
+    fn classify_spans_lists_each_place() {
+        let found = classify_spans(
+            "let a = 101; let b = 5;",
+            "let a = 202; let b = 6;",
+            &Scope::line("src/main.rs", 8),
+            9,
         );
+        assert_eq!(found.len(), 2);
+        let first = &found[0];
+        assert_eq!(first.kind(), "constant-changed");
+        assert_eq!(first.replaced_text(), Some(("101", "202")));
+        assert_eq!(recorded_detail(first, "position"), 8);
+        assert_eq!(first.spans(), 2);
+        let second = &found[1];
+        assert_eq!(second.kind(), "constant-changed");
+        assert_eq!(second.replaced_text(), Some(("5", "6")));
+        assert_eq!(recorded_detail(second, "occurrence"), 2);
+        assert_eq!(second.spans(), 1);
     }
 
     #[test]
@@ -499,6 +500,7 @@ mod tests {
         assert_eq!(change.replaced_text(), Some(("12", "13")));
         assert_eq!(recorded_detail(change, "occurrence"), 1);
         assert_eq!(recorded_detail(change, "position"), 8);
+        assert_eq!(change.spans(), 1);
     }
 
     #[test]
@@ -536,25 +538,10 @@ mod tests {
         assert_eq!(change.replaced_text(), Some(("101", "202")));
         assert_eq!(recorded_detail(change, "occurrence"), 1);
         assert_eq!(recorded_detail(change, "position"), 8);
-    }
-
-    #[test]
-    fn classify_spans_lists_one_modified_line_for_an_overlap() {
-        let found = classify_spans(
-            "let a = 101; let b = 5;",
-            "let a = 202; let b = 6;",
-            &Scope::line("src/main.rs", 8),
-            9,
-        );
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        assert_eq!(change.scope().as_str(), "src/main.rs");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (8, 9));
-        assert_eq!(edit.text(), Some("let a = 202; let b = 6;"));
-        assert!(!edit.is_comment());
-        assert!(!edit.is_whitespace());
+        assert_eq!(change.spans(), 2);
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert!(!details.contains("spans"));
     }
 
     #[test]

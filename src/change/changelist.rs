@@ -106,6 +106,11 @@ impl ChangeList {
         self.changes.is_empty()
     }
 
+    /// The change at `index`.
+    pub(crate) fn get_mut(&mut self, index: usize) -> &mut dyn Change {
+        self.changes[index].as_mut()
+    }
+
     /// Lends the change at `index` and the change after it.
     ///
     /// `decide` can ask the first change whether it absorbs the second. The

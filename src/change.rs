@@ -176,6 +176,14 @@ pub(crate) trait Change {
         None
     }
 
+    /// How many spans widened to this change, including the one kept.
+    fn spans(&self) -> usize {
+        1
+    }
+
+    /// Counts one more span that widened to this change.
+    fn collapse_span(&mut self) {}
+
     /// The category and identifier of a named block, when this change records one.
     fn named_block(&self) -> Option<NamedBlock<'_>> {
         None
