@@ -177,7 +177,6 @@ pub(crate) trait Change {
     }
 
     /// How many spans widened to this change, including the one kept.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn spans(&self) -> usize {
         1
     }

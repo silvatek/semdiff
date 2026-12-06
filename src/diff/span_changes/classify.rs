@@ -30,10 +30,8 @@ pub(crate) fn classify_spans(
     }
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
-    let mut classified = 0;
     for span in &spans {
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
-            classified += 1;
             if let Some(index) = kept_index(&changes, change.as_ref()) {
                 changes.get_mut(index).collapse_span();
             } else {
@@ -41,11 +39,18 @@ pub(crate) fn classify_spans(
             }
         }
     }
-    if classified == spans.len() && !overlaps(&changes) {
+    if classified_spans(&changes) == spans.len() && !overlaps(&changes) {
         changes
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
     }
+}
+
+/// How many spans the changes classified.
+///
+/// Each change counts the spans that widened to it, including the one kept.
+fn classified_spans(changes: &ChangeList) -> usize {
+    changes.into_iter().map(|change| change.spans()).sum()
 }
 
 /// The whole new line, recorded as one modification.
