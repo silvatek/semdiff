@@ -1,9 +1,10 @@
 //! Changes read from the changed spans on one line.
 //!
-//! Each changed span is classified on its own. When every span classifies,
-//! and those changes do not cover the same bytes of the old line, the line
-//! is those changes. Two different lines that do not classify that way are
-//! one modification.
+//! Each changed span is classified on its own. When every span classifies
+//! as the same kind of change at the same place, the line is that one change.
+//! When every span classifies and the changes do not cover the same bytes,
+//! the line is those changes. Anything else on two different lines is one
+//! modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
@@ -15,7 +16,8 @@ use super::{find_changed_spans, Edge, Span};
 ///
 /// `scope` names that line in the old file. `new_line_number` is that line in
 /// the new file. The list is empty when the two texts are the same. Spans
-/// that do not all classify, and changes that cover the same bytes, are one
+/// that classify as one repeated change are that change. Spans that do not
+/// all classify, and other changes that cover the same bytes, are one
 /// modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
@@ -32,6 +34,12 @@ pub(crate) fn classify_spans(
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
             changes.add_record(change);
         }
+    }
+    if changes.len() == spans.len() && repeated_change(&changes) {
+        while changes.len() > 1 {
+            changes.remove(1);
+        }
+        return changes;
     }
     if changes.len() == spans.len() && !overlaps(&changes) {
         changes
@@ -109,6 +117,24 @@ fn try_integer(
         occurrence,
         old.start,
     )))
+}
+
+/// Whether every change is the same kind and starts at the same place.
+///
+/// The spans widened to one change. A change that does not record where it
+/// starts is not that change.
+fn repeated_change(changes: &ChangeList) -> bool {
+    let mut records = changes.into_iter();
+    let Some(first) = records.next() else {
+        return false;
+    };
+    let Some(place) = first.covered().map(|(start, _)| start) else {
+        return false;
+    };
+    let kind = first.kind();
+    records.all(|change| {
+        change.kind() == kind && change.covered().is_some_and(|(start, _)| start == place)
+    })
 }
 
 /// Whether two changes cover the same bytes of the old line.
@@ -446,8 +472,14 @@ mod tests {
     #[test]
     fn overlapping_integers_are_one_modified_line() {
         assert_eq!(
-            whole_line("src/main.rs", 8, 9, "let n = 101;", "let n = 202;"),
-            ("src/main.rs".into(), 8, 9, "let n = 202;".into())
+            whole_line(
+                "src/main.rs",
+                8,
+                9,
+                "let a = 101; let b = 5;",
+                "let a = 202; let b = 6;"
+            ),
+            ("src/main.rs".into(), 8, 9, "let a = 202; let b = 6;".into())
         );
     }
 
@@ -489,10 +521,28 @@ mod tests {
     }
 
     #[test]
-    fn classify_spans_lists_one_modified_line_for_an_overlap() {
+    fn classify_spans_keeps_one_repeated_change() {
         let found = classify_spans(
             "let n = 101;",
             "let n = 202;",
+            &Scope::line("src/main.rs", 8),
+            9,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "constant-changed");
+        assert_eq!(change.scope().as_str(), "src/main.rs:8");
+        assert_eq!(change.line_edit().expect("line").position(), (8, 9));
+        assert_eq!(change.replaced_text(), Some(("101", "202")));
+        assert_eq!(recorded_detail(change, "occurrence"), 1);
+        assert_eq!(recorded_detail(change, "position"), 8);
+    }
+
+    #[test]
+    fn classify_spans_lists_one_modified_line_for_an_overlap() {
+        let found = classify_spans(
+            "let a = 101; let b = 5;",
+            "let a = 202; let b = 6;",
             &Scope::line("src/main.rs", 8),
             9,
         );
@@ -502,7 +552,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs");
         let edit = change.line_edit().expect("line");
         assert_eq!(edit.position(), (8, 9));
-        assert_eq!(edit.text(), Some("let n = 202;"));
+        assert_eq!(edit.text(), Some("let a = 202; let b = 6;"));
         assert!(!edit.is_comment());
         assert!(!edit.is_whitespace());
     }
