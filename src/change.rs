@@ -168,6 +168,22 @@ pub(crate) trait Change {
         None
     }
 
+    /// The bytes of the old line this change covers, when it records where it starts.
+    ///
+    /// The pair is the byte offset and the offset just past the old text.
+    /// `None` means this change does not record a place on the line.
+    fn covered(&self) -> Option<(usize, usize)> {
+        None
+    }
+
+    /// How many spans widened to this change, including the one kept.
+    fn spans(&self) -> usize {
+        1
+    }
+
+    /// Counts one more span that widened to this change.
+    fn increment_spans(&mut self) {}
+
     /// The category and identifier of a named block, when this change records one.
     fn named_block(&self) -> Option<NamedBlock<'_>> {
         None

@@ -629,6 +629,7 @@ impl ImportMoved {
 /// there. `new` is that line in the new file. `occurrence` is the 1-based
 /// index of that constant among the constants of its kind on the old line.
 /// `position` is the byte offset where that constant starts on the old line.
+/// `spans` is how many spans widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
     span: Scope,
     new_line: usize,
@@ -636,6 +637,7 @@ pub(crate) struct ConstantChanged {
     new_value: String,
     occurrence: usize,
     position: usize,
+    spans: usize,
 }
 
 impl ConstantChanged {
@@ -659,6 +661,7 @@ impl ConstantChanged {
             new_value,
             occurrence,
             position,
+            spans: 1,
         }
     }
 }
@@ -696,6 +699,11 @@ impl Change for ConstantChanged {
         Some((&self.old_value, &self.new_value))
     }
 
+    fn covered(&self) -> Option<(usize, usize)> {
+        let end = self.position.checked_add(self.old_value.len())?;
+        Some((self.position, end))
+    }
+
     fn old_ranges(
         &self,
         _path: &str,
@@ -723,6 +731,14 @@ impl Change for ConstantChanged {
         write_detail(document, "newvalue", &self.new_value);
         write_plain(document, "occurrence", &self.occurrence.to_string());
         write_plain(document, "position", &self.position.to_string());
+    }
+
+    fn spans(&self) -> usize {
+        self.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.spans += 1;
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

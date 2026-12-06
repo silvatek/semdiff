@@ -574,7 +574,7 @@ fn introduces_line_comment(dialect: &Dialect, line: &str) -> bool {
 ///
 /// Every line has to introduce the dialect's line comment. A file with no
 /// dialect is not a comment. An empty line is not one either.
-fn full_line_comment(path: &str, text: &str) -> bool {
+pub(crate) fn full_line_comment(path: &str, text: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;
     };
@@ -604,7 +604,7 @@ fn blank_line(path: &str, text: &str) -> bool {
 /// indentation is formatting. In Python, a leading indent change is a block
 /// boundary. Trailing space is insignificant in either reader. A file with no
 /// dialect is not whitespace. A carriage return stays part of the line.
-fn margin_whitespace(path: &str, old_line: &str, new_line: &str) -> bool {
+pub(crate) fn margin_whitespace(path: &str, old_line: &str, new_line: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;
     };
