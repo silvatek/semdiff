@@ -32,7 +32,7 @@ pub(crate) fn classify_spans(
     let mut changes = ChangeList::new();
     for span in &spans {
         if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
-            if let Some(index) = kept_index(&changes, change.as_ref()) {
+            if let Some(index) = find_duplicate(&changes, change.as_ref()) {
                 changes.get_mut(index).collapse_span();
             } else {
                 changes.add_record(change);
@@ -124,11 +124,10 @@ fn try_integer(
     )))
 }
 
-/// The kept change a widened span repeats, when one is already in the list.
+/// A kept change of the same kind at the same place.
 ///
-/// The match is the same kind of change starting at the same place. A change
-/// that does not record where it starts is not a match.
-fn kept_index(changes: &ChangeList, change: &dyn Change) -> Option<usize> {
+/// A change that does not record where it starts is not a match.
+fn find_duplicate(changes: &ChangeList, change: &dyn Change) -> Option<usize> {
     let place = change.covered().map(|(start, _)| start)?;
     let kind = change.kind();
     changes.into_iter().position(|kept| {
