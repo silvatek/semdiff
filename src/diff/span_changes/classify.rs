@@ -39,11 +39,16 @@ pub(crate) fn classify_spans(
             }
         }
     }
-    if classified_spans(&changes) == spans.len() && !overlaps(&changes) {
+    if all_spans_classified(&changes, &spans) && !overlaps(&changes) {
         changes
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
     }
+}
+
+/// Whether every changed span was classified.
+fn all_spans_classified(changes: &ChangeList, spans: &[Span<'_>]) -> bool {
+    classified_spans(changes) == spans.len()
 }
 
 /// How many spans the changes classified.
