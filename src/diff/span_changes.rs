@@ -1147,16 +1147,30 @@ fn characters_of(words: &[&str]) -> String {
 /// The listed keyword that contains `span`.
 ///
 /// The span is the starting text, one character or a longer stretch. The word
-/// grows through the characters of `keywords`. The finished word has to be
-/// one of those spellings. `use` matches the start of `useful` when `f` is
-/// not in the list. `pub2` is `pub`, because a digit is not in the list.
-pub(crate) fn keyword_at<'a>(span: &Span<'a>, keywords: &[&str]) -> Option<&'a str> {
-    let characters = characters_of(keywords);
-    let word = widen(span, characters_acceptor(&characters))?.original_text?;
-    if keywords.contains(&word) {
-        return Some(word);
+/// grows through the characters of `keywords`. The finished word matches when
+/// it is one of those spellings and the character after it does not continue
+/// the word. A character that continues an identifier, including a digit,
+/// continues the word. A spelling that is the whole word matches.
+pub(crate) fn keyword_at<'a>(
+    characters: &IdentifierCharacters,
+    span: &Span<'a>,
+    keywords: &[&str],
+) -> Option<&'a str> {
+    let word_characters = characters_of(keywords);
+    let finished = widen(span, characters_acceptor(&word_characters))?;
+    let word = finished.original_text?;
+    if !keywords.contains(&word) {
+        return None;
     }
-    None
+    let after = finished.range().end;
+    if finished.line[after..]
+        .chars()
+        .next()
+        .is_some_and(|character| characters.continues(character))
+    {
+        return None;
+    }
+    Some(word)
 }
 
 /// The listed qualifier that begins at `at`.
@@ -1628,55 +1642,116 @@ mod tests {
     }
 
     #[test]
-    fn a_keyword_grows_through_the_characters_of_its_list() {
-        let keywords = &["pub", "use"];
+    fn a_keyword_matches_when_the_next_character_does_not_continue_the_word() {
+        let characters = &RUST.identifier_characters;
+        let keywords = &["pub", "use", "true"];
         let useful = "useful";
         let span = widen(
             &Span::simple(useful, 0..1),
-            characters_acceptor(&characters_of(keywords)),
+            characters_acceptor(&characters_of(&["pub", "use"])),
         )
         .unwrap();
         assert_eq!(span.original_text, Some("use"));
-
         assert_eq!(
-            keyword_at(&Span::simple("use old::path::Item;", 0..1), keywords),
-            Some("use")
-        );
-        assert_eq!(
-            keyword_at(&Span::simple("useful tool;", 0..1), keywords),
-            Some("use")
-        );
-        let se = useful.find("se").unwrap();
-        assert_eq!(
-            keyword_at(&Span::simple(useful, se..se + 2), keywords),
-            Some("use")
-        );
-        assert_eq!(keyword_at(&Span::simple(useful, 0..4), keywords), None);
-        assert_eq!(
-            keyword_at(&Span::simple("public fn hidden() {}", 0..3), keywords),
-            Some("pub")
-        );
-        assert_eq!(
-            keyword_at(&Span::simple("pub2", 0..3), keywords),
-            Some("pub")
-        );
-        assert_eq!(
-            keyword_at(&Span::simple("pub(crate) fn hidden() {}", 0..1), keywords),
-            Some("pub")
-        );
-        assert_eq!(
-            keyword_at(&Span::simple("pub fn hidden() {}", 0..3), keywords),
-            Some("pub")
-        );
-        assert_eq!(keyword_at(&Span::simple("bus stop;", 0..3), keywords), None);
-        assert_eq!(
-            keyword_at(&Span::simple("#include <stdio.h>", 0..1), keywords),
+            keyword_at(characters, &Span::simple(useful, 0..4), keywords),
             None
         );
-        assert_eq!(keyword_at(&Span::simple("use", 0..0), keywords), None);
+
+        for keyword in *keywords {
+            assert_eq!(
+                keyword_at(characters, &Span::simple(keyword, 0..1), keywords),
+                Some(keyword)
+            );
+            assert_eq!(
+                keyword_at(characters, &Span::simple(keyword, 0..0), keywords),
+                None
+            );
+            for character in characters.continue_with.chars() {
+                let line = format!("{keyword}{character}");
+                assert_eq!(
+                    keyword_at(characters, &Span::simple(&line, 0..1), keywords),
+                    None,
+                    "{line}"
+                );
+                assert_eq!(
+                    keyword_at(characters, &Span::simple(&line, 0..keyword.len()), keywords),
+                    None,
+                    "{line}"
+                );
+                if keyword.len() >= 2 {
+                    let start = keyword.len() - 2;
+                    assert_eq!(
+                        keyword_at(
+                            characters,
+                            &Span::simple(&line, start..keyword.len()),
+                            keywords
+                        ),
+                        None,
+                        "{line}"
+                    );
+                }
+            }
+            for character in [' ', '(', ';', '.', '#', '-'] {
+                let line = format!("{keyword}{character}");
+                assert_eq!(
+                    keyword_at(characters, &Span::simple(&line, 0..1), keywords),
+                    Some(keyword)
+                );
+            }
+        }
+
+        let dollar = "pub$";
+        assert_eq!(
+            keyword_at(
+                &JAVASCRIPT.identifier_characters,
+                &Span::simple(dollar, 0..1),
+                keywords
+            ),
+            None
+        );
+        assert_eq!(
+            keyword_at(characters, &Span::simple(dollar, 0..1), keywords),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(
+                characters,
+                &Span::simple("use old::path::Item;", 0..1),
+                keywords
+            ),
+            Some("use")
+        );
+        assert_eq!(
+            keyword_at(
+                characters,
+                &Span::simple("pub(crate) fn hidden() {}", 0..1),
+                keywords
+            ),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(
+                characters,
+                &Span::simple("pub fn hidden() {}", 0..3),
+                keywords
+            ),
+            Some("pub")
+        );
+        assert_eq!(
+            keyword_at(characters, &Span::simple("bus stop;", 0..3), keywords),
+            None
+        );
+        assert_eq!(
+            keyword_at(
+                characters,
+                &Span::simple("#include <stdio.h>", 0..1),
+                keywords
+            ),
+            None
+        );
         let one_line = Span::simple("pub fn", 0..3);
         assert!(one_line.new_text.is_none());
-        assert_eq!(keyword_at(&one_line, keywords), Some("pub"));
+        assert_eq!(keyword_at(characters, &one_line, keywords), Some("pub"));
     }
 
     #[test]
