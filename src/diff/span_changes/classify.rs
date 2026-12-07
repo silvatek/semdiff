@@ -174,7 +174,7 @@ fn try_integer(
 /// A boolean constant replacing a boolean constant on one span.
 ///
 /// `None` means this span is not that boolean. A boolean is a whole name the
-/// dialect lists, and the name sits outside a string and a comment.
+/// dialect lists.
 fn try_boolean(
     span: &Span<'_>,
     scope: &Scope,
@@ -189,19 +189,6 @@ fn try_boolean(
     let new = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
     let old_value = old.original_text?;
     let new_value = new.original_text?;
-    if inside_string_or_comment(
-        dialect,
-        old.line,
-        old.original_start,
-        old.original_start + old_value.len(),
-    ) || inside_string_or_comment(
-        dialect,
-        grown.line,
-        new.original_start,
-        new.original_start + new_value.len(),
-    ) {
-        return None;
-    }
     let occurrence = occurrence_of_boolean(path, dialect, span.line, old.original_start)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
