@@ -184,10 +184,9 @@ fn try_boolean(
     let path = scope.path();
     let dialect = dialect_for_path(path)?;
     let characters = &dialect.identifier_characters;
-    let spellings = dialect.boolean_constants;
-    let old = super::keyword_at(characters, span, spellings)?;
+    let old = super::keyword_at(characters, span, dialect.boolean_constants)?;
     let grown = replacement_span(new_line, span)?;
-    let new = super::keyword_at(characters, &grown, spellings)?;
+    let new = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
     let old_value = old.original_text?;
     let new_value = new.original_text?;
     if inside_string_or_comment(
