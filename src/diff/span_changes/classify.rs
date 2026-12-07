@@ -1,14 +1,16 @@
 //! Changes read from the changed spans on one line.
 //!
-//! Each changed span is classified on its own. A span that widens to the
-//! same kind of change at the same place as one already kept is counted on
-//! that change. When every span classifies and the changes do not cover the
-//! same bytes, the line is those changes. Anything else on two different
-//! lines is one modification.
+//! Each changed span is classified on its own. A span inside a string or a
+//! comment does not classify. A span that widens to the same kind of change
+//! at the same place as one already kept is counted on that change. When
+//! every span classifies and the changes do not cover the same bytes, the
+//! line is those changes. Anything else on two different lines is one
+//! modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{Change, ChangeList, ConstantChanged, LineModified, Scope};
+use crate::dialect::{dialect_for_path, Dialect};
 
 use super::{find_changed_spans, Edge, Span};
 
@@ -81,7 +83,8 @@ fn modified_line(
 
 /// The change for one changed span.
 ///
-/// `None` means the span does not classify.
+/// A span inside a string or a comment does not classify. Otherwise the span
+/// is tried as an integer. `None` means it is not that integer.
 fn classify_span(
     old_line: &str,
     new_line: &str,
@@ -89,7 +92,40 @@ fn classify_span(
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
+    if span_inside_string_or_comment(scope.path(), old_line, new_line, span) {
+        return None;
+    }
     try_integer(old_line, new_line, span, scope, new_line_number)
+}
+
+/// Whether either side of `span` lies inside a string or a comment.
+///
+/// A file with no dialect has neither.
+fn span_inside_string_or_comment(
+    path: &str,
+    old_line: &str,
+    new_line: &str,
+    span: &Span<'_>,
+) -> bool {
+    let Some(dialect) = dialect_for_path(path) else {
+        return false;
+    };
+    if inside_string_or_comment(dialect, old_line, span.start, span.range().end) {
+        return true;
+    }
+    let Some(text) = span.new_text else {
+        return false;
+    };
+    let Some(start) = offset_in(new_line, text) else {
+        return false;
+    };
+    inside_string_or_comment(dialect, new_line, start, start + text.len())
+}
+
+/// Whether `line[start..end]` lies inside a string or a comment.
+fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: usize) -> bool {
+    super::span_in_string(dialect, line, start, end)
+        || super::span_in_comment(dialect, line, start, end)
 }
 
 /// An integer replacing an integer on one span.
@@ -418,6 +454,51 @@ mod tests {
                 )
             ]
         );
+        assert_eq!(
+            integer_changes("src/main.rs", 3, 3, "let n = 1; // 9", "let n = 2; // 9"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "1".to_string(),
+                "2".to_string(),
+                1,
+                8
+            )]
+        );
+        assert_eq!(
+            integer_changes(
+                "src/main.rs",
+                4,
+                4,
+                "/* 9 */ let n = 1;",
+                "/* 9 */ let n = 2;"
+            ),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "1".to_string(),
+                "2".to_string(),
+                2,
+                16
+            )]
+        );
+        assert_eq!(
+            integer_changes(
+                "src/main.rs",
+                5,
+                6,
+                "let s = \"1\"; let n = 9;",
+                "let s = \"1\"; let n = 10;"
+            ),
+            vec![(
+                "src/main.rs:5".to_string(),
+                6,
+                "9".to_string(),
+                "10".to_string(),
+                2,
+                21
+            )]
+        );
     }
 
     /// The file, the old line, the new line, and the new text of one modified line.
@@ -470,6 +551,42 @@ mod tests {
             whole_line("src/main.rs", 4, 5, "let n = 1 + x;", "let n = 2 + y;"),
             ("src/main.rs".into(), 4, 5, "let n = 2 + y;".into())
         );
+        assert_eq!(
+            whole_line("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
+            ("src/main.rs".into(), 8, 8, "let s = \"10\";".into())
+        );
+        assert_eq!(
+            whole_line("calc.py", 9, 9, "s = '''1'''", "s = '''2'''"),
+            ("calc.py".into(), 9, 9, "s = '''2'''".into())
+        );
+        assert_eq!(
+            whole_line("src/main.js", 10, 10, "const s = '12';", "const s = '13';"),
+            ("src/main.js".into(), 10, 10, "const s = '13';".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 11, 11, "/* 12 */", "/* 13 */"),
+            ("src/main.rs".into(), 11, 11, "/* 13 */".into())
+        );
+    }
+
+    #[test]
+    fn a_span_inside_a_line_comment_is_modified() {
+        let found = classify_spans("// 9", "// 10", &Scope::line("src/main.rs", 5), 6);
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.position(), (5, 6));
+        assert_eq!(edit.text(), Some("// 10"));
+        assert!(edit.is_comment());
+
+        let found = classify_spans("# 1", "# 2", &Scope::line("calc.py", 7), 7);
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.text(), Some("# 2"));
+        assert!(edit.is_comment());
     }
 
     #[test]
