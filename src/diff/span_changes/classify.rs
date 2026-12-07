@@ -183,15 +183,13 @@ fn try_boolean(
 ) -> Option<Box<dyn Change>> {
     let path = scope.path();
     let dialect = dialect_for_path(path)?;
-    let old = widen_name(dialect, span)?;
-    let grown = widen_name(dialect, &replacement_span(new_line, span)?)?;
+    let characters = &dialect.identifier_characters;
+    let spellings = dialect.boolean_constants;
+    let old = super::keyword_at(characters, span, spellings)?;
+    let grown = replacement_span(new_line, span)?;
+    let new = super::keyword_at(characters, &grown, spellings)?;
     let old_value = old.original_text?;
-    let new_value = grown.original_text?;
-    if !super::constant::is_boolean(path, old_value)
-        || !super::constant::is_boolean(path, new_value)
-    {
-        return None;
-    }
+    let new_value = new.original_text?;
     if inside_string_or_comment(
         dialect,
         old.line,
@@ -200,8 +198,8 @@ fn try_boolean(
     ) || inside_string_or_comment(
         dialect,
         grown.line,
-        grown.original_start,
-        grown.original_start + new_value.len(),
+        new.original_start,
+        new.original_start + new_value.len(),
     ) {
         return None;
     }
@@ -214,16 +212,6 @@ fn try_boolean(
         occurrence,
         old.original_start,
     )))
-}
-
-/// The whole name that contains `span`.
-///
-/// `None` means the span is not part of a name.
-fn widen_name<'a>(dialect: &Dialect, span: &Span<'a>) -> Option<Span<'a>> {
-    super::widen(
-        span,
-        super::name_acceptor(&dialect.identifier_characters, span.line),
-    )
 }
 
 /// The other line's copy of a changed span.
