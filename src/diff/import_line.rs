@@ -3,7 +3,7 @@
 //! A dialect lists the keywords that introduce an import, and where the path
 //! sits on that line. Replacing that path is how an import move is replayed.
 
-use crate::dialect::{dialect_for_path, Dialect, ImportPath, ANSI_C};
+use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters, ImportPath, ANSI_C};
 use crate::diff::span_changes::{
     character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge, Span,
 };
@@ -123,7 +123,13 @@ fn located_import<'a>(dialect: &Dialect, line: &'a str) -> Option<LocatedImport<
     let after_keyword = skipped + keyword.len();
     match dialect.import_path {
         ImportPath::AfterKeyword => remainder_path(line, after_keyword, content_end),
-        ImportPath::Module => module_path(keyword, line, after_keyword, content_end),
+        ImportPath::Module => module_path(
+            &dialect.identifier_characters,
+            keyword,
+            line,
+            after_keyword,
+            content_end,
+        ),
         ImportPath::Delimited => delimited_path(line, after_keyword, content_end),
         ImportPath::AfterFrom => string_after_from(dialect, line, after_keyword, content_end),
     }
@@ -151,6 +157,7 @@ fn remainder_path<'a>(
 
 /// The module before `import` when the keyword is `from`, otherwise the remainder.
 fn module_path<'a>(
+    characters: &IdentifierCharacters,
     keyword: &str,
     line: &'a str,
     after_keyword: usize,
@@ -162,7 +169,7 @@ fn module_path<'a>(
     let rest = &line[after_keyword..content_end];
     let start = after_keyword + (rest.len() - rest.trim_start().len());
     let body = &line[start..content_end];
-    let import_at = whole_word(body, "import", 0)?;
+    let import_at = whole_word(characters, body, "import", 0)?;
     let before = body[..import_at].trim_end();
     if before.is_empty() {
         return None;
@@ -226,7 +233,7 @@ fn string_after_from<'a>(
 ) -> Option<LocatedImport<'a>> {
     let clause = &line[after_keyword..content_end];
     let mut search = 0;
-    while let Some(at) = whole_word(clause, "from", search) {
+    while let Some(at) = whole_word(&dialect.identifier_characters, clause, "from", search) {
         let after_from = after_keyword + at + "from".len();
         if let Some(import) = quoted_path(dialect, line, after_from, content_end) {
             return Some(import);
@@ -303,13 +310,14 @@ fn import_path_len(tail: &str) -> usize {
 
 /// The import introducer that `text` starts with.
 ///
-/// The word grows through the characters of the import keywords, and the
-/// finished word has to be one of those spellings. `use` matches the start of
-/// `useful` because `f` is not in that list. ANSI C has no import keyword; its
+/// The word grows through the identifier characters, so the finished word is
+/// the whole name. It matches when that name is one of the import keywords.
+/// `use` does not match `useful`. ANSI C has no import keyword; its
 /// introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
         if let Some(keyword) = keyword_at(
+            &dialect.identifier_characters,
             &Span::simple(text, 0..seed.len_utf8()),
             dialect.import_keywords,
         ) {
@@ -327,10 +335,14 @@ fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
 
 /// The offset of `word` in `text`, at or after `from`.
 ///
-/// The match grows through the characters of `word`. A longer token matches
-/// when its next character is not one of those. `from` matches the start of
-/// `fromage`.
-fn whole_word(text: &str, word: &str, from: usize) -> Option<usize> {
+/// The match is the whole name. A longer name is not `word`. `from` does not
+/// match `fromage`.
+fn whole_word(
+    characters: &IdentifierCharacters,
+    text: &str,
+    word: &str,
+    from: usize,
+) -> Option<usize> {
     if word.is_empty() || from > text.len() {
         return None;
     }
@@ -338,8 +350,12 @@ fn whole_word(text: &str, word: &str, from: usize) -> Option<usize> {
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if text[at..].starts_with(word)
-            && keyword_at(&Span::simple(text, at..at + word.len()), &[word])
-                .is_some_and(|found| found == word)
+            && keyword_at(
+                characters,
+                &Span::simple(text, at..at + word.len()),
+                &[word],
+            )
+            .is_some_and(|found| found == word)
         {
             return Some(at);
         }
@@ -396,14 +412,6 @@ mod tests {
         assert_eq!(
             paths("pkg/app.py", "import old.pkg.name", "import new.mod.name"),
             Some(("old.pkg.name".to_string(), "new.mod.name".to_string()))
-        );
-        assert_eq!(
-            paths("src/main.rs", "useful tool;", "useful tools;"),
-            Some(("ful tool".to_string(), "ful tools".to_string()))
-        );
-        assert_eq!(
-            paths("pkg/app.py", "important = 1", "important = 2"),
-            Some(("ant = 1".to_string(), "ant = 2".to_string()))
         );
         assert_eq!(
             paths(
@@ -492,6 +500,8 @@ mod tests {
 
     #[test]
     fn a_line_that_does_not_introduce_an_import_stays_out() {
+        assert!(paths("src/main.rs", "useful tool;", "useful tools;").is_none());
+        assert!(paths("pkg/app.py", "important = 1", "important = 2").is_none());
         assert!(paths(
             "src/main.rs",
             "see old::path::Item;",

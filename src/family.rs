@@ -46,12 +46,12 @@ pub(super) struct EnclosingBlock {
 
 /// The listed qualifier that `rest` starts with.
 ///
-/// A qualifier that is a keyword grows through the characters of the listed
-/// spellings. `pub` matches `pub fn` and the `pub` at the start of `public`,
-/// because `l` is not in those spellings. A qualifier the dialect lists after
-/// that keyword extends it, so `pub(crate)` is `pub` followed by `(crate)`.
-/// A negation prefix before a negatable keyword extends the keyword back
-/// across the prefix.
+/// A qualifier that is a keyword grows through the identifier characters, so
+/// the finished word is the whole name. It matches when that name is one of
+/// the listed spellings. `pub` matches `pub fn`. `public` is a different name.
+/// A qualifier the dialect lists after that keyword extends it, so `pub(crate)`
+/// is `pub` followed by `(crate)`. A negation prefix before a negatable keyword
+/// extends the keyword back across the prefix.
 pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     listed_qualifier(dialect, rest).or_else(|| negated_qualifier(dialect, rest))
 }
@@ -60,6 +60,7 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let seed = rest.chars().next()?;
     let keyword = keyword_at(
+        &dialect.identifier_characters,
         &Span::simple(rest, 0..seed.len_utf8()),
         dialect.block_prefixes,
     )?;
@@ -84,6 +85,7 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let at = negation.prefix.len();
     let seed = rest.get(at..)?.chars().next()?;
     let keyword = keyword_at(
+        &dialect.identifier_characters,
         &Span::simple(rest, at..at + seed.len_utf8()),
         negation.keywords,
     )?;
