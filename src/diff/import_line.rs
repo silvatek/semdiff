@@ -310,10 +310,10 @@ fn import_path_len(tail: &str) -> usize {
 
 /// The import introducer that `text` starts with.
 ///
-/// The word grows through the characters of the import keywords. It matches
-/// when the finished word is one of those spellings and the next character
-/// does not continue the word. `use` does not match `useful`. ANSI C has no
-/// import keyword; its introducer is the directive `#include`.
+/// The word grows through the identifier characters, so the finished word is
+/// the whole name. It matches when that name is one of the import keywords.
+/// `use` does not match `useful`. ANSI C has no import keyword; its
+/// introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
         if let Some(keyword) = keyword_at(
@@ -335,9 +335,8 @@ fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
 
 /// The offset of `word` in `text`, at or after `from`.
 ///
-/// The match grows through the characters of `word`. The next character has
-/// to leave the word, so a character that continues an identifier does not.
-/// `from` does not match the start of `fromage`.
+/// The match is the whole name. A longer name is not `word`. `from` does not
+/// match `fromage`.
 fn whole_word(
     characters: &IdentifierCharacters,
     text: &str,

@@ -46,10 +46,9 @@ pub(super) struct EnclosingBlock {
 
 /// The listed qualifier that `rest` starts with.
 ///
-/// A qualifier that is a keyword grows through the characters of the listed
-/// spellings. It matches when the finished word is one of those spellings and
-/// the next character does not continue the word. `pub` matches `pub fn`.
-/// The `pub` at the start of `public` does not, because `l` continues the word.
+/// A qualifier that is a keyword grows through the identifier characters, so
+/// the finished word is the whole name. It matches when that name is one of
+/// the listed spellings. `pub` matches `pub fn`. `public` is a different name.
 /// A qualifier the dialect lists after that keyword extends it, so `pub(crate)`
 /// is `pub` followed by `(crate)`. A negation prefix before a negatable keyword
 /// extends the keyword back across the prefix.
