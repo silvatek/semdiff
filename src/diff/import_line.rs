@@ -102,6 +102,15 @@ pub(crate) fn replace_import_every(
     Ok(splice(line, import.start, import.end, new_path))
 }
 
+/// Where the import path sits on `line`.
+///
+/// The pair is the byte offset where the path starts and the offset just past
+/// it. `None` means the line does not introduce an import.
+pub(crate) fn import_bounds(dialect: &Dialect, line: &str) -> Option<(usize, usize)> {
+    let import = located_import(dialect, line)?;
+    Some((import.start, import.end))
+}
+
 /// The import path on one line, and where it sits.
 struct LocatedImport<'a> {
     path: &'a str,

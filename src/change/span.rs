@@ -365,11 +365,15 @@ impl IdentifierRenamed {
 /// line in the new file when the move is one line. A merged run does not
 /// record `new`, because the lines do not share one new line number. A
 /// directory scope names the directory that covers every file in the move,
-/// and apply replaces the import path in each of those files.
+/// and apply replaces the import path in each of those files. `position`, when
+/// set, is the byte offset where the path starts on the old line. `spans`
+/// counts the spans that widened to this move, including the one kept.
 pub(crate) struct ImportMoved {
     extent: Extent,
     old_path: String,
     new_path: String,
+    position: Option<usize>,
+    spans: usize,
 }
 
 impl ImportMoved {
@@ -393,7 +397,15 @@ impl ImportMoved {
             extent: Extent::Lines { span, new },
             old_path,
             new_path,
+            position: None,
+            spans: 1,
         }
+    }
+
+    /// The byte offset where this path starts on the old line.
+    pub(crate) fn starting_at(mut self, position: usize) -> Self {
+        self.position = Some(position);
+        self
     }
 
     /// A move of one import in every file under `scope`.
@@ -405,6 +417,8 @@ impl ImportMoved {
             extent: Extent::Directory { scope },
             old_path,
             new_path,
+            position: None,
+            spans: 1,
         }
     }
 
@@ -462,6 +476,20 @@ impl Change for ImportMoved {
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.old_path, &self.new_path))
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        let position = self.position?;
+        let end = position.checked_add(self.old_path.len())?;
+        Some((position, end))
+    }
+
+    fn spans(&self) -> usize {
+        self.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.spans += 1;
     }
 
     fn old_ranges(
