@@ -5,11 +5,12 @@
 //! 1. The cost of each pair of prefixes is counted first: how many characters
 //!    must be added, removed, or replaced to turn that much of the old line
 //!    into that much of the new line.
-//! 2. Alignment then keeps the pairing whose cost is smallest, so characters
-//!    that are the same on both lines fall between the spans. When two
-//!    pairings have that cost, the one with fewer spans is kept. A step is
+//! 2. Alignment then keeps the pairing whose cost is smallest. A step is
 //!    one character's place in the alignment: kept, replaced, removed, or
-//!    added.
+//!    added. A run is the steps that add, remove, or replace characters
+//!    between kept characters. Characters that are the same on both lines
+//!    fall between the runs. When two pairings have that cost, the one with
+//!    fewer runs is kept.
 //! 3. Trace reads that pairing from the end of both lines back to the start,
 //!    one step at a time, and turns the steps around so they run from the left.
 //! 4. Consume walks those steps from the left and moves past the characters
@@ -78,9 +79,9 @@ fn character_offsets(line: &str) -> Vec<usize> {
     offsets
 }
 
-/// The alignment that keeps the unchanged characters between spans.
+/// The alignment that keeps the unchanged characters between runs.
 ///
-/// Two alignments of equal cost leave the one with fewer spans.
+/// Two alignments of equal cost leave the one with fewer runs.
 fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
     let scores = prefix_scores(lines);
     trace(lines, &scores)
@@ -94,22 +95,22 @@ struct Scores {
 /// How one pair of prefixes can end.
 ///
 /// A finished alignment ends on a character kept on both lines. An open
-/// alignment ends inside a span. A later change continues an open span and
-/// starts a span after a finished alignment, so the two are counted apart.
+/// alignment ends inside a run. A later change continues an open run and
+/// starts a run after a finished alignment, so the two are counted apart.
 #[derive(Clone, Copy)]
 struct Endings {
     finished: Option<Score>,
     open: Option<Score>,
 }
 
-/// The cost and the span count of one alignment.
+/// The cost and the run count of one alignment.
 ///
 /// A character kept on both lines costs nothing. An added, removed, or
 /// replaced character costs one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Score {
     cost: usize,
-    spans: usize,
+    runs: usize,
 }
 
 /// The cheapest alignments of every pair of prefixes.
@@ -128,12 +129,12 @@ fn prefix_scores(lines: &LineInfo<'_>) -> Scores {
             original_len + 1
         ],
     };
-    scores.rows[0][0].finished = Some(Score { cost: 0, spans: 0 });
+    scores.rows[0][0].finished = Some(Score { cost: 0, runs: 0 });
     for original_index in 1..=original_len {
-        scores.rows[original_index][0] = one_span(original_index);
+        scores.rows[original_index][0] = one_run(original_index);
     }
     for updated_index in 1..=updated_len {
-        scores.rows[0][updated_index] = one_span(updated_index);
+        scores.rows[0][updated_index] = one_run(updated_index);
     }
     for original_index in 1..=original_len {
         for updated_index in 1..=updated_len {
@@ -144,13 +145,13 @@ fn prefix_scores(lines: &LineInfo<'_>) -> Scores {
     scores
 }
 
-/// One span of `count` characters, with nothing kept.
-fn one_span(count: usize) -> Endings {
+/// One run of `count` characters, with nothing kept.
+fn one_run(count: usize) -> Endings {
     Endings {
         finished: None,
         open: Some(Score {
             cost: count,
-            spans: 1,
+            runs: 1,
         }),
     }
 }
@@ -158,7 +159,7 @@ fn one_span(count: usize) -> Endings {
 /// The cheapest alignments of the prefixes that end at these indexes.
 ///
 /// A kept character costs nothing. An added, removed, or replaced character
-/// costs one. The alignment with fewer spans is kept when the costs match.
+/// costs one. The alignment with fewer runs is kept when the costs match.
 fn endings_at(
     lines: &LineInfo<'_>,
     scores: &Scores,
@@ -189,7 +190,7 @@ fn endings_at(
 /// Records one character kept on both lines.
 ///
 /// The character costs nothing and finishes the alignment, so a later change
-/// starts another span.
+/// starts another run.
 fn note_kept(endings: &mut Endings, earlier: &Endings) {
     remember(&mut endings.finished, earlier.finished);
     remember(&mut endings.finished, earlier.open);
@@ -197,14 +198,14 @@ fn note_kept(endings: &mut Endings, earlier: &Endings) {
 
 /// Records one added, removed, or replaced character.
 ///
-/// The character continues an open span. After a finished alignment it starts
-/// a span.
+/// The character continues an open run. After a finished alignment it starts
+/// a run.
 fn note_change(endings: &mut Endings, earlier: &Endings) {
-    remember(&mut endings.open, start_span(earlier.finished));
-    remember(&mut endings.open, continue_span(earlier.open));
+    remember(&mut endings.open, start_run(earlier.finished));
+    remember(&mut endings.open, continue_run(earlier.open));
 }
 
-/// Keeps the alignment with the lower cost, then the fewer spans.
+/// Keeps the alignment with the lower cost, then the fewer runs.
 fn remember(kept: &mut Option<Score>, candidate: Option<Score>) {
     let Some(candidate) = candidate else {
         return;
@@ -215,25 +216,25 @@ fn remember(kept: &mut Option<Score>, candidate: Option<Score>) {
     });
 }
 
-/// Whether `candidate` costs less, or costs the same and has fewer spans.
+/// Whether `candidate` costs less, or costs the same and has fewer runs.
 fn cheaper(candidate: Score, current: Score) -> bool {
     candidate.cost < current.cost
-        || (candidate.cost == current.cost && candidate.spans < current.spans)
+        || (candidate.cost == current.cost && candidate.runs < current.runs)
 }
 
-/// The alignment after a change that starts a span.
-fn start_span(score: Option<Score>) -> Option<Score> {
+/// The alignment after a change that starts a run.
+fn start_run(score: Option<Score>) -> Option<Score> {
     score.map(|score| Score {
         cost: score.cost + 1,
-        spans: score.spans + 1,
+        runs: score.runs + 1,
     })
 }
 
-/// The alignment after a change that continues the open span.
-fn continue_span(score: Option<Score>) -> Option<Score> {
+/// The alignment after a change that continues the open run.
+fn continue_run(score: Option<Score>) -> Option<Score> {
     score.map(|score| Score {
         cost: score.cost + 1,
-        spans: score.spans,
+        runs: score.runs,
     })
 }
 
@@ -250,8 +251,8 @@ fn trace(lines: &LineInfo<'_>, scores: &Scores) -> Vec<Step> {
 
 /// The prefixes still to read, and which ending is being followed.
 ///
-/// An open ending is inside a span. A finished ending is on a kept character.
-/// The two can share a cost and a span count. The next character tells them
+/// An open ending is inside a run. A finished ending is on a kept character.
+/// The two can share a cost and a run count. The next character tells them
 /// apart, so one ending is followed at a time.
 struct Place<'a> {
     lines: &'a LineInfo<'a>,
@@ -372,7 +373,7 @@ fn reached(earlier: &Endings, added_cost: usize, current: &Endings, open: bool) 
 /// Whether one earlier ending reaches the ending being followed.
 ///
 /// A kept character has cost 0 and finishes the alignment. Any other step
-/// costs one and leaves it open. An open alignment continues its span.
+/// costs one and leaves it open. An open alignment continues its run.
 fn from_ending(
     earlier: Option<Score>,
     earlier_open: bool,
@@ -392,7 +393,7 @@ fn from_ending(
     };
     let produced = Score {
         cost: earlier.cost + added_cost,
-        spans: earlier.spans + usize::from(leaves_open && !earlier_open),
+        runs: earlier.runs + usize::from(leaves_open && !earlier_open),
     };
     produced == target
 }
