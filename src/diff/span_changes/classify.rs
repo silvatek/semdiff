@@ -163,22 +163,22 @@ fn try_integer(
     let new = super::widen(&new_span, |character, grown, edge| {
         is_integer_character(new_line, character, &grown, edge)
     });
-    let (old, new) = super::step_empty_side(
-        span,
-        &new_span,
-        old,
-        new,
-        |seed| {
+    let old = match old {
+        Some(old) => old,
+        None => super::step_empty_side(span, new.as_ref()?, &new_span.range(), |seed| {
             super::widen(seed, |character, grown, edge| {
                 is_integer_character(span.line, character, &grown, edge)
             })
-        },
-        |seed| {
+        })?,
+    };
+    let new = match new {
+        Some(new) => new,
+        None => super::step_empty_side(&new_span, &old, &span.range(), |seed| {
             super::widen(seed, |character, grown, edge| {
                 is_integer_character(new_line, character, &grown, edge)
             })
-        },
-    )?;
+        })?,
+    };
     let old_value = old.original_text?;
     let new_value = new.original_text?;
     if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
@@ -215,26 +215,31 @@ fn try_boolean(
         &updated_span,
         scope.dialect()?.boolean_constants,
     );
-    let (original, updated_word) = super::step_empty_side(
-        span,
-        &updated_span,
-        original,
-        updated_word,
-        |seed| {
+    let original = match original {
+        Some(original) => original,
+        None => super::step_empty_side(
+            span,
+            updated_word.as_ref()?,
+            &updated_span.range(),
+            |seed| {
+                super::keyword_at(
+                    &scope.dialect()?.identifier_characters,
+                    seed,
+                    scope.dialect()?.boolean_constants,
+                )
+            },
+        )?,
+    };
+    let updated_word = match updated_word {
+        Some(updated_word) => updated_word,
+        None => super::step_empty_side(&updated_span, &original, &span.range(), |seed| {
             super::keyword_at(
                 &scope.dialect()?.identifier_characters,
                 seed,
                 scope.dialect()?.boolean_constants,
             )
-        },
-        |seed| {
-            super::keyword_at(
-                &scope.dialect()?.identifier_characters,
-                seed,
-                scope.dialect()?.boolean_constants,
-            )
-        },
-    )?;
+        })?,
+    };
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
@@ -259,14 +264,21 @@ fn try_identifier(
     let original_span = super::widen(span, super::name_acceptor(characters, span.line));
     let updated_seed = updated_span(new_line, span)?;
     let updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
-    let (original_span, updated_span) = super::step_empty_side(
-        span,
-        &updated_seed,
-        original_span,
-        updated_span,
-        |seed| super::widen(seed, super::name_acceptor(characters, span.line)),
-        |seed| super::widen(seed, super::name_acceptor(characters, new_line)),
-    )?;
+    let original_span = match original_span {
+        Some(original_span) => original_span,
+        None => super::step_empty_side(
+            span,
+            updated_span.as_ref()?,
+            &updated_seed.range(),
+            |seed| super::widen(seed, super::name_acceptor(characters, span.line)),
+        )?,
+    };
+    let updated_span = match updated_span {
+        Some(updated_span) => updated_span,
+        None => super::step_empty_side(&updated_seed, &original_span, &span.range(), |seed| {
+            super::widen(seed, super::name_acceptor(characters, new_line))
+        })?,
+    };
     let original_name = original_span.original_text?;
     let updated_name = updated_span.original_text?;
     if original_name == updated_name {

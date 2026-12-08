@@ -1107,50 +1107,28 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
     Some(Span::simple(span.line, start..end))
 }
 
-/// The two widened sides, once an empty side has had its step.
+/// The empty side after one step beside the gap.
 ///
-/// Both sides have already widened. When both are present, they are the
-/// result. When one is missing and that side is empty, it steps one
-/// character onto the text beside the gap, in the direction the other side
-/// grew, and that character is widened. Growth toward the start of the line
-/// steps back. Growth toward the end steps forward. A side that grew both
-/// ways steps back. `None` means a side does not match.
-pub(crate) fn step_empty_side<'a, F, G>(
-    original_seed: &Span<'a>,
-    updated_seed: &Span<'a>,
-    original: Option<Span<'a>>,
-    updated: Option<Span<'a>>,
-    widen_original: F,
-    widen_updated: G,
-) -> Option<(Span<'a>, Span<'a>)>
+/// `widened` already matches and stays as it is. `empty` is the gap. The gap
+/// steps one character onto the text beside it, in the direction `widened`
+/// grew past `seed`, and `widen_empty` widens that character. Growth toward
+/// the start of the line steps back. Growth toward the end steps forward. A
+/// side that grew both ways steps back. `None` means there is no character
+/// to step onto, or the widened span does not match.
+pub(crate) fn step_empty_side<'a, F>(
+    empty: &Span<'a>,
+    widened: &Span<'_>,
+    seed: &std::ops::Range<usize>,
+    widen_empty: F,
+) -> Option<Span<'a>>
 where
     F: Fn(&Span<'a>) -> Option<Span<'a>>,
-    G: Fn(&Span<'a>) -> Option<Span<'a>>,
 {
-    match (original, updated) {
-        (Some(original_span), Some(updated_span)) => Some((original_span, updated_span)),
-        (Some(original_span), None) if updated_seed.range().is_empty() => {
-            let stepped = step_beside(
-                updated_seed.line,
-                updated_seed.original_start,
-                &original_span,
-                &original_seed.range(),
-            )?;
-            let updated_span = widen_updated(&Span::simple(updated_seed.line, stepped))?;
-            Some((original_span, updated_span))
-        }
-        (None, Some(updated_span)) if original_seed.range().is_empty() => {
-            let stepped = step_beside(
-                original_seed.line,
-                original_seed.original_start,
-                &updated_span,
-                &updated_seed.range(),
-            )?;
-            let original_span = widen_original(&Span::simple(original_seed.line, stepped))?;
-            Some((original_span, updated_span))
-        }
-        _ => None,
+    if !empty.range().is_empty() {
+        return None;
     }
+    let stepped = step_beside(empty.line, empty.original_start, widened, seed)?;
+    widen_empty(&Span::simple(empty.line, stepped))
 }
 
 /// One character beside `gap`, in the direction `widened` grew past `seed`.
@@ -1701,6 +1679,30 @@ mod tests {
         .is_none());
     }
 
+    #[test]
+    fn the_side_that_widened_stays() {
+        let line = "let n = something;";
+        let updated_line = "let n = some;";
+        let found = find_changed_spans(line, updated_line);
+        let span = &found[0];
+        let updated = Span::simple(
+            updated_line,
+            span.updated_start..span.updated_start + span.updated_text.unwrap().len(),
+        );
+        let alphabetic =
+            |character: char, _: std::ops::Range<usize>, _: Edge| character.is_alphabetic();
+        let original_side = widen(span, &alphabetic).unwrap();
+        let start = original_side.original_start;
+        let text = original_side.original_text;
+        let updated_side = step_empty_side(&updated, &original_side, &span.range(), |seed| {
+            widen(seed, &alphabetic)
+        })
+        .unwrap();
+        assert_eq!(original_side.original_start, start);
+        assert_eq!(original_side.original_text, text);
+        assert_eq!(updated_side.original_text, Some("some"));
+    }
+
     /// The widened sides of the one changed span.
     fn widened_names<'a>(original_line: &'a str, updated_line: &'a str) -> (Span<'a>, Span<'a>) {
         let found = find_changed_spans(original_line, updated_line);
@@ -1722,14 +1724,19 @@ mod tests {
     ) -> Option<(Span<'a>, Span<'a>)> {
         let original_side = widen(original, accept);
         let updated_side = widen(updated, accept);
-        step_empty_side(
-            original,
-            updated,
-            original_side,
-            updated_side,
-            |seed| widen(seed, accept),
-            |seed| widen(seed, accept),
-        )
+        let original_side = match original_side {
+            Some(span) => span,
+            None => step_empty_side(original, updated_side.as_ref()?, &updated.range(), |seed| {
+                widen(seed, accept)
+            })?,
+        };
+        let updated_side = match updated_side {
+            Some(span) => span,
+            None => step_empty_side(updated, &original_side, &original.range(), |seed| {
+                widen(seed, accept)
+            })?,
+        };
+        Some((original_side, updated_side))
     }
 
     #[test]
