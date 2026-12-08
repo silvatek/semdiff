@@ -64,7 +64,7 @@ fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
         &Span::simple(rest, 0..seed.len_utf8()),
         dialect.block_prefixes,
     )?;
-    if found.start != 0 {
+    if found.original_start != 0 {
         return None;
     }
     let keyword = found.original_text?;
@@ -90,7 +90,7 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
         &Span::simple(rest, at..at + seed.len_utf8()),
         negation.keywords,
     )?;
-    if found.start != at {
+    if found.original_start != at {
         return None;
     }
     let span = widen_negated(
