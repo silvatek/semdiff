@@ -140,22 +140,23 @@ fn try_integer(
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let original = super::widen(span, |character, grown, edge| {
+    let old = super::widen(span, |character, grown, edge| {
         is_integer_character(span.line, character, &grown, edge)
     })?;
-    let updated_text = span.updated_text?;
-    let updated_end = span.updated_start + updated_text.len();
-    let updated_span = Span::simple(new_line, span.updated_start..updated_end);
-    let updated = super::widen(&updated_span, |character, grown, edge| {
+    let new_text = span.updated_text?;
+    let new_start = span.updated_start;
+    let new_end = new_start + new_text.len();
+    let new_span = Span::simple(new_line, new_start..new_end);
+    let new = super::widen(&new_span, |character, grown, edge| {
         is_integer_character(new_line, character, &grown, edge)
     })?;
-    let old_value = original.original_text?;
-    let new_value = updated.original_text?;
+    let old_value = old.original_text?;
+    let new_value = new.original_text?;
     if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
         return None;
     }
     let digits_at =
-        original.original_start + old_value.find(|character: char| character.is_ascii_digit())?;
+        old.original_start + old_value.find(|character: char| character.is_ascii_digit())?;
     let occurrence = occurrence_of_digits(old_line, digits_at)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
@@ -163,7 +164,7 @@ fn try_integer(
         old_value.to_string(),
         new_value.to_string(),
         occurrence,
-        original.original_start,
+        old.original_start,
     )))
 }
 

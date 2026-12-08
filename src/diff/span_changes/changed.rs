@@ -15,10 +15,10 @@
 //!    each step has taken.
 //!
 //! A run of steps that add, remove, or replace characters becomes one span,
-//! closed when a character is kept or the lines end. The span holds the original
-//! characters and the updated characters.
+//! closed when a character is kept or the lines end. The span holds the old
+//! characters and the new characters.
 //!
-//! Inserted text has an empty original side. Deleted text has an empty updated side.
+//! Inserted text has an empty old side. Deleted text has an empty new side.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
@@ -193,7 +193,7 @@ fn add_span<'a>(spans: &mut Vec<Span<'a>>, span: &mut Option<Span<'a>>) {
 
 /// Adds the characters `step` took to the current span.
 ///
-/// Inserted text has an empty original side. Deleted text has an empty updated side.
+/// Inserted text has an empty old side. Deleted text has an empty new side.
 fn grow_span<'a>(
     span: &mut Option<Span<'a>>,
     lines: &LineInfo<'a>,
@@ -210,19 +210,19 @@ fn grow_span<'a>(
     let old_end = lines.old_offsets[old_index + old_take];
     let new_end = lines.new_offsets[new_index + new_take];
     if let Some(current) = span.as_mut() {
-        let updated_start = current.updated_start;
+        let new_start = current.updated_start;
         current.original_text = Some(&lines.old_line[current.original_start..old_end]);
-        current.updated_text = Some(&lines.new_line[updated_start..new_end]);
+        current.updated_text = Some(&lines.new_line[new_start..new_end]);
         return;
     }
     let old_start = lines.old_offsets[old_index];
-    let updated_start = lines.new_offsets[new_index];
+    let new_start = lines.new_offsets[new_index];
     *span = Some(Span {
         line: lines.old_line,
         original_start: old_start,
-        updated_start,
+        updated_start: new_start,
         original_text: Some(&lines.old_line[old_start..old_end]),
-        updated_text: Some(&lines.new_line[updated_start..new_end]),
+        updated_text: Some(&lines.new_line[new_start..new_end]),
         in_string: false,
         in_comment: false,
     });
@@ -244,7 +244,7 @@ fn consume(step: Step, old_index: &mut usize, new_index: &mut usize) {
 mod tests {
     use super::{find_changed_spans, Span};
 
-    /// The original line with each span's updated side written over its original side.
+    /// The old line with each span's new side written over its old side.
     fn replay(old_line: &str, spans: &[Span<'_>]) -> String {
         let mut text = old_line.to_string();
         for span in spans.iter().rev() {
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn an_insertion_has_an_empty_original_side() {
+    fn an_insertion_has_an_empty_old_side() {
         let old_line = "111-222";
         let new_line = "111-cat222";
         let spans = find_changed_spans(old_line, new_line);
@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deletion_has_an_empty_updated_side() {
+    fn a_deletion_has_an_empty_new_side() {
         let old_line = "111-cat222";
         let new_line = "111-222";
         let spans = find_changed_spans(old_line, new_line);
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn an_earlier_span_moves_the_updated_start() {
+    fn an_earlier_span_moves_the_new_start() {
         let old_line = "The cat sat on the mat";
         let grown = "The mouse sat on a mat";
         let spans = find_changed_spans(old_line, grown);
@@ -345,32 +345,26 @@ mod tests {
         assert_eq!(spans[0].updated_start, grown.find("mouse").unwrap());
         assert_eq!(spans[0].updated_text, Some("mouse"));
         let later = &spans[1];
-        let updated_at = later.updated_start;
-        let updated_text = later.updated_text.unwrap();
+        let new_at = later.updated_start;
+        let new_text = later.updated_text.unwrap();
         assert_eq!(later.original_start, old_line.find("the").unwrap());
-        assert!(updated_at > later.original_start);
-        assert_eq!(
-            &grown[updated_at..updated_at + updated_text.len()],
-            updated_text
-        );
-        assert!(grown.find(updated_text).unwrap() < updated_at);
-        assert!(grown.is_char_boundary(updated_at));
+        assert!(new_at > later.original_start);
+        assert_eq!(&grown[new_at..new_at + new_text.len()], new_text);
+        assert!(grown.find(new_text).unwrap() < new_at);
+        assert!(grown.is_char_boundary(new_at));
 
         let shrunk_old = "The mouse sat on the mat";
         let shrunk = "The cat sat on a mat";
         let spans = find_changed_spans(shrunk_old, shrunk);
         assert_eq!(spans.len(), 2);
         let later = &spans[1];
-        let updated_at = later.updated_start;
-        let updated_text = later.updated_text.unwrap();
+        let new_at = later.updated_start;
+        let new_text = later.updated_text.unwrap();
         assert_eq!(later.original_start, shrunk_old.find("the").unwrap());
-        assert!(updated_at < later.original_start);
-        assert_eq!(
-            &shrunk[updated_at..updated_at + updated_text.len()],
-            updated_text
-        );
-        assert!(shrunk.find(updated_text).unwrap() < updated_at);
-        assert!(shrunk.is_char_boundary(updated_at));
+        assert!(new_at < later.original_start);
+        assert_eq!(&shrunk[new_at..new_at + new_text.len()], new_text);
+        assert!(shrunk.find(new_text).unwrap() < new_at);
+        assert!(shrunk.is_char_boundary(new_at));
     }
 
     #[test]

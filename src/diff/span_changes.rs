@@ -43,35 +43,32 @@ pub(crate) enum Classification {
 /// occurs once on the span's line is a rename. Anything else is `None`.
 pub(crate) fn classify(path: &str, span: &Span<'_>) -> Option<Classification> {
     let dialect = dialect_for_path(path)?;
-    let (original_text, updated_text) = (span.original_text?, span.updated_text?);
+    let (old_text, new_text) = (span.original_text?, span.updated_text?);
     let shielded = span.in_string || span.in_comment;
-    if !shielded
-        && constant::is_boolean(path, original_text)
-        && constant::is_boolean(path, updated_text)
-    {
+    if !shielded && constant::is_boolean(path, old_text) && constant::is_boolean(path, new_text) {
         let occurrence = boolean_occurrence(dialect, span.line, span.original_start)?;
         return Some(Classification::Constant {
-            old_value: original_text.to_string(),
-            new_value: updated_text.to_string(),
+            old_value: old_text.to_string(),
+            new_value: new_text.to_string(),
             occurrence,
         });
     }
-    if !shielded && constant::is_integer(original_text) && constant::is_integer(updated_text) {
+    if !shielded && constant::is_integer(old_text) && constant::is_integer(new_text) {
         let digits = first_digit(span)?;
         let occurrence = constant::digit_run_index(dialect, span.line, digits)? + 1;
         return Some(Classification::Constant {
-            old_value: original_text.to_string(),
-            new_value: updated_text.to_string(),
+            old_value: old_text.to_string(),
+            new_value: new_text.to_string(),
             occurrence,
         });
     }
-    if is_one_identifier(dialect, original_text)
-        && is_one_identifier(dialect, updated_text)
-        && identifier::occurrence_count(path, span.line, original_text) == Some(1)
+    if is_one_identifier(dialect, old_text)
+        && is_one_identifier(dialect, new_text)
+        && identifier::occurrence_count(path, span.line, old_text) == Some(1)
     {
         return Some(Classification::Rename {
-            oldname: original_text.to_string(),
-            newname: updated_text.to_string(),
+            oldname: old_text.to_string(),
+            newname: new_text.to_string(),
         });
     }
     None
@@ -1868,7 +1865,7 @@ mod tests {
     }
 
     #[test]
-    fn an_earlier_token_moves_the_updated_start() {
+    fn an_earlier_token_moves_the_new_start() {
         let old_line = "The cat sat on the mat";
         let grown = "The mouse sat on a mat";
         let spans = find_spans("src/main.rs", old_line, grown);
@@ -1877,32 +1874,26 @@ mod tests {
         assert_eq!(spans[0].updated_start, spans[0].original_start);
         assert_eq!(spans[0].updated_text, Some("mouse"));
         let later = &spans[1];
-        let updated_at = later.updated_start;
-        let updated_text = later.updated_text.unwrap();
+        let new_at = later.updated_start;
+        let new_text = later.updated_text.unwrap();
         assert_eq!(later.original_text, Some("the"));
         assert_eq!(later.original_start, old_line.find("the").unwrap());
-        assert!(updated_at > later.original_start);
-        assert_eq!(
-            &grown[updated_at..updated_at + updated_text.len()],
-            updated_text
-        );
-        assert!(grown.find(updated_text).unwrap() < updated_at);
+        assert!(new_at > later.original_start);
+        assert_eq!(&grown[new_at..new_at + new_text.len()], new_text);
+        assert!(grown.find(new_text).unwrap() < new_at);
 
         let shrunk_old = "The mouse sat on the mat";
         let shrunk = "The cat sat on a mat";
         let spans = find_spans("src/main.rs", shrunk_old, shrunk);
         assert_eq!(spans.len(), 2);
         let later = &spans[1];
-        let updated_at = later.updated_start;
-        let updated_text = later.updated_text.unwrap();
+        let new_at = later.updated_start;
+        let new_text = later.updated_text.unwrap();
         assert_eq!(later.original_text, Some("the"));
         assert_eq!(later.original_start, shrunk_old.find("the").unwrap());
-        assert!(updated_at < later.original_start);
-        assert_eq!(
-            &shrunk[updated_at..updated_at + updated_text.len()],
-            updated_text
-        );
-        assert!(shrunk.find(updated_text).unwrap() < updated_at);
+        assert!(new_at < later.original_start);
+        assert_eq!(&shrunk[new_at..new_at + new_text.len()], new_text);
+        assert!(shrunk.find(new_text).unwrap() < new_at);
     }
 
     #[test]
