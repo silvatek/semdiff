@@ -39,7 +39,7 @@ fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
         if in_the_seed(character, context) {
             return dialect.expression_characters.contains(character);
         }
-        if let Some(operator) = operator_in_seed(context) {
+        if let Some(operator) = operator_in_seed(context, dialect) {
             return beside_operator(character, context, operator, dialect);
         }
         extends_expression(character, context, dialect)
@@ -61,16 +61,16 @@ fn extends_expression(character: char, context: &WidenContext, dialect: &Dialect
     }
 }
 
-/// The one `+` or `-` in the seed.
+/// The one operator in the seed.
 ///
 /// That operator joins the expression on each side of it. A seed with no
 /// operator, or with two, is `None`.
-fn operator_in_seed(context: &WidenContext) -> Option<std::ops::Range<usize>> {
+fn operator_in_seed(context: &WidenContext, dialect: &Dialect) -> Option<std::ops::Range<usize>> {
     let mut found = None;
     let mut offset = context.seed.start;
     for character in context.line[context.seed.clone()].chars() {
         let end = offset + character.len_utf8();
-        if is_operator(character) {
+        if dialect.is_operator(character) {
             if found.is_some() {
                 return None;
             }
@@ -79,13 +79,6 @@ fn operator_in_seed(context: &WidenContext) -> Option<std::ops::Range<usize>> {
         offset = end;
     }
     found
-}
-
-/// Whether `character` is `+` or `-`.
-///
-/// Either one joins the expressions beside it.
-fn is_operator(character: char) -> bool {
-    character == '+' || character == '-'
 }
 
 /// Whether `character` belongs to the expression beside `operator`.
@@ -490,6 +483,7 @@ mod tests {
                 "longer",
             ),
             (&RUST, "foo + bar", "foo - bar", "foo + bar", "foo - bar"),
+            (&RUST, "foo * bar", "foo + bar", "foo * bar", "foo + bar"),
             (&RUST, "foo+bar", "foo-bar", "foo+bar", "foo-bar"),
             (
                 &RUST,
