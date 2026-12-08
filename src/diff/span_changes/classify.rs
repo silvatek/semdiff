@@ -156,13 +156,27 @@ fn try_integer(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let old = super::widen(span, |character, grown, edge| {
+    let mut old = super::widen(span, |character, grown, edge| {
         is_integer_character(span.line, character, &grown, edge)
-    })?;
+    });
     let new_span = updated_span(new_line, span)?;
-    let new = super::widen(&new_span, |character, grown, edge| {
+    let mut new = super::widen(&new_span, |character, grown, edge| {
         is_integer_character(new_line, character, &grown, edge)
-    })?;
+    });
+    if old.is_none() {
+        let stepped = super::step_empty_side(span, new.as_ref()?, &new_span.range())?;
+        old = Some(super::widen(&stepped, |character, grown, edge| {
+            is_integer_character(span.line, character, &grown, edge)
+        })?);
+    }
+    if new.is_none() {
+        let stepped = super::step_empty_side(&new_span, old.as_ref()?, &span.range())?;
+        new = Some(super::widen(&stepped, |character, grown, edge| {
+            is_integer_character(new_line, character, &grown, edge)
+        })?);
+    }
+    let old = old?;
+    let new = new?;
     let old_value = old.original_text?;
     let new_value = new.original_text?;
     if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
@@ -188,17 +202,35 @@ fn try_boolean(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let original = super::keyword_at(
+    let mut original = super::keyword_at(
         &scope.dialect()?.identifier_characters,
         span,
         scope.dialect()?.boolean_constants,
-    )?;
+    );
     let updated_span = updated_span(new_line, span)?;
-    let updated_word = super::keyword_at(
+    let mut updated_word = super::keyword_at(
         &scope.dialect()?.identifier_characters,
         &updated_span,
         scope.dialect()?.boolean_constants,
-    )?;
+    );
+    if original.is_none() {
+        let stepped = super::step_empty_side(span, updated_word.as_ref()?, &updated_span.range())?;
+        original = Some(super::keyword_at(
+            &scope.dialect()?.identifier_characters,
+            &stepped,
+            scope.dialect()?.boolean_constants,
+        )?);
+    }
+    if updated_word.is_none() {
+        let stepped = super::step_empty_side(&updated_span, original.as_ref()?, &span.range())?;
+        updated_word = Some(super::keyword_at(
+            &scope.dialect()?.identifier_characters,
+            &stepped,
+            scope.dialect()?.boolean_constants,
+        )?);
+    }
+    let original = original?;
+    let updated_word = updated_word?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
@@ -220,11 +252,26 @@ fn try_identifier(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let original_span = super::widen(span, super::name_acceptor(characters, span.line))?;
-    let updated_span = super::widen(
-        &updated_span(new_line, span)?,
-        super::name_acceptor(characters, new_line),
-    )?;
+    let mut original_span = super::widen(span, super::name_acceptor(characters, span.line));
+    let updated_seed = updated_span(new_line, span)?;
+    let mut updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
+    if original_span.is_none() {
+        let stepped = super::step_empty_side(span, updated_span.as_ref()?, &updated_seed.range())?;
+        original_span = Some(super::widen(
+            &stepped,
+            super::name_acceptor(characters, span.line),
+        )?);
+    }
+    if updated_span.is_none() {
+        let stepped =
+            super::step_empty_side(&updated_seed, original_span.as_ref()?, &span.range())?;
+        updated_span = Some(super::widen(
+            &stepped,
+            super::name_acceptor(characters, new_line),
+        )?);
+    }
+    let original_span = original_span?;
+    let updated_span = updated_span?;
     let original_name = original_span.original_text?;
     let updated_name = updated_span.original_text?;
     if original_name == updated_name {
@@ -537,6 +584,203 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_integer_grows_from_an_empty_side() {
+        assert_eq!(
+            constant_changes("src/main.rs", 2, 3, "let n = 12;", "let n = 1;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 4, 4, "let n = 1;", "let n = 12;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "1".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 5, 6, "let n = 12;", "let n = 2;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                6,
+                "12".to_string(),
+                "2".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 7, 7, "let n = 2;", "let n = 12;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "2".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 8, 9, "let n = 100;", "let n = 10;"),
+            vec![(
+                "src/main.rs:8".to_string(),
+                9,
+                "100".to_string(),
+                "10".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 1, 1, "let n = 10;", "let n = 100;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "10".to_string(),
+                "100".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 3, 4, "let n = -12;", "let n = -1;"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                4,
+                "-12".to_string(),
+                "-1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 6, 6, "let n = -1;", "let n = -12;"),
+            vec![(
+                "src/main.rs:6".to_string(),
+                6,
+                "-1".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 9, 10, "let n = -12;", "let n = -2;"),
+            vec![(
+                "src/main.rs:9".to_string(),
+                10,
+                "-12".to_string(),
+                "-2".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 2, 2, "let n = -2;", "let n = -12;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "-2".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 4, 5, "let n = 12;", "let n = -12;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                5,
+                "12".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 7, 8, "let n = -12;", "let n = 12;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                8,
+                "-12".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                3,
+                3,
+                "let a = 12; let b = 5;",
+                "let a = 1; let b = 5;"
+            ),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                6,
+                7,
+                "let a = 5; let b = 12;",
+                "let a = 5; let b = 1;"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                7,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                19
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                4,
+                4,
+                "let a = 12; let b = 34;",
+                "let a = 1; let b = 3;"
+            ),
+            vec![
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "12".to_string(),
+                    "1".to_string(),
+                    0,
+                    8
+                ),
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "34".to_string(),
+                    "3".to_string(),
+                    0,
+                    20
+                )
+            ]
+        );
+    }
+
     /// The file, the old line, the new line, and the new text of one modified line.
     fn whole_line(
         path: &str,
@@ -794,20 +1038,6 @@ mod tests {
         assert_eq!(
             whole_line("src/main.rs", 4, 5, "let n = foo;", "let n = foo();"),
             ("src/main.rs".into(), 4, 5, "let n = foo();".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                6,
-                6,
-                "fn fibonacci(n: u32) {",
-                "fn fib(n: u32) {"
-            ),
-            ("src/main.rs".into(), 6, 6, "fn fib(n: u32) {".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 7, 7, "let count = 1;", "let count2 = 1;"),
-            ("src/main.rs".into(), 7, 7, "let count2 = 1;".into())
         );
         assert_eq!(
             whole_line("src/main.rs", 8, 9, "foobar", "foo bar"),
@@ -1351,6 +1581,102 @@ mod tests {
     }
 
     #[test]
+    fn a_shortened_name_is_an_identifier() {
+        assert_eq!(
+            identifier_changes("src/main.rs", 2, 3, "let n = something;", "let n = some;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "something".to_string(),
+                "some".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 4, "let n = some;", "let n = something;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "some".to_string(),
+                "something".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 5, 6, "let n = something;", "let n = thing;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                6,
+                "something".to_string(),
+                "thing".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 7, 7, "let n = thing;", "let n = something;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "thing".to_string(),
+                "something".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                1,
+                1,
+                "let name = something;",
+                "let name = some;"
+            ),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "something".to_string(),
+                "some".to_string(),
+                11
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                6,
+                6,
+                "fn fibonacci(n: u32) {",
+                "fn fib(n: u32) {"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                6,
+                "fibonacci".to_string(),
+                "fib".to_string(),
+                3
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 7, 7, "let count = 1;", "let count2 = 1;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "count".to_string(),
+                "count2".to_string(),
+                4
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 4, "let n = false;", "let n = fals;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "false".to_string(),
+                "fals".to_string(),
+                8
+            )]
+        );
+    }
+
+    #[test]
     fn an_identifier_inside_a_string_or_comment_is_modified() {
         let found = classify_spans("// foo", "// bar", &Scope::line("src/main.rs", 3), 4);
         assert_eq!(found.len(), 1);
@@ -1377,6 +1703,30 @@ mod tests {
         assert_eq!(edit.text(), Some("let s = \"bar\";"));
         assert!(!edit.is_comment());
         assert!(!edit.is_whitespace());
+    }
+
+    #[test]
+    fn an_empty_side_of_the_wrong_kind_is_modified() {
+        assert_eq!(
+            whole_line("src/main.rs", 2, 2, "let n = 12;", "let n = ;"),
+            ("src/main.rs".into(), 2, 2, "let n = ;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 3, 4, "let n = ;", "let n = 12;"),
+            ("src/main.rs".into(), 3, 4, "let n = 12;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 5, 5, "let n = x2foo;", "let n = 2foo;"),
+            ("src/main.rs".into(), 5, 5, "let n = 2foo;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 7, 8, "let n = 2foo;", "let n = foo;"),
+            ("src/main.rs".into(), 7, 8, "let n = foo;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 8, 9, "return item", "return item + \"!\""),
+            ("src/main.rs".into(), 8, 9, "return item + \"!\"".into())
+        );
     }
 
     #[test]

@@ -1107,6 +1107,53 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
     Some(Span::simple(span.line, start..end))
 }
 
+/// One character beside the gap on an empty side.
+///
+/// `widened` already matches and stays as it is. `empty` is the gap. The
+/// character sits beside the gap, in the direction `widened` grew past
+/// `seed`. Growth toward the start of the line steps back. Growth toward the
+/// end steps forward. A side that grew both ways steps back. `None` means
+/// there is no character to step onto.
+pub(crate) fn step_empty_side<'a>(
+    empty: &Span<'a>,
+    widened: &Span<'_>,
+    seed: &std::ops::Range<usize>,
+) -> Option<Span<'a>> {
+    if !empty.range().is_empty() {
+        return None;
+    }
+    let stepped = step_beside(empty.line, empty.original_start, widened, seed)?;
+    Some(Span::simple(empty.line, stepped))
+}
+
+/// One character beside `gap`, in the direction `widened` grew past `seed`.
+///
+/// Growth toward the start of the line steps back. Growth toward the end
+/// steps forward. A side that grew both ways steps back. A side that did not
+/// grow past its own text has no character to step onto.
+fn step_beside(
+    line: &str,
+    gap: usize,
+    widened: &Span<'_>,
+    seed: &std::ops::Range<usize>,
+) -> Option<std::ops::Range<usize>> {
+    if gap > line.len() || !line.is_char_boundary(gap) {
+        return None;
+    }
+    let back = widened.original_start < seed.start;
+    let forward = widened.range().end > seed.end;
+    if back {
+        let character = line[..gap].chars().next_back()?;
+        let start = gap - character.len_utf8();
+        Some(start..gap)
+    } else if forward {
+        let character = line[gap..].chars().next()?;
+        Some(gap..gap + character.len_utf8())
+    } else {
+        None
+    }
+}
+
 /// Whether `widen` can take `span`.
 ///
 /// The span has to be text, and every character of it has to pass `accept`.
@@ -1461,9 +1508,9 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, characters_acceptor, directive_at, keyword_at, line_parts,
-        name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
-        widen_negated, Edge, LinePart, Span,
+        character_is_escaped, characters_acceptor, directive_at, find_changed_spans, keyword_at,
+        line_parts, name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string,
+        step_empty_side, widen, widen_negated, Edge, LinePart, Span,
     };
     use crate::dialect::{IdentifierCharacters, ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1567,6 +1614,118 @@ mod tests {
                 .is_ascii_alphabetic(),)
             .is_none()
         );
+    }
+
+    #[test]
+    fn an_empty_side_steps_beside_the_gap() {
+        let (original_span, updated_span) = widened_names("let n = something;", "let n = some;");
+        assert_eq!(original_span.original_text, Some("something"));
+        assert_eq!(updated_span.original_text, Some("some"));
+        assert_eq!(
+            updated_span.original_start,
+            "let n = some;".find("some").unwrap()
+        );
+
+        let (original_span, updated_span) = widened_names("let n = something;", "let n = thing;");
+        assert_eq!(original_span.original_text, Some("something"));
+        assert_eq!(updated_span.original_text, Some("thing"));
+        assert_eq!(
+            updated_span.original_start,
+            "let n = thing;".find("thing").unwrap()
+        );
+
+        let (original_span, updated_span) = widened_names("préfix", "pré");
+        assert_eq!(original_span.original_text, Some("préfix"));
+        assert_eq!(updated_span.original_text, Some("pré"));
+        assert_eq!(updated_span.original_start, 0);
+
+        let (original_span, updated_span) = widened_names("préfix", "fix");
+        assert_eq!(original_span.original_text, Some("préfix"));
+        assert_eq!(updated_span.original_text, Some("fix"));
+        assert_eq!(updated_span.original_start, 0);
+
+        let only_a = |character: char, _: std::ops::Range<usize>, _: Edge| character == 'a';
+        assert!(sides_after_widen(
+            &Span::simple("1a2", 1..2),
+            &Span::simple("12", 1..1),
+            &only_a,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn two_sides_with_text_widen_without_a_step() {
+        let letters =
+            |character: char, _: std::ops::Range<usize>, _: Edge| character.is_ascii_alphabetic();
+        let (original_span, updated_span) = sides_after_widen(
+            &Span::simple("abX", 2..3),
+            &Span::simple("abY", 2..3),
+            &letters,
+        )
+        .unwrap();
+        assert_eq!(original_span.original_text, Some("abX"));
+        assert_eq!(updated_span.original_text, Some("abY"));
+
+        assert!(sides_after_widen(
+            &Span::simple("abX", 2..3),
+            &Span::simple("ab2", 2..3),
+            &letters,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn the_side_that_widened_stays() {
+        let line = "let n = something;";
+        let updated_line = "let n = some;";
+        let found = find_changed_spans(line, updated_line);
+        let span = &found[0];
+        let updated = Span::simple(
+            updated_line,
+            span.updated_start..span.updated_start + span.updated_text.unwrap().len(),
+        );
+        let alphabetic =
+            |character: char, _: std::ops::Range<usize>, _: Edge| character.is_alphabetic();
+        let original_side = widen(span, &alphabetic).unwrap();
+        let start = original_side.original_start;
+        let text = original_side.original_text;
+        let updated_side = step_empty_side(&updated, &original_side, &span.range()).unwrap();
+        let updated_side = widen(&updated_side, &alphabetic).unwrap();
+        assert_eq!(original_side.original_start, start);
+        assert_eq!(original_side.original_text, text);
+        assert_eq!(updated_side.original_text, Some("some"));
+    }
+
+    /// The widened sides of the one changed span.
+    fn widened_names<'a>(original_line: &'a str, updated_line: &'a str) -> (Span<'a>, Span<'a>) {
+        let found = find_changed_spans(original_line, updated_line);
+        let span = &found[0];
+        let updated = Span::simple(
+            updated_line,
+            span.updated_start..span.updated_start + span.updated_text.unwrap().len(),
+        );
+        let alphabetic =
+            |character: char, _: std::ops::Range<usize>, _: Edge| character.is_alphabetic();
+        sides_after_widen(span, &updated, &alphabetic).unwrap()
+    }
+
+    /// Both sides widened, then an empty side stepped.
+    fn sides_after_widen<'a>(
+        original: &Span<'a>,
+        updated: &Span<'a>,
+        accept: &impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
+    ) -> Option<(Span<'a>, Span<'a>)> {
+        let mut original_side = widen(original, accept);
+        let mut updated_side = widen(updated, accept);
+        if original_side.is_none() {
+            let stepped = step_empty_side(original, updated_side.as_ref()?, &updated.range())?;
+            original_side = Some(widen(&stepped, accept)?);
+        }
+        if updated_side.is_none() {
+            let stepped = step_empty_side(updated, original_side.as_ref()?, &original.range())?;
+            updated_side = Some(widen(&stepped, accept)?);
+        }
+        Some((original_side?, updated_side?))
     }
 
     #[test]
