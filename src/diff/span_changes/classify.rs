@@ -184,22 +184,22 @@ fn try_boolean(
     let path = scope.path();
     let dialect = dialect_for_path(path)?;
     let characters = &dialect.identifier_characters;
-    let old = super::keyword_at(characters, span, dialect.boolean_constants)?;
-    let old_value = old.original_text?;
+    let original = super::keyword_at(characters, span, dialect.boolean_constants)?;
+    let original_value = original.original_text?;
     let updated_text = span.updated_text?;
     let updated_start = span.updated_start;
     let updated_end = updated_start + updated_text.len();
     let grown = Span::simple(new_line, updated_start..updated_end);
     let updated_word = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
     let updated_value = updated_word.original_text?;
-    let occurrence = occurrence_of_boolean(path, dialect, span.line, old.original_start)?;
+    let occurrence = occurrence_of_boolean(path, dialect, span.line, original.original_start)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        old_value.to_string(),
+        original_value.to_string(),
         updated_value.to_string(),
         occurrence,
-        old.original_start,
+        original.original_start,
     )))
 }
 
