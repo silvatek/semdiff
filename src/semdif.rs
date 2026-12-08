@@ -803,6 +803,7 @@ fn parse_expression_changed(
         old_text,
         new_text,
         required_line(&fields, "occurrence", "expression-changed")?,
+        required_offset(&fields, "position", "expression-changed")?,
     ));
     Ok(())
 }
@@ -1433,9 +1434,11 @@ changes:
       oldtext: \"return None;\"
       newtext: \"return Ok(None);\"
       occurrence: 1
+      position: 11
 ";
         let changes = parse_changes(document).expect("expression");
         assert_eq!(changes[0].kind(), "expression-changed");
+        assert_eq!(changes[0].covered(), Some((11, 23)));
         let mut details = String::new();
         changes[0].write_details(&mut details);
         assert!(details.contains("oldtext: \"return None;\"\n"), "{details}");
@@ -1444,6 +1447,40 @@ changes:
             "{details}"
         );
         assert!(details.contains("occurrence: 1\n"), "{details}");
+        assert!(details.contains("position: 11\n"), "{details}");
+
+        let missing = "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:4\"
+    details:
+      new: 4
+      oldtext: \"None\"
+      newtext: \"Ok(None)\"
+      occurrence: 1
+";
+        let message = match parse_changes(missing) {
+            Err(message) => message,
+            Ok(_) => panic!("a missing position was accepted"),
+        };
+        assert!(message.contains("missing position"), "{message}");
+
+        let invalid = "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:4\"
+    details:
+      new: 4
+      oldtext: \"None\"
+      newtext: \"Ok(None)\"
+      occurrence: 1
+      position: start
+";
+        let message = match parse_changes(invalid) {
+            Err(message) => message,
+            Ok(_) => panic!("an invalid position was accepted"),
+        };
+        assert!(message.contains("invalid position start"), "{message}");
 
         let range = "\
 changes:

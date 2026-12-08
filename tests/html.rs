@@ -461,6 +461,7 @@ changes:
       oldtext: \"x & y\"
       newtext: \"x + y\"
       occurrence: 1
+      position: 0
   - type: identifier-renamed
     scope: \".\"
     details:
@@ -1370,6 +1371,7 @@ changes:
       oldtext: \" = \\\"src/main.rs\\\".to_string();\"
       newtext: \" = Scope::file(\\\"src/main.rs\\\");\"
       occurrence: 1
+      position: 12
 ",
     )
     .unwrap();
@@ -1692,6 +1694,7 @@ changes:
       oldtext: \"let\"
       newtext: \"let mut\"
       occurrence: 1
+      position: 4
 ";
 
 #[test]
