@@ -33,7 +33,7 @@ pub(crate) fn classify_spans(
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
     for span in &spans {
-        if let Some(change) = classify_span(original_text, new_text, span, scope, new_line_number) {
+        if let Some(change) = classify_span(span, scope, new_text, new_line_number) {
             if let Some(index) = find_duplicate(&changes, change.as_ref()) {
                 changes.get_mut(index).increment_spans();
             } else {
@@ -86,16 +86,15 @@ fn modified_line(
 /// A span inside a string or a comment does not classify. Otherwise the span
 /// is tried as an integer. `None` means it is not that integer.
 fn classify_span(
-    old_line: &str,
-    new_line: &str,
     span: &Span<'_>,
     scope: &Scope,
+    new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    if span_inside_string_or_comment(scope.path(), old_line, new_line, span) {
+    if span_inside_string_or_comment(scope.path(), span.line, new_line, span) {
         return None;
     }
-    try_integer(old_line, new_line, span, scope, new_line_number)
+    try_integer(span, scope, new_line, new_line_number)
 }
 
 /// Whether either side of `span` lies inside a string or a comment.
@@ -132,12 +131,12 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
 
 /// An integer replacing an integer on one span.
 ///
-/// `None` means this span is not that integer.
+/// `None` means this span is not that integer. The constant records the
+/// span's position, so the occurrence count stays at 0.
 fn try_integer(
-    old_line: &str,
-    new_line: &str,
     span: &Span<'_>,
     scope: &Scope,
+    new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let old = super::widen(span, |character, grown, edge| {
@@ -155,15 +154,12 @@ fn try_integer(
     if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
         return None;
     }
-    let digits_at =
-        old.original_start + old_value.find(|character: char| character.is_ascii_digit())?;
-    let occurrence = occurrence_of_digits(old_line, digits_at)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
         old_value.to_string(),
         new_value.to_string(),
-        occurrence,
+        0,
         old.original_start,
     )))
 }
@@ -240,39 +236,12 @@ fn is_identifier_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
 }
 
-/// The 1-based index of the digit run that starts at `digits_at`.
-fn occurrence_of_digits(line: &str, digits_at: usize) -> Option<usize> {
-    let mut count = 0;
-    let mut index = 0;
-    let mut found = None;
-    while index < line.len() {
-        let character = line[index..].chars().next()?;
-        if character.is_ascii_digit() {
-            count += 1;
-            if index == digits_at {
-                found = Some(count);
-            }
-            index += character.len_utf8();
-            while index < line.len() {
-                let next = line[index..].chars().next()?;
-                if !next.is_ascii_digit() {
-                    break;
-                }
-                index += next.len_utf8();
-            }
-            continue;
-        }
-        index += character.len_utf8();
-    }
-    found
-}
-
 #[cfg(test)]
 mod tests {
     use super::classify_spans;
     use crate::change::{Change, Scope};
 
-    /// The file line, the new line number, the two integers, which copy changed, and where it starts.
+    /// The file line, the new line number, the two integers, the occurrence, and where the span starts.
     fn integer_changes(
         path: &str,
         old: usize,
@@ -319,7 +288,7 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -330,7 +299,7 @@ mod tests {
                 8,
                 "9".to_string(),
                 "10".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -341,7 +310,7 @@ mod tests {
                 4,
                 "10".to_string(),
                 "9".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -352,7 +321,7 @@ mod tests {
                 6,
                 "-9".to_string(),
                 "-10".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -363,7 +332,7 @@ mod tests {
                 9,
                 "-12".to_string(),
                 "-3".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -374,7 +343,7 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                1,
+                0,
                 10
             )]
         );
@@ -385,7 +354,7 @@ mod tests {
                 12,
                 "12".to_string(),
                 "13".to_string(),
-                1,
+                0,
                 10
             )]
         );
@@ -396,7 +365,7 @@ mod tests {
                 2,
                 "9".to_string(),
                 "10".to_string(),
-                2,
+                0,
                 13
             )]
         );
@@ -413,7 +382,7 @@ mod tests {
                 10,
                 "12".to_string(),
                 "13".to_string(),
-                2,
+                0,
                 19
             )]
         );
@@ -431,7 +400,7 @@ mod tests {
                     4,
                     "12".to_string(),
                     "13".to_string(),
-                    1,
+                    0,
                     8
                 ),
                 (
@@ -439,7 +408,7 @@ mod tests {
                     4,
                     "34".to_string(),
                     "35".to_string(),
-                    2,
+                    0,
                     20
                 )
             ]
@@ -451,7 +420,7 @@ mod tests {
                 3,
                 "1".to_string(),
                 "2".to_string(),
-                1,
+                0,
                 8
             )]
         );
@@ -468,7 +437,7 @@ mod tests {
                 4,
                 "1".to_string(),
                 "2".to_string(),
-                2,
+                0,
                 16
             )]
         );
@@ -485,7 +454,7 @@ mod tests {
                 6,
                 "9".to_string(),
                 "10".to_string(),
-                2,
+                0,
                 21
             )]
         );
@@ -596,7 +565,7 @@ mod tests {
         let second = &found[1];
         assert_eq!(second.kind(), "constant-changed");
         assert_eq!(second.replaced_text(), Some(("5", "6")));
-        assert_eq!(recorded_detail(second, "occurrence"), 2);
+        assert_eq!(recorded_detail(second, "occurrence"), 0);
         assert_eq!(second.spans(), 1);
     }
 
@@ -614,7 +583,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:2");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("12", "13")));
-        assert_eq!(recorded_detail(change, "occurrence"), 1);
+        assert_eq!(recorded_detail(change, "occurrence"), 0);
         assert_eq!(recorded_detail(change, "position"), 8);
         assert_eq!(change.spans(), 1);
     }
@@ -652,7 +621,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:8");
         assert_eq!(change.line_edit().expect("line").position(), (8, 9));
         assert_eq!(change.replaced_text(), Some(("101", "202")));
-        assert_eq!(recorded_detail(change, "occurrence"), 1);
+        assert_eq!(recorded_detail(change, "occurrence"), 0);
         assert_eq!(recorded_detail(change, "position"), 8);
         assert_eq!(change.spans(), 2);
         let mut details = String::new();
