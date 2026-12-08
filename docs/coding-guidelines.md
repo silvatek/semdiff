@@ -17,4 +17,4 @@ A useful pattern for loops is to have a function to act on individual structures
 
 A test covers the edge cases and boundary conditions, including replacements whose sides have different lengths.
 
-`original_` and `updated_` name the two versions wherever those versions need names, including a change and a span. A span's updated start is recorded even when it equals its original start.
+`original_` and `updated_` name the two versions wherever those versions need names, including a change and a span.
