@@ -1,20 +1,23 @@
 //! Changes read from the changed spans on one line.
 //!
-//! Each changed span is classified on its own. A span inside a string or a
-//! comment does not classify. A span that widens to the same kind of change
-//! at the same place as one already kept is counted on that change. When
-//! every span classifies and the changes do not cover the same bytes, the
+//! Each changed span is classified on its own. An import path is read before
+//! the other kinds, so a name inside that path is the path. A span inside a
+//! string or a comment does not classify. A span that widens to the same kind
+//! of change at the same place as one already kept is counted on that change.
+//! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
 //! modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, LineModified, Scope,
+    Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved,
+    LineModified, Scope,
 };
-use crate::dialect::Dialect;
+use crate::dialect::{Dialect, ImportPath};
+use crate::diff::import_line::import_bounds;
 
-use super::{find_changed_spans, Edge, Span};
+use super::{find_changed_spans, Edge, Span, WidenContext};
 
 /// The changes for the changed spans on one line.
 ///
@@ -86,9 +89,10 @@ fn modified_line(
 /// The change for one changed span.
 ///
 /// A span with no dialect does not classify. A span inside a string or a
-/// comment does not classify. Otherwise each kind is tried in order. `None`
-/// means the span is not that kind. A span that matches none of them does
-/// not classify.
+/// comment does not classify. An import path is tried before the other kinds,
+/// so a name inside that path is the path. Otherwise each kind is tried in
+/// order. `None` means the span is not that kind. A span that matches none of
+/// them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
@@ -100,7 +104,13 @@ fn classify_span(
     if span_inside_string_or_comment(dialect, span) {
         return None;
     }
-    let classifiers = [try_integer, try_boolean, try_identifier, try_expression];
+    let classifiers = [
+        try_import,
+        try_integer,
+        try_boolean,
+        try_identifier,
+        try_expression,
+    ];
     for change in classifiers {
         if let Some(record) = change(span, scope, new_line_number) {
             return Some(record);
@@ -134,6 +144,91 @@ fn span_inside_string_or_comment(dialect: &Dialect, span: &Span<'_>) -> bool {
 fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: usize) -> bool {
     super::span_in_string(dialect, line, start, end)
         || super::span_in_comment(dialect, line, start, end)
+}
+
+/// An import path that moved on one span.
+///
+/// The span widens to the import path on each line, and the paths differ. A
+/// changed name inside that path widens with it. `None` means this span is
+/// not that path. The record stores where the path starts on the old line.
+fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    let dialect = scope.dialect()?;
+    if !path_on_the_open_line(dialect) {
+        return None;
+    }
+    let widened = super::widen(span, |character, context| {
+        is_import_path_character(dialect, character, context)
+    })?;
+    let original_path = widened.original_text?;
+    let updated_path = widened.updated_text?;
+    if original_path == updated_path {
+        return None;
+    }
+    if !is_the_import_path(
+        dialect,
+        widened.original_line,
+        widened.original_start,
+        original_path,
+    ) {
+        return None;
+    }
+    if !is_the_import_path(
+        dialect,
+        widened.updated_line,
+        widened.updated_start,
+        updated_path,
+    ) {
+        return None;
+    }
+    Some(Box::new(
+        ImportMoved::new(
+            scope.clone(),
+            new_line_number,
+            original_path.to_string(),
+            updated_path.to_string(),
+        )
+        .starting_at(widened.original_start),
+    ))
+}
+
+/// Whether this dialect writes its import path on the open line.
+///
+/// The path after the keyword, and a Python module, are that path. A path
+/// inside quotes or brackets is a different form.
+fn path_on_the_open_line(dialect: &Dialect) -> bool {
+    matches!(
+        dialect.import_path,
+        ImportPath::AfterKeyword | ImportPath::Module
+    )
+}
+
+/// Whether `character` sits inside the import path on this line.
+fn is_import_path_character(
+    dialect: &Dialect,
+    character: char,
+    context: &WidenContext<'_>,
+) -> bool {
+    let Some(at) = character_offset(character, context) else {
+        return false;
+    };
+    let Some((start, end)) = import_bounds(dialect, context.line) else {
+        return false;
+    };
+    at >= start && at < end
+}
+
+/// The byte index of `character` on the edge being read.
+fn character_offset(character: char, context: &WidenContext<'_>) -> Option<usize> {
+    match context.edge {
+        Edge::Start => context.span.start.checked_sub(character.len_utf8()),
+        Edge::End => Some(context.span.end),
+    }
+}
+
+/// Whether `path` at `start` is the import path on `line`.
+fn is_the_import_path(dialect: &Dialect, line: &str, start: usize, path: &str) -> bool {
+    import_bounds(dialect, line)
+        .is_some_and(|(path_start, path_end)| start == path_start && path_end == start + path.len())
 }
 
 /// An integer replacing an integer on one span.
@@ -1871,5 +1966,292 @@ mod tests {
         assert_eq!(change.replaced_text(), Some(("f", "longer")));
         assert_eq!(change.covered(), Some((12, 13)));
         assert_eq!(change.spans(), 1);
+    }
+
+    /// The file line, the new line number, the two paths, where the path starts, and how many spans widened to it.
+    fn import_moves(
+        path: &str,
+        old: usize,
+        new_line: usize,
+        original_line: &str,
+        updated_line: &str,
+    ) -> Vec<(String, usize, String, String, usize, usize)> {
+        let found = classify_spans(
+            original_line,
+            updated_line,
+            &Scope::line(path, old),
+            new_line,
+        );
+        let mut values = Vec::new();
+        for change in &found {
+            assert_eq!(change.kind(), "import-moved");
+            let (original_path, updated_path) = change.replaced_text().expect("import");
+            let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (start, end) = change.covered().expect("span");
+            assert_eq!(end, start + original_path.len());
+            let mut details = String::new();
+            change.write_details(&mut details);
+            assert!(!details.contains("position"), "{details}");
+            assert!(!details.contains("occurrence"), "{details}");
+            values.push((
+                change.scope().as_str().to_string(),
+                new_line_no,
+                original_path.to_string(),
+                updated_path.to_string(),
+                start,
+                change.spans(),
+            ));
+        }
+        values
+    }
+
+    #[test]
+    fn import_paths_widen_to_a_move() {
+        assert_eq!(
+            import_moves(
+                "src/main.rs",
+                2,
+                3,
+                "use old::path::Item;",
+                "use new::place::Item;"
+            ),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "old::path::Item".to_string(),
+                "new::place::Item".to_string(),
+                4,
+                3
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.rs",
+                5,
+                8,
+                "use old::path::Item;",
+                "use new::path::Item;"
+            ),
+            vec![(
+                "src/main.rs:5".to_string(),
+                8,
+                "old::path::Item".to_string(),
+                "new::path::Item".to_string(),
+                4,
+                1
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.rs",
+                1,
+                1,
+                "    use old::path::Item;",
+                "    use new::place::Widget;"
+            ),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "old::path::Item".to_string(),
+                "new::place::Widget".to_string(),
+                8,
+                5
+            )]
+        );
+        assert_eq!(
+            import_moves("src/main.rs", 4, 4, "use a;", "use longer::path;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "a".to_string(),
+                "longer::path".to_string(),
+                4,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.rs",
+                6,
+                7,
+                "use old::Item;",
+                "use old::path::Item;"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                7,
+                "old::Item".to_string(),
+                "old::path::Item".to_string(),
+                4,
+                1
+            )]
+        );
+        assert_eq!(
+            import_moves("pkg/app.py", 1, 2, "import old.pkg", "import new.module"),
+            vec![(
+                "pkg/app.py:1".to_string(),
+                2,
+                "old.pkg".to_string(),
+                "new.module".to_string(),
+                7,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "pkg/app.py",
+                3,
+                3,
+                "from old.pkg import name",
+                "from new.mod import name"
+            ),
+            vec![(
+                "pkg/app.py:3".to_string(),
+                3,
+                "old.pkg".to_string(),
+                "new.mod".to_string(),
+                5,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.rs",
+                9,
+                9,
+                "use old::path::Item; // keep",
+                "use new::place::Item; // keep"
+            ),
+            vec![(
+                "src/main.rs:9".to_string(),
+                9,
+                "old::path::Item".to_string(),
+                "new::place::Item".to_string(),
+                4,
+                3
+            )]
+        );
+    }
+
+    #[test]
+    fn classify_spans_keeps_one_repeated_import() {
+        let found = classify_spans(
+            "use old::path::Item;",
+            "use new::place::Item;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "import-moved");
+        assert_eq!(change.scope().as_str(), "src/main.rs:2");
+        assert_eq!(change.line_edit().expect("line").position(), (2, 3));
+        assert_eq!(
+            change.replaced_text(),
+            Some(("old::path::Item", "new::place::Item"))
+        );
+        assert_eq!(change.covered(), Some((4, 19)));
+        assert_eq!(change.spans(), 3);
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert_eq!(
+            details,
+            "      new: 3\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_not_an_import_stays() {
+        let found = classify_spans(
+            "from old.pkg import name",
+            "from old.pkg import title",
+            &Scope::line("pkg/app.py", 2),
+            4,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("name", "title")));
+        assert_eq!(found[0].covered(), Some((20, 24)));
+
+        let found = classify_spans(
+            "pub use old::path::Item;",
+            "pub use new::place::Item;",
+            &Scope::line("src/main.rs", 3),
+            5,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("old", "new")));
+        assert_eq!(found[0].covered(), Some((8, 11)));
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("path", "place")));
+        assert_eq!(found[1].covered(), Some((13, 17)));
+
+        let found = classify_spans(
+            "let name = foo;",
+            "let name = bar;",
+            &Scope::line("src/main.rs", 1),
+            1,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("foo", "bar")));
+    }
+
+    #[test]
+    fn an_import_beside_another_kind_is_listed() {
+        let found = classify_spans(
+            "from old.pkg import name",
+            "from new.module import title",
+            &Scope::line("pkg/app.py", 4),
+            6,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "import-moved");
+        assert_eq!(found[0].replaced_text(), Some(("old.pkg", "new.module")));
+        assert_eq!(found[0].covered(), Some((5, 12)));
+        assert_eq!(found[0].spans(), 2);
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("name", "title")));
+        assert_eq!(found[1].covered(), Some((20, 24)));
+    }
+
+    #[test]
+    fn a_quoted_or_bracketed_import_stays_out() {
+        let found = classify_spans(
+            "#include \"old/path.h\"",
+            "#include \"new/place.h\"",
+            &Scope::line("src/main.c", 1),
+            1,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+
+        let found = classify_spans(
+            "#include <old/a.h>",
+            "#include <new/b.h>",
+            &Scope::line("src/main.c", 2),
+            2,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("old", "new")));
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("a", "b")));
+    }
+
+    #[test]
+    fn an_import_in_a_comment_is_modified() {
+        let found = classify_spans(
+            "// use old::path::Item;",
+            "// use new::place::Item;",
+            &Scope::line("src/main.rs", 3),
+            4,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+        let edit = found[0].line_edit().expect("line");
+        assert_eq!(edit.position(), (3, 4));
+        assert!(edit.is_comment());
     }
 }
