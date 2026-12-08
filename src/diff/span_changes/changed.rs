@@ -178,42 +178,51 @@ fn scores_at(
     };
     let diagonal = &prefixes[original_index - 1][updated_index - 1];
     if lines.old_chars[original_index - 1] == lines.new_chars[updated_index - 1] {
-        note_kept(&mut scores, diagonal);
+        scores.note_kept(diagonal);
     } else {
-        note_change(&mut scores, diagonal);
+        scores.note_change(diagonal);
     }
-    note_change(&mut scores, &prefixes[original_index - 1][updated_index]);
-    note_change(&mut scores, &prefixes[original_index][updated_index - 1]);
+    scores.note_change(&prefixes[original_index - 1][updated_index]);
+    scores.note_change(&prefixes[original_index][updated_index - 1]);
     scores
 }
 
-/// Records one character kept on both lines.
-///
-/// The character costs nothing and the score is finished, so a later change
-/// starts another run.
-fn note_kept(scores: &mut Scores, earlier: &Scores) {
-    remember(&mut scores.finished, earlier.finished);
-    remember(&mut scores.finished, earlier.open);
-}
+impl Scores {
+    /// Records one character kept on both lines.
+    ///
+    /// The character costs nothing and the score is finished, so a later change
+    /// starts another run.
+    fn note_kept(&mut self, earlier: &Scores) {
+        self.remember(false, earlier.finished);
+        self.remember(false, earlier.open);
+    }
 
-/// Records one added, removed, or replaced character.
-///
-/// The character continues an open run. After a finished alignment it starts
-/// a run.
-fn note_change(scores: &mut Scores, earlier: &Scores) {
-    remember(&mut scores.open, start_run(earlier.finished));
-    remember(&mut scores.open, continue_run(earlier.open));
-}
+    /// Records one added, removed, or replaced character.
+    ///
+    /// The character continues an open run. After a finished score it starts
+    /// a run.
+    fn note_change(&mut self, earlier: &Scores) {
+        self.remember(true, start_run(earlier.finished));
+        self.remember(true, continue_run(earlier.open));
+    }
 
-/// Keeps the score with the lower cost, then the fewer runs.
-fn remember(kept: &mut Option<Score>, candidate: Option<Score>) {
-    let Some(candidate) = candidate else {
-        return;
-    };
-    *kept = Some(match *kept {
-        Some(current) if !cheaper(candidate, current) => current,
-        _ => candidate,
-    });
+    /// Keeps the score with the lower cost, then the fewer runs.
+    ///
+    /// `open` selects the open score. Otherwise the finished score is updated.
+    fn remember(&mut self, open: bool, candidate: Option<Score>) {
+        let kept = if open {
+            &mut self.open
+        } else {
+            &mut self.finished
+        };
+        let Some(candidate) = candidate else {
+            return;
+        };
+        *kept = Some(match *kept {
+            Some(current) if !cheaper(candidate, current) => current,
+            _ => candidate,
+        });
+    }
 }
 
 /// Whether `candidate` costs less, or costs the same and has fewer runs.
