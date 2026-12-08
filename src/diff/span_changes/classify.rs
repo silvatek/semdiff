@@ -92,7 +92,7 @@ fn classify_span(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    if span_inside_string_or_comment(scope.path(), span.line, new_line, span) {
+    if span_inside_string_or_comment(scope.path(), span.original_line, new_line, span) {
         return None;
     }
     let classifiers = [try_integer, try_boolean, try_identifier];
@@ -157,7 +157,7 @@ fn try_integer(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let mut old = super::widen(span, |character, grown, edge| {
-        is_integer_character(span.line, character, &grown, edge)
+        is_integer_character(span.original_line, character, &grown, edge)
     });
     let new_span = updated_span(new_line, span)?;
     let mut new = super::widen(&new_span, |character, grown, edge| {
@@ -166,7 +166,7 @@ fn try_integer(
     if old.is_none() {
         let stepped = super::step_empty_side(span, new.as_ref()?, &new_span.range())?;
         old = Some(super::widen(&stepped, |character, grown, edge| {
-            is_integer_character(span.line, character, &grown, edge)
+            is_integer_character(span.original_line, character, &grown, edge)
         })?);
     }
     if new.is_none() {
@@ -252,14 +252,14 @@ fn try_identifier(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let mut original_span = super::widen(span, super::name_acceptor(characters, span.line));
+    let mut original_span = super::widen(span, super::name_acceptor(characters, span.original_line));
     let updated_seed = updated_span(new_line, span)?;
     let mut updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
     if original_span.is_none() {
         let stepped = super::step_empty_side(span, updated_span.as_ref()?, &updated_seed.range())?;
         original_span = Some(super::widen(
             &stepped,
-            super::name_acceptor(characters, span.line),
+            super::name_acceptor(characters, span.original_line),
         )?);
     }
     if updated_span.is_none() {

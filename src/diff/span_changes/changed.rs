@@ -469,7 +469,8 @@ fn grow_span<'a>(
     let old_start = lines.old_offsets[old_index];
     let new_start = lines.new_offsets[new_index];
     *span = Some(Span {
-        line: lines.old_line,
+        original_line: lines.old_line,
+        updated_line: lines.new_line,
         original_start: old_start,
         updated_start: new_start,
         original_text: Some(&lines.old_line[old_start..old_end]),
@@ -511,7 +512,8 @@ mod tests {
         let spans = find_changed_spans(old_line, new_line);
         assert_eq!(spans.len(), 1);
         let span = &spans[0];
-        assert_eq!(span.line, old_line);
+        assert_eq!(span.original_line, old_line);
+        assert_eq!(span.updated_line, new_line);
         assert_eq!(span.original_start, old_line.find("cat").unwrap());
         assert_eq!(span.original_text, Some("cat"));
         assert_eq!(span.updated_text, Some("dog"));
@@ -543,7 +545,8 @@ mod tests {
         let spans = find_changed_spans(old_line, new_line);
         assert_eq!(spans.len(), 1);
         let span = &spans[0];
-        assert_eq!(span.line, old_line);
+        assert_eq!(span.original_line, old_line);
+        assert_eq!(span.updated_line, new_line);
         assert_eq!(span.original_start, old_line.find("222").unwrap());
         assert_eq!(span.original_text, Some(""));
         assert_eq!(span.updated_text, Some("cat"));
@@ -633,7 +636,8 @@ mod tests {
         let spans = find_changed_spans(old_line, new_line);
         assert_eq!(spans.len(), 1);
         let span = &spans[0];
-        assert_eq!(span.line, old_line);
+        assert_eq!(span.original_line, old_line);
+        assert_eq!(span.updated_line, new_line);
         assert_eq!(span.original_start, old_line.find("cat").unwrap());
         assert_eq!(span.original_text, Some("cat"));
         assert_eq!(span.updated_text, Some("mouse"));
