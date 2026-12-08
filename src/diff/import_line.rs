@@ -321,7 +321,7 @@ fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
             &Span::simple(text, 0..seed.len_utf8()),
             dialect.import_keywords,
         ) {
-            if found.start == 0 {
+            if found.original_start == 0 {
                 return found.original_text;
             }
         }
@@ -355,7 +355,7 @@ fn whole_word(
             &[word],
         ) {
             if found.original_text == Some(word) {
-                return Some(found.start);
+                return Some(found.original_start);
             }
         }
         let next = at + word.len();

@@ -16,3 +16,5 @@ Functions should be short with minimal nesting.
 A useful pattern for loops is to have a function to act on individual structures, and then have another function with a pluralised name to call the inner function for all items in the list. For example `process_thing(item: Item)` called by `process_things(items: &[Item])`. Name a list for what it holds. Extracting small sections of code into functions allows us to name that code, preferably with a name that explains what the function does (not how).
 
 A test covers the edge cases and boundary conditions, including replacements whose sides have different lengths.
+
+`original_` and `updated_` name the two versions wherever those versions need names, including a change and a span.

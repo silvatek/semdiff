@@ -129,9 +129,9 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
                     found.push(Piece {
                         identifier: true,
                         text,
-                        start: name.start,
+                        start: name.original_start,
                     });
-                    index = name.start + text.len();
+                    index = name.original_start + text.len();
                     continue;
                 }
             }

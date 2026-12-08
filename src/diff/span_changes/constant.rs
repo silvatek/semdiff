@@ -52,7 +52,7 @@ pub(crate) fn integer_constant(
     let [span] = found.as_slice() else {
         return None;
     };
-    let position = span.start;
+    let position = span.original_start;
     let super::Classification::Constant {
         old_value,
         new_value,
@@ -165,7 +165,7 @@ pub(crate) fn boolean_constant(
     let [span] = found.as_slice() else {
         return None;
     };
-    let position = span.start;
+    let position = span.original_start;
     let super::Classification::Constant {
         old_value,
         new_value,
@@ -268,9 +268,9 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
                         .iter()
                         .any(|spelling| *spelling == text)
                     {
-                        tokens.push((name.start, name.start + text.len()));
+                        tokens.push((name.original_start, name.original_start + text.len()));
                     }
-                    index = name.start + text.len();
+                    index = name.original_start + text.len();
                     continue;
                 }
             }
