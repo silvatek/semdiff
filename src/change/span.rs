@@ -50,11 +50,15 @@ enum Extent {
 /// is one line. A merged run does not record `new`, because the lines do not
 /// share one new line number. A directory scope names the directory that
 /// covers every file in the rename, and apply replaces the name in each of
-/// those files.
+/// those files. `position`, when set, is the byte offset where the span
+/// starts on the old line. `spans` counts the spans that widened to this
+/// rename, including the one kept.
 pub(crate) struct IdentifierRenamed {
     extent: Extent,
     oldname: String,
     newname: String,
+    position: Option<usize>,
+    spans: usize,
 }
 
 impl IdentifierRenamed {
@@ -78,7 +82,15 @@ impl IdentifierRenamed {
             extent: Extent::Lines { span, new },
             oldname,
             newname,
+            position: None,
+            spans: 1,
         }
+    }
+
+    /// The byte offset where this span starts on the old line.
+    pub(crate) fn starting_at(mut self, position: usize) -> Self {
+        self.position = Some(position);
+        self
     }
 
     /// A rename of one name in every file under `scope`.
@@ -90,6 +102,8 @@ impl IdentifierRenamed {
             extent: Extent::Directory { scope },
             oldname,
             newname,
+            position: None,
+            spans: 1,
         }
     }
 
@@ -160,6 +174,20 @@ impl Change for IdentifierRenamed {
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
         Some((&self.oldname, &self.newname))
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        let position = self.position?;
+        let end = position.checked_add(self.oldname.len())?;
+        Some((position, end))
+    }
+
+    fn spans(&self) -> usize {
+        self.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.spans += 1;
     }
 
     fn old_ranges(
