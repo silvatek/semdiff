@@ -181,7 +181,7 @@ fn try_integer(
 /// A boolean constant replacing a boolean constant on one span.
 ///
 /// `None` means this span is not that boolean. A boolean is a whole name the
-/// dialect lists. The record's occurrence is 0.
+/// dialect lists.
 fn try_boolean(
     span: &Span<'_>,
     scope: &Scope,
