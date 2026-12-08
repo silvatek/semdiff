@@ -485,12 +485,7 @@ fn constant_record(
         .at_lines(old, old)
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
     Ok(Box::new(ConstantChanged::new(
-        span,
-        new,
-        old_value,
-        new_value,
-        occurrence as isize,
-        position,
+        span, new, old_value, new_value, occurrence, position,
     )))
 }
 

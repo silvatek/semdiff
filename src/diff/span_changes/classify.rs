@@ -174,7 +174,7 @@ fn try_integer(
 /// A boolean constant replacing a boolean constant on one span.
 ///
 /// `None` means this span is not that boolean. A boolean is a whole name the
-/// dialect lists. The record's occurrence is -1.
+/// dialect lists. The record's occurrence is `usize::MAX`.
 fn try_boolean(
     span: &Span<'_>,
     scope: &Scope,
@@ -196,7 +196,7 @@ fn try_boolean(
         new_line_number,
         original_value.to_string(),
         updated_value.to_string(),
-        -1,
+        usize::MAX,
         original.original_start,
     )))
 }
@@ -285,7 +285,7 @@ mod tests {
         new_line: usize,
         old_text: &str,
         new_text: &str,
-    ) -> Vec<(String, usize, String, String, isize, usize)> {
+    ) -> Vec<(String, usize, String, String, usize, usize)> {
         let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
         let mut values = Vec::new();
         for change in &found {
@@ -298,13 +298,13 @@ mod tests {
                 old_value.to_string(),
                 new_value.to_string(),
                 recorded_detail(change, "occurrence"),
-                recorded_detail(change, "position") as usize,
+                recorded_detail(change, "position"),
             ));
         }
         values
     }
 
-    fn recorded_detail(change: &dyn Change, name: &str) -> isize {
+    fn recorded_detail(change: &dyn Change, name: &str) -> usize {
         let mut details = String::new();
         change.write_details(&mut details);
         let prefix = format!("{name}: ");
@@ -530,7 +530,7 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 8
             )]
         );
@@ -541,7 +541,7 @@ mod tests {
                 8,
                 "false".to_string(),
                 "true".to_string(),
-                -1,
+                usize::MAX,
                 8
             )]
         );
@@ -552,7 +552,7 @@ mod tests {
                 4,
                 "True".to_string(),
                 "False".to_string(),
-                -1,
+                usize::MAX,
                 4
             )]
         );
@@ -563,7 +563,7 @@ mod tests {
                 7,
                 "False".to_string(),
                 "True".to_string(),
-                -1,
+                usize::MAX,
                 4
             )]
         );
@@ -574,7 +574,7 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 10
             )]
         );
@@ -585,7 +585,7 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 6
             )]
         );
@@ -596,7 +596,7 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 0
             )]
         );
@@ -607,7 +607,7 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 9
             )]
         );
@@ -618,7 +618,7 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 10
             )]
         );
@@ -635,7 +635,7 @@ mod tests {
                 10,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 22
             )]
         );
@@ -653,7 +653,7 @@ mod tests {
                     4,
                     "true".to_string(),
                     "false".to_string(),
-                    -1,
+                    usize::MAX,
                     8
                 ),
                 (
@@ -661,7 +661,7 @@ mod tests {
                     4,
                     "false".to_string(),
                     "true".to_string(),
-                    -1,
+                    usize::MAX,
                     22
                 )
             ]
@@ -679,7 +679,7 @@ mod tests {
                 2,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 24
             )]
         );
@@ -696,7 +696,7 @@ mod tests {
                 8,
                 "true".to_string(),
                 "false".to_string(),
-                -1,
+                usize::MAX,
                 19
             )]
         );
@@ -722,7 +722,7 @@ mod tests {
                     5,
                     "true".to_string(),
                     "false".to_string(),
-                    -1,
+                    usize::MAX,
                     19
                 )
             ]
@@ -1009,7 +1009,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:2");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("true", "false")));
-        assert_eq!(recorded_detail(change, "occurrence"), -1);
+        assert_eq!(recorded_detail(change, "occurrence"), usize::MAX);
         assert_eq!(recorded_detail(change, "position"), 8);
         assert_eq!(change.spans(), 1);
         let mut details = String::new();

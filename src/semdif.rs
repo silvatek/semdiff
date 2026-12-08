@@ -769,7 +769,7 @@ fn parse_constant_changed(
         required_line(&fields, "new", "constant-changed")?,
         old_value,
         new_value,
-        required_line(&fields, "occurrence", "constant-changed")? as isize,
+        required_line(&fields, "occurrence", "constant-changed")?,
         required_offset(&fields, "position", "constant-changed")?,
     ));
     Ok(())
