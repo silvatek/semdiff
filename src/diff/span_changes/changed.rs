@@ -193,8 +193,8 @@ impl Scores {
     /// The character costs nothing and the score is finished, so a later change
     /// starts another run.
     fn note_kept(&mut self, earlier: &Scores) {
-        self.remember(false, earlier.finished);
-        self.remember(false, earlier.open);
+        self.update_if_cheaper(false, earlier.finished);
+        self.update_if_cheaper(false, earlier.open);
     }
 
     /// Records one added, removed, or replaced character.
@@ -202,14 +202,15 @@ impl Scores {
     /// The character continues an open run. After a finished score it starts
     /// a run.
     fn note_change(&mut self, earlier: &Scores) {
-        self.remember(true, start_run(earlier.finished));
-        self.remember(true, continue_run(earlier.open));
+        self.update_if_cheaper(true, start_run(earlier.finished));
+        self.update_if_cheaper(true, continue_run(earlier.open));
     }
 
-    /// Keeps the score with the lower cost, then the fewer runs.
+    /// Updates the selected score when `candidate` costs less, or costs the
+    /// same and has fewer runs.
     ///
-    /// `open` selects the open score. Otherwise the finished score is updated.
-    fn remember(&mut self, open: bool, candidate: Option<Score>) {
+    /// An empty score takes the candidate. `open` selects the open score.
+    fn update_if_cheaper(&mut self, open: bool, candidate: Option<Score>) {
         let kept = if open {
             &mut self.open
         } else {
