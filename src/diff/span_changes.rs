@@ -1109,11 +1109,12 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
 
 /// Both sides of one change, widened through the character rules.
 ///
-/// A side that has text widens as usual. An empty side is the gap. When the
-/// other side matches, the gap steps one character onto the text beside it,
-/// in the direction that side grew, and then widens. Growth toward the start
-/// of the line steps back. Growth toward the end steps forward. A side that
-/// grew both ways steps back. `None` means a side does not match.
+/// Each side widens as usual. When both match, those spans are the result.
+/// When one side is empty, that widen returns nothing. The empty side then
+/// steps one character onto the text beside the gap, in the direction the
+/// other side grew, and widens. Growth toward the start of the line steps
+/// back. Growth toward the end steps forward. A side that grew both ways
+/// steps back. `None` means a side does not match.
 pub(crate) fn widen_sides<'a, A, B>(
     original: &Span<'a>,
     updated: &Span<'a>,
@@ -1124,42 +1125,37 @@ where
     A: Accept,
     B: Accept,
 {
-    let original_seed = original.range();
-    let updated_seed = updated.range();
-    let original_side = if original_seed.is_empty() {
-        None
-    } else {
-        widen(original, &accept_original)
-    };
-    let updated_side = if updated_seed.is_empty() {
-        None
-    } else {
-        widen(updated, &accept_updated)
-    };
+    let original_side = widen(original, &accept_original);
+    let updated_side = widen(updated, &accept_updated);
     match (original_side, updated_side) {
         (Some(original_span), Some(updated_span)) => Some((original_span, updated_span)),
-        (Some(original_span), None) if updated_seed.is_empty() => {
-            let stepped = step_beside(
-                updated.line,
-                updated_seed.start,
-                &original_span,
-                &original_seed,
-            )?;
-            let updated_span = widen(&Span::simple(updated.line, stepped), &accept_updated)?;
+        (Some(original_span), None) if updated.range().is_empty() => {
+            let updated_span =
+                widen_empty_side(updated, &original_span, &original.range(), &accept_updated)?;
             Some((original_span, updated_span))
         }
-        (None, Some(updated_span)) if original_seed.is_empty() => {
-            let stepped = step_beside(
-                original.line,
-                original_seed.start,
-                &updated_span,
-                &updated_seed,
-            )?;
-            let original_span = widen(&Span::simple(original.line, stepped), &accept_original)?;
+        (None, Some(updated_span)) if original.range().is_empty() => {
+            let original_span =
+                widen_empty_side(original, &updated_span, &updated.range(), &accept_original)?;
             Some((original_span, updated_span))
         }
         _ => None,
     }
+}
+
+/// The empty side after one step beside the gap.
+///
+/// The step follows the direction `widened` grew past `seed`, then that
+/// character widens. `None` means there is no character to step onto, or
+/// the widened span does not match.
+fn widen_empty_side<'a>(
+    empty: &Span<'a>,
+    widened: &Span<'_>,
+    seed: &std::ops::Range<usize>,
+    accept: impl Accept,
+) -> Option<Span<'a>> {
+    let stepped = step_beside(empty.line, empty.original_start, widened, seed)?;
+    widen(&Span::simple(empty.line, stepped), accept)
 }
 
 /// One character beside `gap`, in the direction `widened` grew past `seed`.
@@ -1686,6 +1682,29 @@ mod tests {
             &Span::simple("12", 1..1),
             &only_a,
             &only_a,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn two_sides_with_text_widen_without_a_step() {
+        let letters =
+            |character: char, _: std::ops::Range<usize>, _: Edge| character.is_ascii_alphabetic();
+        let (original_span, updated_span) = widen_sides(
+            &Span::simple("abX", 2..3),
+            &Span::simple("abY", 2..3),
+            &letters,
+            &letters,
+        )
+        .unwrap();
+        assert_eq!(original_span.original_text, Some("abX"));
+        assert_eq!(updated_span.original_text, Some("abY"));
+
+        assert!(widen_sides(
+            &Span::simple("abX", 2..3),
+            &Span::simple("ab2", 2..3),
+            &letters,
+            &letters,
         )
         .is_none());
     }
