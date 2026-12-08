@@ -183,7 +183,7 @@ fn opens_block(dialect: &Dialect, line: &str) -> bool {
 fn frame_role(dialect: &Dialect, line: &str) -> Option<super::BlockRole> {
     let (word, after) = opening_word(dialect, before_line_comment(dialect.line_comment, line))?;
     if super::keyword_is_method_scope(dialect, word) {
-        let name = super::identifier_after(&dialect.identifier_characters, after);
+        let name = super::identifier_after(dialect, &dialect.identifier_characters, after);
         Some(super::BlockRole::Method(name.map(str::to_string)))
     } else if super::keyword_is_callable(dialect, word) {
         Some(super::BlockRole::Callable)
@@ -205,7 +205,7 @@ fn opening_word<'a>(dialect: &Dialect, line: &'a str) -> Option<(&'a str, &'a st
             rest = next;
             continue;
         }
-        return next_word(&dialect.identifier_characters, rest);
+        return next_word(dialect, &dialect.identifier_characters, rest);
     }
 }
 

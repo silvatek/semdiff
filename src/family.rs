@@ -60,6 +60,7 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let seed = rest.chars().next()?;
     let found = keyword_at(
+        dialect,
         &dialect.identifier_characters,
         &Span::simple(rest, 0..seed.len_utf8()),
         dialect.block_prefixes,
@@ -72,7 +73,7 @@ fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
         .keyword_qualifiers
         .iter()
         .find(|item| item.keyword == keyword)
-        .and_then(|item| qualifier_at(rest, found.range().end, item.qualifiers));
+        .and_then(|item| qualifier_at(dialect, rest, found.range().end, item.qualifiers));
     let end = found.range().end + qualifier.map(str::len).unwrap_or(0);
     Some(&rest[..end])
 }
@@ -86,6 +87,7 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let at = negation.prefix.len();
     let seed = rest.get(at..)?.chars().next()?;
     let found = keyword_at(
+        dialect,
         &dialect.identifier_characters,
         &Span::simple(rest, at..at + seed.len_utf8()),
         negation.keywords,
@@ -173,6 +175,7 @@ pub(super) fn keyword_is_method_scope(dialect: &Dialect, word: &str) -> bool {
 /// `impl Count` yields `Count`. `implCount` and `impl {` yield nothing.
 /// `class Count(Bar)` yields `Count`.
 pub(super) fn identifier_after<'a>(
+    dialect: &Dialect,
     characters: &IdentifierCharacters,
     after: &'a str,
 ) -> Option<&'a str> {
@@ -180,7 +183,7 @@ pub(super) fn identifier_after<'a>(
     if name_at.len() == after.len() {
         return None;
     }
-    next_word(characters, name_at).map(|(name, _)| name)
+    next_word(dialect, characters, name_at).map(|(name, _)| name)
 }
 
 /// The category and name of the block opened by `line`.
@@ -189,13 +192,13 @@ pub(super) fn identifier_after<'a>(
 pub(super) fn block_name<'a>(dialect: &Dialect, line: &'a str) -> Option<OpenedBlock<'a>> {
     let mut rest = trim_ascii_blank_start(line);
     loop {
-        if let Some((word, after)) = next_word(&dialect.identifier_characters, rest) {
+        if let Some((word, after)) = next_word(dialect, &dialect.identifier_characters, rest) {
             if let Some(category) = keyword_category(dialect.named_block_keywords, word) {
                 let name_at = trim_ascii_blank_start(after);
                 if name_at.len() == after.len() {
                     return None;
                 }
-                let (name, _) = next_word(&dialect.identifier_characters, name_at)?;
+                let (name, _) = next_word(dialect, &dialect.identifier_characters, name_at)?;
                 return Some(OpenedBlock { category, name });
             }
         }
