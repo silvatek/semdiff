@@ -1458,16 +1458,14 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
     count % 2 == 1
 }
 
-/// Characters of a name and a call on that name.
+/// Characters the dialect allows in an expression.
 ///
-/// Those characters are one expression. A character outside them stops the
-/// span, so the name and the call stay together and the text around them
-/// does not.
+/// A character in that list can extend the span. A character outside it
+/// stops the span, so unchanged characters inside the expression stay and
+/// the text around it does not.
 #[cfg_attr(not(test), allow(dead_code))]
-fn expression_acceptor<'a>(characters: &'a IdentifierCharacters) -> impl Acceptor + 'a {
-    move |character, _context| {
-        characters.continues(character) || matches!(character, '.' | '(' | ')')
-    }
+fn expression_acceptor<'a>(characters: &'a str) -> impl Acceptor + 'a {
+    move |character, _context| characters.contains(character)
 }
 
 /// The character rule for a name.
@@ -1689,6 +1687,28 @@ mod tests {
         assert!(widen(&both_empty, letters).is_none());
     }
 
+    /// The widened text of every changed span, and where each side starts.
+    fn expression_widen<'a>(
+        original_line: &'a str,
+        updated_line: &'a str,
+        characters: &str,
+    ) -> Vec<(&'a str, &'a str, usize, usize)> {
+        find_changed_spans(original_line, updated_line)
+            .iter()
+            .map(|span| {
+                let widened = widen(span, expression_acceptor(characters)).expect(original_line);
+                assert_eq!(widened.original_line, original_line);
+                assert_eq!(widened.updated_line, updated_line);
+                (
+                    widened.original_text.expect("original"),
+                    widened.updated_text.expect("updated"),
+                    widened.original_start,
+                    widened.updated_start,
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn the_context_keeps_the_seed_while_the_span_grows() {
         let original_line = "abX";
@@ -1711,17 +1731,110 @@ mod tests {
     }
 
     #[test]
-    fn widen_grows_a_name_and_the_call_on_it() {
-        let original_line = "return item;";
-        let updated_line = "return item.trim();";
-        let span = &find_changed_spans(original_line, updated_line)[0];
-        let widened = widen(span, expression_acceptor(&RUST.identifier_characters)).unwrap();
-        assert_eq!(widened.original_line, original_line);
-        assert_eq!(widened.updated_line, updated_line);
-        assert_eq!(widened.original_text, Some("item"));
-        assert_eq!(widened.updated_text, Some("item.trim()"));
-        assert_eq!(widened.original_start, original_line.find("item").unwrap());
-        assert_eq!(widened.updated_start, updated_line.find("item").unwrap());
+    fn widen_grows_an_expression_through_the_dialect_characters() {
+        let cases = [
+            (
+                RUST.expression_characters,
+                "return item;",
+                "return item.trim();",
+                "item",
+                "item.trim()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item.trim();",
+                "return item;",
+                "item.trim()",
+                "item",
+            ),
+            (
+                RUST.expression_characters,
+                "return i;",
+                "return i.f();",
+                "i",
+                "i.f()",
+            ),
+            (
+                RUST.expression_characters,
+                "return something;",
+                "return something.length();",
+                "something",
+                "something.length()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item2;",
+                "return item2.trim();",
+                "item2",
+                "item2.trim()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item_name;",
+                "return item_name.trim();",
+                "item_name",
+                "item_name.trim()",
+            ),
+            (
+                RUST.expression_characters,
+                "    return item;",
+                "    return item.trim();",
+                "item",
+                "item.trim()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item + 1;",
+                "return item.trim() + 1;",
+                "item",
+                "item.trim()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item;",
+                "return item.trim().len();",
+                "item",
+                "item.trim().len()",
+            ),
+            (
+                RUST.expression_characters,
+                "return item;",
+                "return item.get(1);",
+                "item",
+                "item.get(1)",
+            ),
+            (
+                RUST.expression_characters,
+                "return None;",
+                "return Ok(None);",
+                "None",
+                "Ok(None)",
+            ),
+            (
+                PYTHON.expression_characters,
+                "value = item",
+                "value = item.strip()",
+                "item",
+                "item.strip()",
+            ),
+            (
+                ANSI_C.expression_characters,
+                "value = item;",
+                "value = item.f();",
+                "item",
+                "item.f()",
+            ),
+        ];
+        for (characters, original_line, updated_line, original_text, updated_text) in cases {
+            let widened = expression_widen(original_line, updated_line, characters);
+            assert!(!widened.is_empty(), "{original_line}");
+            for (original, updated, original_start, updated_start) in widened {
+                assert_eq!(original, original_text, "{original_line}");
+                assert_eq!(updated, updated_text, "{original_line}");
+                assert_eq!(original_start, original_line.find(original_text).unwrap());
+                assert_eq!(updated_start, updated_line.find(updated_text).unwrap());
+            }
+        }
     }
 
     #[test]

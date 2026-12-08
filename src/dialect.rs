@@ -70,7 +70,8 @@ pub(crate) struct KeywordQualifier {
 ///
 /// The fields are the whole dialect. `baseline` fills every field a language
 /// static leaves out. Extensions select its files. The
-/// identifier characters say which runs of text are names. The line comment
+/// identifier characters say which runs of text are names. The expression
+/// characters say which characters can sit in an expression. The line comment
 /// marks a full-line comment. Block comments and block edges describe the
 /// rest of a block. String delimiters say which spans sit inside a string.
 /// The named-block keywords say which added runs are a new
@@ -111,6 +112,11 @@ pub(crate) struct Dialect {
     pub trailing_semicolon: bool,
     /// Characters that can appear in an identifier.
     pub identifier_characters: IdentifierCharacters,
+    /// Characters that can sit in an expression.
+    ///
+    /// `baseline` lists the characters that continue a name, plus `.` `(` and
+    /// `)`. A character outside this list is outside that expression.
+    pub expression_characters: &'static str,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
     /// Each entry is a spelling. The word grows through the identifier
@@ -251,6 +257,7 @@ impl Dialect {
                 start: IDENTIFIER_START,
                 continue_with: IDENTIFIER_CONTINUE,
             },
+            expression_characters: EXPRESSION_CHARACTERS,
             block_prefixes: &[],
             keyword_qualifiers: &[],
             keyword_negation: None,
@@ -329,6 +336,10 @@ pub(crate) enum Family {
 pub(super) const IDENTIFIER_START: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
 pub(super) const IDENTIFIER_CONTINUE: &str =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789";
+
+/// Characters that can sit in an expression: those that continue a name, then `.` `(` `)`.
+const EXPRESSION_CHARACTERS: &str =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789.()";
 
 /// The opening and closing text of a string.
 ///
@@ -490,6 +501,18 @@ mod tests {
         }
         assert_eq!(BlockCategory::parse("widget"), None);
         assert_eq!(BlockCategory::parse("fn"), None);
+    }
+
+    #[test]
+    fn expression_characters_extend_the_characters_that_continue_a_name() {
+        let name = super::IDENTIFIER_CONTINUE;
+        assert!(RUST.expression_characters.starts_with(name));
+        assert_eq!(&RUST.expression_characters[name.len()..], ".()");
+        assert_eq!(PYTHON.expression_characters, RUST.expression_characters);
+        assert_eq!(ANSI_C.expression_characters, RUST.expression_characters);
+        assert_eq!(JAVASCRIPT.expression_characters, RUST.expression_characters);
+        assert_eq!(JAVA.expression_characters, RUST.expression_characters);
+        assert_eq!(GO.expression_characters, RUST.expression_characters);
     }
 
     #[test]
