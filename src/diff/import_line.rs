@@ -205,9 +205,12 @@ fn delimited_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        |line, _, span, edge| match edge {
-            Edge::Start => span.start > interior,
-            Edge::End => span.end < content_end && !line[span.end..content_end].starts_with(closer),
+        |_, context| match context.edge {
+            Edge::Start => context.span.start > interior,
+            Edge::End => {
+                context.span.end < content_end
+                    && !context.line[context.span.end..content_end].starts_with(closer)
+            }
         },
     )?
     .range()
@@ -269,19 +272,21 @@ fn quoted_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        |line, character, span, edge| {
-            if edge == Edge::Start {
-                return span.start > interior;
+        |character, context| {
+            if context.edge == Edge::Start {
+                return context.span.start > interior;
             }
-            if span.end >= limit {
+            if context.span.end >= limit {
                 return false;
             }
             if let Some(escape) = dialect.string_escape {
-                if character == escape || character_is_escaped(line, span.end, escape) {
+                if character == escape
+                    || character_is_escaped(context.line, context.span.end, escape)
+                {
                     return true;
                 }
             }
-            !line[span.end..limit].starts_with(delimiter.end)
+            !context.line[context.span.end..limit].starts_with(delimiter.end)
         },
     )?
     .range()

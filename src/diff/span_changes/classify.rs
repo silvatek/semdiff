@@ -139,8 +139,8 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
 /// `None` means this span is not that integer. The constant records the
 /// span's position, so the occurrence count stays at 0.
 fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
-    let widened = super::widen(span, |line, character, grown, edge| {
-        is_integer_character(line, character, &grown, edge)
+    let widened = super::widen(span, |character, context| {
+        is_integer_character(context.line, character, &context.span, context.edge)
     })?;
     let original_value = widened.original_text?;
     let updated_value = widened.updated_text?;

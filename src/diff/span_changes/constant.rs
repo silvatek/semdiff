@@ -332,11 +332,17 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
             let digits = index;
             let span = super::widen(
                 &super::Span::simple(line, digits..digits + character.len_utf8()),
-                |line, character, span, edge| match edge {
+                |character, context| match context.edge {
                     super::Edge::End => character.is_ascii_digit(),
                     super::Edge::Start => {
                         character.is_ascii_digit()
-                            || extends_to_sign(dialect, line, digits, span.start, character)
+                            || extends_to_sign(
+                                dialect,
+                                context.line,
+                                digits,
+                                context.span.start,
+                                character,
+                            )
                     }
                 },
             )
