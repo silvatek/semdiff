@@ -1078,8 +1078,9 @@ impl<F: Fn(char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
 /// The same line, grown through the text around `span` that passes `accept`.
 ///
 /// `accept` sees the character, the byte range so far, and which edge is
-/// moving. `None` means the span cannot grow: it is empty, it is not on
-/// the line, or a character already inside it fails `accept`.
+/// moving. An empty span is a place to grow from. `None` means the span is
+/// not on the line, a character already inside it fails `accept`, or no
+/// character passes `accept`.
 pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>> {
     let mut start = span.original_start;
     let mut end = span.original_start + span.original_len();
@@ -1104,20 +1105,23 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
         }
         end += character.len_utf8();
     }
+    if start == end {
+        return None;
+    }
     Some(Span::simple(span.line, start..end))
 }
 
 /// Whether `widen` can take `span`.
 ///
-/// The span has to be text, and every character of it has to pass `accept`.
-/// An empty span has no text.
+/// The span has to lie on the line, and every character already inside it
+/// has to pass `accept`. An empty span has no character to reject.
 fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept) -> bool {
     let Some(text) = line.get(span.clone()) else {
         return false;
     };
     let mut characters = text.chars();
     let Some(first) = characters.next() else {
-        return false;
+        return true;
     };
     let after_first = span.start + first.len_utf8();
     if !accept(first, after_first..after_first, Edge::Start) {
@@ -1146,11 +1150,11 @@ fn characters_acceptor<'a>(
 
 /// The listed keyword that contains `span`.
 ///
-/// The span is the starting text, one character or a longer span. The word
-/// grows through the identifier characters, so the finished word is the whole
-/// name. The widened span is kept when that name is one of the listed
-/// spellings. Its text is the spelling and its start is where the name sits.
-/// A longer name is a different word, so there is no span.
+/// The span is the starting text. It may be empty, one character, or longer.
+/// The word grows through the identifier characters, so the finished word is
+/// the whole name. The widened span is kept when that name is one of the
+/// listed spellings. Its text is the spelling and its start is where the name
+/// sits. A longer name is a different word, so there is no span.
 pub(crate) fn keyword_at<'a>(
     characters: &IdentifierCharacters,
     span: &Span<'a>,
@@ -1312,9 +1316,9 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
 
 /// The character rule for a name.
 ///
-/// A digit continues a name and cannot open one. On the start edge it belongs
-/// only while an opening character remains further left, so `foo2` and `f2oo`
-/// are one name and the `2` in `2foo` is not.
+/// A digit continues a name and cannot open one. It belongs when an opening
+/// character remains further left, so `foo2` and `f2oo` are one name and the
+/// `2` in `2foo` is not. An empty span does not open a name.
 fn name_acceptor<'a>(
     characters: &'a IdentifierCharacters,
     line: &'a str,
@@ -1323,16 +1327,42 @@ fn name_acceptor<'a>(
         if !characters.continues(character) {
             return false;
         }
-        if edge == Edge::End || characters.starts(character) {
+        if characters.starts(character) {
             return true;
         }
-        let before = span.start - character.len_utf8();
-        line[..before]
-            .chars()
-            .rev()
-            .take_while(|earlier| characters.continues(*earlier))
-            .any(|earlier| characters.starts(earlier))
+        match edge {
+            Edge::Start => {
+                let before = span.start - character.len_utf8();
+                opening_remains(characters, line, before)
+            }
+            Edge::End => {
+                span_has_opening(characters, line, &span)
+                    || opening_remains(characters, line, span.start)
+            }
+        }
     }
+}
+
+/// Whether an opening character remains further left, in this name.
+///
+/// A character that cannot continue a name ends the name, so a digit after a
+/// space is not part of the name before that space.
+fn opening_remains(characters: &IdentifierCharacters, line: &str, before: usize) -> bool {
+    line[..before]
+        .chars()
+        .rev()
+        .take_while(|earlier| characters.continues(*earlier))
+        .any(|earlier| characters.starts(earlier))
+}
+
+/// Whether this span holds an opening character.
+fn span_has_opening(
+    characters: &IdentifierCharacters,
+    line: &str,
+    span: &std::ops::Range<usize>,
+) -> bool {
+    line.get(span.clone())
+        .is_some_and(|text| text.chars().any(|character| characters.starts(character)))
 }
 
 /// The next identifier in `text`, and the text that follows it.
@@ -1582,8 +1612,29 @@ mod tests {
 
         let line = "ab1c";
         let at = line.find('1').unwrap();
-        let span = widen(&Span::simple(line, at..at), characters_acceptor("abc"));
+        let span = widen(&Span::simple(line, at..at), characters_acceptor("abc")).unwrap();
+        assert_eq!(span.original_text, Some("ab"));
+
+        let span = widen(&Span::simple("111", 1..1), |character, _, _| {
+            character.is_ascii_alphabetic()
+        });
         assert!(span.is_none());
+
+        let line = "pré";
+        let accent = line.find('é').unwrap();
+        let span = widen(&Span::simple(line, accent..accent), |character, _, _| {
+            character.is_alphabetic()
+        })
+        .unwrap();
+        assert_eq!(span.original_text, Some("pré"));
+        let inside = accent + 1;
+        assert!(!line.is_char_boundary(inside));
+        assert!(
+            widen(&Span::simple(line, inside..inside), |character, _, _| {
+                character.is_alphabetic()
+            })
+            .is_none()
+        );
     }
 
     #[test]
@@ -1737,7 +1788,10 @@ mod tests {
                 keyword_place(characters, keyword, 0..1, keywords),
                 Some((keyword, 0))
             );
-            assert_eq!(keyword_place(characters, keyword, 0..0, keywords), None);
+            assert_eq!(
+                keyword_place(characters, keyword, 0..0, keywords),
+                Some((keyword, 0))
+            );
             let tail = keyword.chars().next_back().unwrap().len_utf8();
             let inside = keyword.len() - tail;
             if inside > 0 {

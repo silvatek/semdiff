@@ -993,20 +993,6 @@ mod tests {
             ("src/main.rs".into(), 4, 5, "let n = foo();".into())
         );
         assert_eq!(
-            whole_line(
-                "src/main.rs",
-                6,
-                6,
-                "fn fibonacci(n: u32) {",
-                "fn fib(n: u32) {"
-            ),
-            ("src/main.rs".into(), 6, 6, "fn fib(n: u32) {".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 7, 7, "let count = 1;", "let count2 = 1;"),
-            ("src/main.rs".into(), 7, 7, "let count2 = 1;".into())
-        );
-        assert_eq!(
             whole_line("src/main.rs", 8, 9, "foobar", "foo bar"),
             ("src/main.rs".into(), 8, 9, "foo bar".into())
         );
@@ -1605,6 +1591,32 @@ mod tests {
                 11
             )]
         );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                6,
+                6,
+                "fn fibonacci(n: u32) {",
+                "fn fib(n: u32) {"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                6,
+                "fibonacci".to_string(),
+                "fib".to_string(),
+                3
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 7, 7, "let count = 1;", "let count2 = 1;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "count".to_string(),
+                "count2".to_string(),
+                4
+            )]
+        );
     }
 
     #[test]
@@ -1634,6 +1646,30 @@ mod tests {
         assert_eq!(edit.text(), Some("let s = \"bar\";"));
         assert!(!edit.is_comment());
         assert!(!edit.is_whitespace());
+    }
+
+    #[test]
+    fn an_empty_side_of_the_wrong_kind_is_modified() {
+        assert_eq!(
+            whole_line("src/main.rs", 2, 2, "let n = 12;", "let n = ;"),
+            ("src/main.rs".into(), 2, 2, "let n = ;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 3, 4, "let n = ;", "let n = 12;"),
+            ("src/main.rs".into(), 3, 4, "let n = 12;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 5, 5, "let n = x2foo;", "let n = 2foo;"),
+            ("src/main.rs".into(), 5, 5, "let n = 2foo;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 7, 8, "let n = 2foo;", "let n = foo;"),
+            ("src/main.rs".into(), 7, 8, "let n = foo;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 8, 9, "return item", "return item + \"!\""),
+            ("src/main.rs".into(), 8, 9, "return item + \"!\"".into())
+        );
     }
 
     #[test]
