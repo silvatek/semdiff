@@ -29,8 +29,8 @@ use super::Span;
 /// The changed character spans on one paired line.
 pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
     let lines = LineInfo::new(old_line, new_line);
-    let steps = alignment(&lines);
-    spans_from(&lines, &steps)
+    let aligned = alignment(&lines);
+    spans_from(&lines, &aligned.steps)
 }
 
 /// Both copies of one paired line, as text, characters, and byte offsets.
@@ -79,31 +79,39 @@ fn character_offsets(line: &str) -> Vec<usize> {
     offsets
 }
 
+/// The steps chosen for one paired line, with the cost and the run count those steps decide.
+struct Alignment {
+    steps: Vec<Step>,
+    cost: usize,
+    runs: usize,
+}
+
 /// The alignment that keeps the unchanged characters between runs.
 ///
 /// Two alignments of equal cost leave the one with fewer runs.
-fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
-    let scores = prefix_scores(lines);
-    trace(lines, &scores)
+fn alignment(lines: &LineInfo<'_>) -> Alignment {
+    let prefixes = prefix_scores(lines);
+    let steps = trace(lines, &prefixes);
+    let score = chosen(&prefixes[lines.old_chars.len()][lines.new_chars.len()]);
+    Alignment {
+        steps,
+        cost: score.cost,
+        runs: score.runs,
+    }
 }
 
-/// The cheapest alignments of every pair of prefixes.
-struct Scores {
-    rows: Vec<Vec<Endings>>,
-}
-
-/// How one pair of prefixes can end.
+/// The finished score and the open score of one pair of prefixes.
 ///
-/// A finished alignment ends on a character kept on both lines. An open
-/// alignment ends inside a run. A later change continues an open run and
-/// starts a run after a finished alignment, so the two are counted apart.
+/// A finished score ends on a character kept on both lines. An open score
+/// ends inside a run. A later change continues an open run and starts a run
+/// after a finished score, so the two are counted apart.
 #[derive(Clone, Copy)]
-struct Endings {
+struct Scores {
     finished: Option<Score>,
     open: Option<Score>,
 }
 
-/// The cost and the run count of one alignment.
+/// The cost and the run count for one pair of prefixes.
 ///
 /// A character kept on both lines costs nothing. An added, removed, or
 /// replaced character costs one.
@@ -113,41 +121,39 @@ struct Score {
     runs: usize,
 }
 
-/// The cheapest alignments of every pair of prefixes.
-fn prefix_scores(lines: &LineInfo<'_>) -> Scores {
+/// The cheapest scores of every pair of prefixes.
+fn prefix_scores(lines: &LineInfo<'_>) -> Vec<Vec<Scores>> {
     let original_len = lines.old_chars.len();
     let updated_len = lines.new_chars.len();
-    let mut scores = Scores {
-        rows: vec![
-            vec![
-                Endings {
-                    finished: None,
-                    open: None
-                };
-                updated_len + 1
-            ];
-            original_len + 1
-        ],
-    };
-    scores.rows[0][0].finished = Some(Score { cost: 0, runs: 0 });
+    let mut prefixes = vec![
+        vec![
+            Scores {
+                finished: None,
+                open: None,
+            };
+            updated_len + 1
+        ];
+        original_len + 1
+    ];
+    prefixes[0][0].finished = Some(Score { cost: 0, runs: 0 });
     for original_index in 1..=original_len {
-        scores.rows[original_index][0] = one_run(original_index);
+        prefixes[original_index][0] = one_run(original_index);
     }
     for updated_index in 1..=updated_len {
-        scores.rows[0][updated_index] = one_run(updated_index);
+        prefixes[0][updated_index] = one_run(updated_index);
     }
     for original_index in 1..=original_len {
         for updated_index in 1..=updated_len {
-            scores.rows[original_index][updated_index] =
-                endings_at(lines, &scores, original_index, updated_index);
+            prefixes[original_index][updated_index] =
+                scores_at(lines, &prefixes, original_index, updated_index);
         }
     }
-    scores
+    prefixes
 }
 
 /// One run of `count` characters, with nothing kept.
-fn one_run(count: usize) -> Endings {
-    Endings {
+fn one_run(count: usize) -> Scores {
+    Scores {
         finished: None,
         open: Some(Score {
             cost: count,
@@ -156,56 +162,50 @@ fn one_run(count: usize) -> Endings {
     }
 }
 
-/// The cheapest alignments of the prefixes that end at these indexes.
+/// The cheapest scores of the prefixes that end at these indexes.
 ///
 /// A kept character costs nothing. An added, removed, or replaced character
 /// costs one. The alignment with fewer runs is kept when the costs match.
-fn endings_at(
+fn scores_at(
     lines: &LineInfo<'_>,
-    scores: &Scores,
+    prefixes: &[Vec<Scores>],
     original_index: usize,
     updated_index: usize,
-) -> Endings {
-    let mut endings = Endings {
+) -> Scores {
+    let mut scores = Scores {
         finished: None,
         open: None,
     };
-    let diagonal = &scores.rows[original_index - 1][updated_index - 1];
+    let diagonal = &prefixes[original_index - 1][updated_index - 1];
     if lines.old_chars[original_index - 1] == lines.new_chars[updated_index - 1] {
-        note_kept(&mut endings, diagonal);
+        note_kept(&mut scores, diagonal);
     } else {
-        note_change(&mut endings, diagonal);
+        note_change(&mut scores, diagonal);
     }
-    note_change(
-        &mut endings,
-        &scores.rows[original_index - 1][updated_index],
-    );
-    note_change(
-        &mut endings,
-        &scores.rows[original_index][updated_index - 1],
-    );
-    endings
+    note_change(&mut scores, &prefixes[original_index - 1][updated_index]);
+    note_change(&mut scores, &prefixes[original_index][updated_index - 1]);
+    scores
 }
 
 /// Records one character kept on both lines.
 ///
-/// The character costs nothing and finishes the alignment, so a later change
+/// The character costs nothing and the score is finished, so a later change
 /// starts another run.
-fn note_kept(endings: &mut Endings, earlier: &Endings) {
-    remember(&mut endings.finished, earlier.finished);
-    remember(&mut endings.finished, earlier.open);
+fn note_kept(scores: &mut Scores, earlier: &Scores) {
+    remember(&mut scores.finished, earlier.finished);
+    remember(&mut scores.finished, earlier.open);
 }
 
 /// Records one added, removed, or replaced character.
 ///
 /// The character continues an open run. After a finished alignment it starts
 /// a run.
-fn note_change(endings: &mut Endings, earlier: &Endings) {
-    remember(&mut endings.open, start_run(earlier.finished));
-    remember(&mut endings.open, continue_run(earlier.open));
+fn note_change(scores: &mut Scores, earlier: &Scores) {
+    remember(&mut scores.open, start_run(earlier.finished));
+    remember(&mut scores.open, continue_run(earlier.open));
 }
 
-/// Keeps the alignment with the lower cost, then the fewer runs.
+/// Keeps the score with the lower cost, then the fewer runs.
 fn remember(kept: &mut Option<Score>, candidate: Option<Score>) {
     let Some(candidate) = candidate else {
         return;
@@ -222,7 +222,7 @@ fn cheaper(candidate: Score, current: Score) -> bool {
         || (candidate.cost == current.cost && candidate.runs < current.runs)
 }
 
-/// The alignment after a change that starts a run.
+/// The score after a change that starts a run.
 fn start_run(score: Option<Score>) -> Option<Score> {
     score.map(|score| Score {
         cost: score.cost + 1,
@@ -230,7 +230,7 @@ fn start_run(score: Option<Score>) -> Option<Score> {
     })
 }
 
-/// The alignment after a change that continues the open run.
+/// The score after a change that continues the open run.
 fn continue_run(score: Option<Score>) -> Option<Score> {
     score.map(|score| Score {
         cost: score.cost + 1,
@@ -238,9 +238,9 @@ fn continue_run(score: Option<Score>) -> Option<Score> {
     })
 }
 
-/// The alignment that produces `scores`, from the start of both lines.
-fn trace(lines: &LineInfo<'_>, scores: &Scores) -> Vec<Step> {
-    let mut place = Place::at_end(lines, scores);
+/// The steps that produce `prefixes`, from the start of both lines.
+fn trace(lines: &LineInfo<'_>, prefixes: &[Vec<Scores>]) -> Vec<Step> {
+    let mut place = Place::at_end(lines, prefixes);
     let mut steps = Vec::new();
     while place.original_index > 0 || place.updated_index > 0 {
         steps.push(place.next_step());
@@ -249,40 +249,40 @@ fn trace(lines: &LineInfo<'_>, scores: &Scores) -> Vec<Step> {
     steps
 }
 
-/// The prefixes still to read, and which ending is being followed.
+/// The prefixes still to read, and which score is being followed.
 ///
-/// An open ending is inside a run. A finished ending is on a kept character.
+/// An open score is inside a run. A finished score is on a kept character.
 /// The two can share a cost and a run count. The next character tells them
-/// apart, so one ending is followed at a time.
+/// apart, so one score is followed at a time.
 struct Place<'a> {
     lines: &'a LineInfo<'a>,
-    scores: &'a Scores,
+    prefixes: &'a [Vec<Scores>],
     original_index: usize,
     updated_index: usize,
     open: bool,
 }
 
 impl<'a> Place<'a> {
-    /// The end of both lines, on the cheaper ending.
-    fn at_end(lines: &'a LineInfo<'a>, scores: &'a Scores) -> Self {
+    /// The end of both lines, on the cheaper score.
+    fn at_end(lines: &'a LineInfo<'a>, prefixes: &'a [Vec<Scores>]) -> Self {
         let original_index = lines.old_chars.len();
         let updated_index = lines.new_chars.len();
         Self {
             lines,
-            scores,
+            prefixes,
             original_index,
             updated_index,
-            open: open_is_cheaper(&scores.rows[original_index][updated_index]),
+            open: open_is_cheaper(&prefixes[original_index][updated_index]),
         }
     }
 
-    /// The step that ends the ending being followed.
+    /// The step that reaches the score being followed.
     ///
     /// A kept or replaced pair is taken before a removal, and a removal before
-    /// an addition, when that step reaches the ending. The place is then left
-    /// on the ending the step came from.
+    /// an addition, when that step reaches the score. The place is then left
+    /// on the score the step came from.
     fn next_step(&mut self) -> Step {
-        let current = &self.scores.rows[self.original_index][self.updated_index];
+        let current = &self.prefixes[self.original_index][self.updated_index];
         if let Some(open) = self.kept_both(current) {
             let same = self.lines.old_chars[self.original_index - 1]
                 == self.lines.new_chars[self.updated_index - 1];
@@ -302,8 +302,8 @@ impl<'a> Place<'a> {
         Step::Added
     }
 
-    /// The earlier ending, when both characters reach the one being followed.
-    fn kept_both(&self, current: &Endings) -> Option<bool> {
+    /// The earlier score, when both characters reach the one being followed.
+    fn kept_both(&self, current: &Scores) -> Option<bool> {
         if self.original_index == 0 || self.updated_index == 0 {
             return None;
         }
@@ -312,30 +312,30 @@ impl<'a> Place<'a> {
                 != self.lines.new_chars[self.updated_index - 1],
         );
         reached(
-            &self.scores.rows[self.original_index - 1][self.updated_index - 1],
+            &self.prefixes[self.original_index - 1][self.updated_index - 1],
             added_cost,
             current,
             self.open,
         )
     }
 
-    /// The earlier ending, when removing the original character reaches it.
-    fn removed(&self, current: &Endings) -> Option<bool> {
+    /// The earlier score, when removing the original character reaches it.
+    fn removed(&self, current: &Scores) -> Option<bool> {
         if self.original_index == 0 {
             return None;
         }
         reached(
-            &self.scores.rows[self.original_index - 1][self.updated_index],
+            &self.prefixes[self.original_index - 1][self.updated_index],
             1,
             current,
             self.open,
         )
     }
 
-    /// The earlier ending reached by adding the updated character.
-    fn added(&self, current: &Endings) -> bool {
+    /// The earlier score reached by adding the updated character.
+    fn added(&self, current: &Scores) -> bool {
         reached(
-            &self.scores.rows[self.original_index][self.updated_index - 1],
+            &self.prefixes[self.original_index][self.updated_index - 1],
             1,
             current,
             self.open,
@@ -344,41 +344,52 @@ impl<'a> Place<'a> {
     }
 }
 
-/// Whether the open ending costs less than the finished one.
+/// The cheaper of the finished score and the open score.
 ///
-/// Equal scores stay with the finished ending.
-fn open_is_cheaper(endings: &Endings) -> bool {
-    match (endings.finished, endings.open) {
+/// An equal cost with no fewer runs keeps the finished score.
+fn chosen(scores: &Scores) -> Score {
+    if open_is_cheaper(scores) {
+        scores.open.expect("the open score is present")
+    } else {
+        scores.finished.expect("the finished score is present")
+    }
+}
+
+/// Whether the open score costs less than the finished one.
+///
+/// Equal scores stay with the finished score.
+fn open_is_cheaper(scores: &Scores) -> bool {
+    match (scores.finished, scores.open) {
         (Some(finished), Some(open)) => cheaper(open, finished),
         (None, Some(_)) => true,
         _ => false,
     }
 }
 
-/// The earlier ending that reaches `open` on `current` after one step.
+/// The earlier score that reaches `open` on `current` after one step.
 ///
-/// A finished earlier ending is asked first. `None` means this step does not
-/// reach the ending being followed. The bool is whether that earlier ending
+/// A finished earlier score is asked first. `None` means this step does not
+/// reach the score being followed. The bool is whether that earlier score
 /// is open.
-fn reached(earlier: &Endings, added_cost: usize, current: &Endings, open: bool) -> Option<bool> {
-    if from_ending(earlier.finished, false, added_cost, current, open) {
+fn reached(earlier: &Scores, added_cost: usize, current: &Scores, open: bool) -> Option<bool> {
+    if from_score(earlier.finished, false, added_cost, current, open) {
         return Some(false);
     }
-    if from_ending(earlier.open, true, added_cost, current, open) {
+    if from_score(earlier.open, true, added_cost, current, open) {
         return Some(true);
     }
     None
 }
 
-/// Whether one earlier ending reaches the ending being followed.
+/// Whether one earlier score reaches the score being followed.
 ///
-/// A kept character has cost 0 and finishes the alignment. Any other step
-/// costs one and leaves it open. An open alignment continues its run.
-fn from_ending(
+/// A kept character has cost 0 and reaches the finished score. Any other step
+/// costs one and reaches the open score. An open score continues its run.
+fn from_score(
     earlier: Option<Score>,
     earlier_open: bool,
     added_cost: usize,
-    current: &Endings,
+    current: &Scores,
     open: bool,
 ) -> bool {
     let leaves_open = added_cost > 0;
@@ -476,7 +487,7 @@ fn consume(step: Step, old_index: &mut usize, new_index: &mut usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_changed_spans, Span};
+    use super::{alignment, find_changed_spans, LineInfo, Span, Step};
 
     /// The old line with each span's new side written over its old side.
     fn replay(old_line: &str, spans: &[Span<'_>]) -> String {
@@ -872,5 +883,23 @@ mod tests {
         assert_eq!(span.updated_text, Some("-"));
         assert_eq!(span.updated_start, updated_line.find('-').unwrap());
         assert_eq!(replay(original_line, &spans), updated_line);
+    }
+
+    #[test]
+    fn the_alignment_records_the_cost_and_the_runs_of_its_steps() {
+        let original_line = "let path = \"src/main.rs\".to_string();";
+        let updated_line = "let path = Scope::file(\"src/main.rs\");";
+        let lines = LineInfo::new(original_line, updated_line);
+        let aligned = alignment(&lines);
+        let cost = aligned
+            .steps
+            .iter()
+            .filter(|step| **step != Step::Same)
+            .count();
+        assert_eq!(aligned.cost, cost);
+        assert_eq!(
+            aligned.runs,
+            find_changed_spans(original_line, updated_line).len()
+        );
     }
 }
