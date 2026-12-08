@@ -181,21 +181,26 @@ fn try_boolean(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let dialect = dialect_for_path(scope.path())?;
-    let characters = &dialect.identifier_characters;
-    let original = super::keyword_at(characters, span, dialect.boolean_constants)?;
-    let original_value = original.original_text?;
-    let updated_text = span.updated_text?;
-    let updated_start = span.updated_start;
-    let updated_end = updated_start + updated_text.len();
-    let grown = Span::simple(new_line, updated_start..updated_end);
-    let updated_word = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
-    let updated_value = updated_word.original_text?;
+    let dialect = scope.dialect()?;
+    let original = super::keyword_at(
+        &dialect.identifier_characters,
+        span,
+        dialect.boolean_constants,
+    )?;
+    let grown = Span::simple(
+        new_line,
+        span.updated_start..span.updated_start + span.updated_text?.len(),
+    );
+    let updated_word = super::keyword_at(
+        &dialect.identifier_characters,
+        &grown,
+        dialect.boolean_constants,
+    )?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        original_value.to_string(),
-        updated_value.to_string(),
+        original.original_text?.to_string(),
+        updated_word.original_text?.to_string(),
         0,
         original.original_start,
     )))
