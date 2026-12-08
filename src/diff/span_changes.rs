@@ -98,7 +98,7 @@ pub(crate) fn record(
                 new,
                 old_value,
                 new_value,
-                occurrence,
+                occurrence as isize,
                 span.original_start,
             ));
             Ok(true)
@@ -734,7 +734,12 @@ fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
             position,
         } => {
             changes.add(ConstantChanged::new(
-                span, new, old_value, new_value, occurrence, position,
+                span,
+                new,
+                old_value,
+                new_value,
+                occurrence as isize,
+                position,
             ));
         }
         LinePart::Expression {

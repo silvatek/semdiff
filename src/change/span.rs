@@ -628,14 +628,15 @@ impl ImportMoved {
 /// The scope is that line. Apply replaces one integer or one boolean spelling
 /// there. `new` is that line in the new file. `occurrence` is the 1-based
 /// index of that constant among the constants of its kind on the old line.
-/// `position` is the byte offset where that constant starts on the old line.
+/// `-1` is unset. `position` is the byte offset where that constant starts
+/// on the old line.
 /// `spans` is how many spans widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
     span: Scope,
     new_line: usize,
     old_value: String,
     new_value: String,
-    occurrence: usize,
+    occurrence: isize,
     position: usize,
     spans: usize,
 }
@@ -645,13 +646,14 @@ impl ConstantChanged {
     ///
     /// `new_line` is that line's number in the new file. `occurrence` selects
     /// which constant of that kind changed when the line has several.
-    /// `position` is the byte offset where the constant starts on the old line.
+    /// `-1` is unset. `position` is the byte offset where the constant starts
+    /// on the old line.
     pub(crate) fn new(
         span: Scope,
         new_line: usize,
         old_value: String,
         new_value: String,
-        occurrence: usize,
+        occurrence: isize,
         position: usize,
     ) -> Self {
         Self {
@@ -710,10 +712,11 @@ impl Change for ConstantChanged {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let occurrence = usize::try_from(self.occurrence).unwrap_or(0);
         let range = if is_integer(&self.old_value) {
-            integer_range(self.span.path(), line, &self.old_value, self.occurrence)
+            integer_range(self.span.path(), line, &self.old_value, occurrence)
         } else {
-            boolean_range(self.span.path(), line, &self.old_value, self.occurrence)
+            boolean_range(self.span.path(), line, &self.old_value, occurrence)
         };
         let (start, end) = range.map_err(|message| {
             format!(
@@ -775,13 +778,14 @@ impl LineEdit for ConstantChanged {
                 source_lines.len()
             ));
         }
+        let occurrence = usize::try_from(self.occurrence).unwrap_or(0);
         let replaced = if is_integer(&self.old_value) {
             replace_integer(
                 self.span.path(),
                 &source_lines[line_no - 1],
                 &self.old_value,
                 &self.new_value,
-                self.occurrence,
+                occurrence,
             )
         } else {
             replace_boolean(
@@ -789,7 +793,7 @@ impl LineEdit for ConstantChanged {
                 &source_lines[line_no - 1],
                 &self.old_value,
                 &self.new_value,
-                self.occurrence,
+                occurrence,
             )
         };
         let replaced = match replaced {

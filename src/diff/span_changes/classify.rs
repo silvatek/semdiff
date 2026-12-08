@@ -10,7 +10,7 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{Change, ChangeList, ConstantChanged, LineModified, Scope};
-use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters};
+use crate::dialect::{dialect_for_path, Dialect};
 
 use super::{find_changed_spans, Edge, Span};
 
@@ -174,15 +174,14 @@ fn try_integer(
 /// A boolean constant replacing a boolean constant on one span.
 ///
 /// `None` means this span is not that boolean. A boolean is a whole name the
-/// dialect lists.
+/// dialect lists. The record's occurrence is -1.
 fn try_boolean(
     span: &Span<'_>,
     scope: &Scope,
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let path = scope.path();
-    let dialect = dialect_for_path(path)?;
+    let dialect = dialect_for_path(scope.path())?;
     let characters = &dialect.identifier_characters;
     let original = super::keyword_at(characters, span, dialect.boolean_constants)?;
     let original_value = original.original_text?;
@@ -192,77 +191,14 @@ fn try_boolean(
     let grown = Span::simple(new_line, updated_start..updated_end);
     let updated_word = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
     let updated_value = updated_word.original_text?;
-    let occurrence = occurrence_of_boolean(path, dialect, span.line, original.original_start)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
         original_value.to_string(),
         updated_value.to_string(),
-        occurrence,
+        -1,
         original.original_start,
     )))
-}
-
-/// The 1-based index of the boolean name that starts at `name_at`.
-///
-/// Every whole name the dialect lists counts, including one inside a string
-/// or a comment, so a later constant keeps its index.
-fn occurrence_of_boolean(
-    path: &str,
-    dialect: &Dialect,
-    line: &str,
-    name_at: usize,
-) -> Option<usize> {
-    boolean_names(path, dialect, line)
-        .into_iter()
-        .position(|start| start == name_at)
-        .map(|index| index + 1)
-}
-
-/// The byte offset where each boolean name starts on `line`.
-///
-/// A listed spelling counts when it is a whole name.
-fn boolean_names(path: &str, dialect: &Dialect, line: &str) -> Vec<usize> {
-    let characters = &dialect.identifier_characters;
-    let mut names = Vec::new();
-    let mut index = 0;
-    while index < line.len() {
-        if let Some((start, end)) = name_range(characters, line, index) {
-            if super::constant::is_boolean(path, &line[start..end]) {
-                names.push(start);
-            }
-            index = end;
-            continue;
-        }
-        let Some(character) = line[index..].chars().next() else {
-            break;
-        };
-        index += character.len_utf8();
-    }
-    names
-}
-
-/// The byte range of the name that begins at `index`.
-///
-/// `None` means a name does not begin on this character.
-fn name_range(
-    characters: &IdentifierCharacters,
-    line: &str,
-    index: usize,
-) -> Option<(usize, usize)> {
-    let character = line[index..].chars().next()?;
-    if !characters.starts(character) {
-        return None;
-    }
-    let name = super::widen(
-        &Span::simple(line, index..index + character.len_utf8()),
-        super::name_acceptor(characters, line),
-    )?;
-    let text = name.original_text?;
-    if name.original_start != index {
-        return None;
-    }
-    Some((index, index + text.len()))
 }
 
 /// A kept change of the same kind at the same place.
@@ -349,7 +285,7 @@ mod tests {
         new_line: usize,
         old_text: &str,
         new_text: &str,
-    ) -> Vec<(String, usize, String, String, usize, usize)> {
+    ) -> Vec<(String, usize, String, String, isize, usize)> {
         let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
         let mut values = Vec::new();
         for change in &found {
@@ -362,13 +298,13 @@ mod tests {
                 old_value.to_string(),
                 new_value.to_string(),
                 recorded_detail(change, "occurrence"),
-                recorded_detail(change, "position"),
+                recorded_detail(change, "position") as usize,
             ));
         }
         values
     }
 
-    fn recorded_detail(change: &dyn Change, name: &str) -> usize {
+    fn recorded_detail(change: &dyn Change, name: &str) -> isize {
         let mut details = String::new();
         change.write_details(&mut details);
         let prefix = format!("{name}: ");
@@ -594,7 +530,7 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 8
             )]
         );
@@ -605,7 +541,7 @@ mod tests {
                 8,
                 "false".to_string(),
                 "true".to_string(),
-                1,
+                -1,
                 8
             )]
         );
@@ -616,7 +552,7 @@ mod tests {
                 4,
                 "True".to_string(),
                 "False".to_string(),
-                1,
+                -1,
                 4
             )]
         );
@@ -627,7 +563,7 @@ mod tests {
                 7,
                 "False".to_string(),
                 "True".to_string(),
-                1,
+                -1,
                 4
             )]
         );
@@ -638,7 +574,7 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 10
             )]
         );
@@ -649,7 +585,7 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 6
             )]
         );
@@ -660,7 +596,7 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 0
             )]
         );
@@ -671,7 +607,7 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 9
             )]
         );
@@ -682,7 +618,7 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                1,
+                -1,
                 10
             )]
         );
@@ -699,7 +635,7 @@ mod tests {
                 10,
                 "true".to_string(),
                 "false".to_string(),
-                2,
+                -1,
                 22
             )]
         );
@@ -717,7 +653,7 @@ mod tests {
                     4,
                     "true".to_string(),
                     "false".to_string(),
-                    1,
+                    -1,
                     8
                 ),
                 (
@@ -725,7 +661,7 @@ mod tests {
                     4,
                     "false".to_string(),
                     "true".to_string(),
-                    2,
+                    -1,
                     22
                 )
             ]
@@ -743,7 +679,7 @@ mod tests {
                 2,
                 "true".to_string(),
                 "false".to_string(),
-                2,
+                -1,
                 24
             )]
         );
@@ -760,7 +696,7 @@ mod tests {
                 8,
                 "true".to_string(),
                 "false".to_string(),
-                2,
+                -1,
                 19
             )]
         );
@@ -786,7 +722,7 @@ mod tests {
                     5,
                     "true".to_string(),
                     "false".to_string(),
-                    1,
+                    -1,
                     19
                 )
             ]
@@ -1073,7 +1009,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:2");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("true", "false")));
-        assert_eq!(recorded_detail(change, "occurrence"), 1);
+        assert_eq!(recorded_detail(change, "occurrence"), -1);
         assert_eq!(recorded_detail(change, "position"), 8);
         assert_eq!(change.spans(), 1);
         let mut details = String::new();
