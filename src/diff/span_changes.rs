@@ -627,10 +627,13 @@ enum LinePart {
         position: usize,
     },
     /// Text that is not a rename or a constant.
+    ///
+    /// `position` is the byte offset where the old text starts on the old line.
     Expression {
         old_text: String,
         new_text: String,
         occurrence: usize,
+        position: usize,
     },
 }
 
@@ -649,10 +652,12 @@ struct Slot {
 /// The old text, the new text, and which copy of the old text on the line changed.
 ///
 /// `occurrence` counts non-overlapping copies of the old text, starting at 1.
+/// `position` is the byte offset where the old text starts on the old line.
 pub(crate) struct ExpressionChange {
     pub(crate) old_text: String,
     pub(crate) new_text: String,
     pub(crate) occurrence: usize,
+    pub(crate) position: usize,
 }
 
 /// The expression on this line, when one expression is the whole edit.
@@ -666,6 +671,7 @@ pub(crate) fn expression_change(
         old_text,
         new_text,
         occurrence,
+        position,
     }] = parts.as_slice()
     else {
         return None;
@@ -674,6 +680,7 @@ pub(crate) fn expression_change(
         old_text: old_text.clone(),
         new_text: new_text.clone(),
         occurrence: *occurrence,
+        position: *position,
     })
 }
 
@@ -741,9 +748,10 @@ fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
             old_text,
             new_text,
             occurrence,
+            position,
         } => {
             changes.add(ExpressionChanged::new(
-                span, new, old_text, new_text, occurrence,
+                span, new, old_text, new_text, occurrence, position,
             ));
         }
     }
@@ -947,6 +955,7 @@ fn parts_from(
                 old_text: old_text.to_string(),
                 new_text: new_text.to_string(),
                 occurrence,
+                position: slots[index].old_start,
             });
         }
         index = end + 1;
@@ -2028,6 +2037,7 @@ mod tests {
             old_text,
             new_text,
             occurrence,
+            position,
         }] = parts.as_slice()
         else {
             panic!("expected one expression, got {parts:?}");
@@ -2035,6 +2045,7 @@ mod tests {
         assert_eq!(old_text, "\"src/main.rs\".to_string()");
         assert_eq!(new_text, "Scope::file(\"src/main.rs\")");
         assert_eq!(*occurrence, 1);
+        assert_eq!(*position, 0);
     }
 
     #[test]
@@ -2052,6 +2063,7 @@ mod tests {
             old_text,
             new_text,
             occurrence,
+            position,
         }] = parts.as_slice()
         else {
             panic!("expected one expression, got {parts:?}");
@@ -2059,6 +2071,7 @@ mod tests {
         assert_eq!(old_text, "foo");
         assert_eq!(new_text, "bar");
         assert_eq!(*occurrence, 2);
+        assert_eq!(*position, 4);
     }
 
     #[test]
@@ -2094,6 +2107,7 @@ mod tests {
                     old_text,
                     new_text,
                     occurrence,
+                    position: _,
                 } => (old_text.as_str(), new_text.clone(), *occurrence),
                 LinePart::Rename { oldname, newname } => (oldname.as_str(), newname.clone(), 1),
                 LinePart::Constant {

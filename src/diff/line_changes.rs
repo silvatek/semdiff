@@ -531,6 +531,7 @@ fn expression_changed(
         edit.old_text,
         edit.new_text,
         edit.occurrence,
+        edit.position,
     ))))
 }
 

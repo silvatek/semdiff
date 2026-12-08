@@ -847,13 +847,15 @@ impl LineEdit for ConstantChanged {
 /// The edit is not a rename, a constant, or an import. Apply replaces one
 /// occurrence of the old text on that line. Several expressions on one line
 /// are separate records, and each is found on the original line so they can
-/// be applied together.
+/// be applied together. `position` is the byte offset where the old text
+/// starts on that line.
 pub(crate) struct ExpressionChanged {
     span: Scope,
     new_line: usize,
     old_text: String,
     new_text: String,
     occurrence: usize,
+    position: usize,
 }
 
 impl ExpressionChanged {
@@ -861,12 +863,14 @@ impl ExpressionChanged {
     ///
     /// `new_line` is that line's number in the new file. `occurrence` selects
     /// which copy of `old_text` changed when the line has several.
+    /// `position` is the byte offset where the old text starts on that line.
     pub(crate) fn new(
         span: Scope,
         new_line: usize,
         old_text: String,
         new_text: String,
         occurrence: usize,
+        position: usize,
     ) -> Self {
         Self {
             span,
@@ -874,6 +878,7 @@ impl ExpressionChanged {
             old_text,
             new_text,
             occurrence,
+            position,
         }
     }
 }
@@ -911,6 +916,11 @@ impl Change for ExpressionChanged {
         Some((&self.old_text, &self.new_text))
     }
 
+    fn covered(&self) -> Option<(usize, usize)> {
+        let end = self.position.checked_add(self.old_text.len())?;
+        Some((self.position, end))
+    }
+
     fn old_ranges(
         &self,
         _path: &str,
@@ -932,6 +942,7 @@ impl Change for ExpressionChanged {
         write_detail(document, "oldtext", &self.old_text);
         write_detail(document, "newtext", &self.new_text);
         write_plain(document, "occurrence", &self.occurrence.to_string());
+        write_plain(document, "position", &self.position.to_string());
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1965,6 +1976,7 @@ mod tests {
             "a + b".to_string(),
             "a - b".to_string(),
             1,
+            0,
         )));
         assert!(Change::is_semantic(&WhitespaceAdded::new(
             line.clone(),
