@@ -1107,28 +1107,23 @@ pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>
     Some(Span::simple(span.line, start..end))
 }
 
-/// The empty side after one step beside the gap.
+/// One character beside the gap on an empty side.
 ///
-/// `widened` already matches and stays as it is. `empty` is the gap. The gap
-/// steps one character onto the text beside it, in the direction `widened`
-/// grew past `seed`, and `widen_empty` widens that character. Growth toward
-/// the start of the line steps back. Growth toward the end steps forward. A
-/// side that grew both ways steps back. `None` means there is no character
-/// to step onto, or the widened span does not match.
-pub(crate) fn step_empty_side<'a, F>(
+/// `widened` already matches and stays as it is. `empty` is the gap. The
+/// character sits beside the gap, in the direction `widened` grew past
+/// `seed`. Growth toward the start of the line steps back. Growth toward the
+/// end steps forward. A side that grew both ways steps back. `None` means
+/// there is no character to step onto.
+pub(crate) fn step_empty_side<'a>(
     empty: &Span<'a>,
     widened: &Span<'_>,
     seed: &std::ops::Range<usize>,
-    widen_empty: F,
-) -> Option<Span<'a>>
-where
-    F: Fn(&Span<'a>) -> Option<Span<'a>>,
-{
+) -> Option<Span<'a>> {
     if !empty.range().is_empty() {
         return None;
     }
     let stepped = step_beside(empty.line, empty.original_start, widened, seed)?;
-    widen_empty(&Span::simple(empty.line, stepped))
+    Some(Span::simple(empty.line, stepped))
 }
 
 /// One character beside `gap`, in the direction `widened` grew past `seed`.
@@ -1694,10 +1689,8 @@ mod tests {
         let original_side = widen(span, &alphabetic).unwrap();
         let start = original_side.original_start;
         let text = original_side.original_text;
-        let updated_side = step_empty_side(&updated, &original_side, &span.range(), |seed| {
-            widen(seed, &alphabetic)
-        })
-        .unwrap();
+        let updated_side = step_empty_side(&updated, &original_side, &span.range()).unwrap();
+        let updated_side = widen(&updated_side, &alphabetic).unwrap();
         assert_eq!(original_side.original_start, start);
         assert_eq!(original_side.original_text, text);
         assert_eq!(updated_side.original_text, Some("some"));
@@ -1725,20 +1718,12 @@ mod tests {
         let mut original_side = widen(original, accept);
         let mut updated_side = widen(updated, accept);
         if original_side.is_none() {
-            original_side = Some(step_empty_side(
-                original,
-                updated_side.as_ref()?,
-                &updated.range(),
-                |seed| widen(seed, accept),
-            )?);
+            let stepped = step_empty_side(original, updated_side.as_ref()?, &updated.range())?;
+            original_side = Some(widen(&stepped, accept)?);
         }
         if updated_side.is_none() {
-            updated_side = Some(step_empty_side(
-                updated,
-                original_side.as_ref()?,
-                &original.range(),
-                |seed| widen(seed, accept),
-            )?);
+            let stepped = step_empty_side(updated, original_side.as_ref()?, &original.range())?;
+            updated_side = Some(widen(&stepped, accept)?);
         }
         Some((original_side?, updated_side?))
     }

@@ -164,28 +164,16 @@ fn try_integer(
         is_integer_character(new_line, character, &grown, edge)
     });
     if old.is_none() {
-        old = Some(super::step_empty_side(
-            span,
-            new.as_ref()?,
-            &new_span.range(),
-            |seed| {
-                super::widen(seed, |character, grown, edge| {
-                    is_integer_character(span.line, character, &grown, edge)
-                })
-            },
-        )?);
+        let stepped = super::step_empty_side(span, new.as_ref()?, &new_span.range())?;
+        old = Some(super::widen(&stepped, |character, grown, edge| {
+            is_integer_character(span.line, character, &grown, edge)
+        })?);
     }
     if new.is_none() {
-        new = Some(super::step_empty_side(
-            &new_span,
-            old.as_ref()?,
-            &span.range(),
-            |seed| {
-                super::widen(seed, |character, grown, edge| {
-                    is_integer_character(new_line, character, &grown, edge)
-                })
-            },
-        )?);
+        let stepped = super::step_empty_side(&new_span, old.as_ref()?, &span.range())?;
+        new = Some(super::widen(&stepped, |character, grown, edge| {
+            is_integer_character(new_line, character, &grown, edge)
+        })?);
     }
     let old = old?;
     let new = new?;
@@ -226,31 +214,19 @@ fn try_boolean(
         scope.dialect()?.boolean_constants,
     );
     if original.is_none() {
-        original = Some(super::step_empty_side(
-            span,
-            updated_word.as_ref()?,
-            &updated_span.range(),
-            |seed| {
-                super::keyword_at(
-                    &scope.dialect()?.identifier_characters,
-                    seed,
-                    scope.dialect()?.boolean_constants,
-                )
-            },
+        let stepped = super::step_empty_side(span, updated_word.as_ref()?, &updated_span.range())?;
+        original = Some(super::keyword_at(
+            &scope.dialect()?.identifier_characters,
+            &stepped,
+            scope.dialect()?.boolean_constants,
         )?);
     }
     if updated_word.is_none() {
-        updated_word = Some(super::step_empty_side(
-            &updated_span,
-            original.as_ref()?,
-            &span.range(),
-            |seed| {
-                super::keyword_at(
-                    &scope.dialect()?.identifier_characters,
-                    seed,
-                    scope.dialect()?.boolean_constants,
-                )
-            },
+        let stepped = super::step_empty_side(&updated_span, original.as_ref()?, &span.range())?;
+        updated_word = Some(super::keyword_at(
+            &scope.dialect()?.identifier_characters,
+            &stepped,
+            scope.dialect()?.boolean_constants,
         )?);
     }
     let original = original?;
@@ -280,19 +256,18 @@ fn try_identifier(
     let updated_seed = updated_span(new_line, span)?;
     let mut updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
     if original_span.is_none() {
-        original_span = Some(super::step_empty_side(
-            span,
-            updated_span.as_ref()?,
-            &updated_seed.range(),
-            |seed| super::widen(seed, super::name_acceptor(characters, span.line)),
+        let stepped = super::step_empty_side(span, updated_span.as_ref()?, &updated_seed.range())?;
+        original_span = Some(super::widen(
+            &stepped,
+            super::name_acceptor(characters, span.line),
         )?);
     }
     if updated_span.is_none() {
-        updated_span = Some(super::step_empty_side(
-            &updated_seed,
-            original_span.as_ref()?,
-            &span.range(),
-            |seed| super::widen(seed, super::name_acceptor(characters, new_line)),
+        let stepped =
+            super::step_empty_side(&updated_seed, original_span.as_ref()?, &span.range())?;
+        updated_span = Some(super::widen(
+            &stepped,
+            super::name_acceptor(characters, new_line),
         )?);
     }
     let original_span = original_span?;
