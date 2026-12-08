@@ -193,8 +193,8 @@ impl Scores {
     /// The character costs nothing and the score is finished, so a later change
     /// starts another run.
     fn note_kept(&mut self, earlier: &Scores) {
-        self.finished = Self::update_if_cheaper(&self.finished, earlier.finished);
-        self.finished = Self::update_if_cheaper(&self.finished, earlier.open);
+        Self::update_if_cheaper(&mut self.finished, earlier.finished);
+        Self::update_if_cheaper(&mut self.finished, earlier.open);
     }
 
     /// Records one added, removed, or replaced character.
@@ -202,23 +202,23 @@ impl Scores {
     /// The character continues an open run. After a finished score it starts
     /// a run.
     fn note_change(&mut self, earlier: &Scores) {
-        self.open = Self::update_if_cheaper(&self.open, start_run(earlier.finished));
-        self.open = Self::update_if_cheaper(&self.open, continue_run(earlier.open));
+        Self::update_if_cheaper(&mut self.open, start_run(earlier.finished));
+        Self::update_if_cheaper(&mut self.open, continue_run(earlier.open));
     }
 
-    /// The score to keep when `candidate` costs less, or costs the same and
-    /// has fewer runs.
+    /// Updates `kept` when `candidate` costs less, or costs the same and has
+    /// fewer runs.
     ///
-    /// An empty score takes the candidate. `kept` is returned when
-    /// `candidate` is absent.
-    fn update_if_cheaper(kept: &Option<Score>, candidate: Option<Score>) -> Option<Score> {
+    /// An empty score takes the candidate. An absent candidate leaves `kept`
+    /// as it is.
+    fn update_if_cheaper(kept: &mut Option<Score>, candidate: Option<Score>) {
         let Some(candidate) = candidate else {
-            return *kept;
+            return;
         };
-        Some(match *kept {
+        *kept = Some(match *kept {
             Some(current) if !cheaper(candidate, current) => current,
             _ => candidate,
-        })
+        });
     }
 }
 
