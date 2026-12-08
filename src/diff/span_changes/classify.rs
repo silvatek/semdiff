@@ -83,18 +83,19 @@ fn modified_line(
 
 /// The change for one changed span.
 ///
-/// A span inside a string or a comment does not classify. Otherwise each kind
-/// is tried in order. `None` means the span is not that kind. A span that
-/// matches none of them does not classify.
+/// A span with no dialect does not classify. A span inside a string or a
+/// comment does not classify. Otherwise each kind is tried in order. `None`
+/// means the span is not that kind. A span that matches none of them does
+/// not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    if scope
-        .dialect()
-        .is_some_and(|dialect| span_inside_string_or_comment(dialect, span))
-    {
+    let Some(dialect) = scope.dialect() else {
+        return None;
+    };
+    if span_inside_string_or_comment(dialect, span) {
         return None;
     }
     let classifiers = [try_integer, try_boolean, try_identifier];
@@ -1011,6 +1012,10 @@ mod tests {
         assert_eq!(
             whole_line("notes.txt", 1, 1, "n = true", "n = false"),
             ("notes.txt".into(), 1, 1, "n = false".into())
+        );
+        assert_eq!(
+            whole_line("notes.txt", 2, 3, "n = 12", "n = 13"),
+            ("notes.txt".into(), 2, 3, "n = 13".into())
         );
         assert_eq!(
             whole_line(
