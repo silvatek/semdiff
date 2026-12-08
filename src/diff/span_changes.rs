@@ -1722,21 +1722,25 @@ mod tests {
         updated: &Span<'a>,
         accept: &impl Fn(char, std::ops::Range<usize>, Edge) -> bool,
     ) -> Option<(Span<'a>, Span<'a>)> {
-        let original_side = widen(original, accept);
-        let updated_side = widen(updated, accept);
-        let original_side = match original_side {
-            Some(span) => span,
-            None => step_empty_side(original, updated_side.as_ref()?, &updated.range(), |seed| {
-                widen(seed, accept)
-            })?,
-        };
-        let updated_side = match updated_side {
-            Some(span) => span,
-            None => step_empty_side(updated, &original_side, &original.range(), |seed| {
-                widen(seed, accept)
-            })?,
-        };
-        Some((original_side, updated_side))
+        let mut original_side = widen(original, accept);
+        let mut updated_side = widen(updated, accept);
+        if original_side.is_none() {
+            original_side = Some(step_empty_side(
+                original,
+                updated_side.as_ref()?,
+                &updated.range(),
+                |seed| widen(seed, accept),
+            )?);
+        }
+        if updated_side.is_none() {
+            updated_side = Some(step_empty_side(
+                updated,
+                original_side.as_ref()?,
+                &original.range(),
+                |seed| widen(seed, accept),
+            )?);
+        }
+        Some((original_side?, updated_side?))
     }
 
     #[test]
