@@ -9,11 +9,13 @@
 //! and a comment, then one identifier whose old name occurs once. When several
 //! spans remain, each that classifies is recorded, and the rest are joined
 //! into expressions. An integer or a boolean spelling is recognized in
-//! `constant`. One renamed name is recognized in `identifier`.
+//! `constant`. One renamed name is recognized in `identifier`. A name or a
+//! call is recognized in `expressions`.
 
 mod changed;
 mod classify;
 pub(crate) mod constant;
+mod expressions;
 pub(crate) mod identifier;
 pub(crate) mod whitespace;
 
