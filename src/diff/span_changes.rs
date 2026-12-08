@@ -237,9 +237,9 @@ fn line_regions(dialect: &Dialect, line: &str) -> LineRegions {
                 }
                 let close = widen(
                     &Span::simple(line, after..after + character.len_utf8()),
-                    |line, _, span, edge| match edge {
-                        Edge::Start => span.start > after,
-                        Edge::End => !line[span.end..].starts_with(comment.end),
+                    |_, context| match context.edge {
+                        Edge::Start => context.span.start > after,
+                        Edge::End => !context.line[context.span.end..].starts_with(comment.end),
                     },
                 )
                 .map(|span| span.range().end)
@@ -330,16 +330,18 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     let character = rest.chars().next()?;
     let span = widen(
         &Span::simple(line, from..from + character.len_utf8()),
-        |line, character, span, edge| {
-            if edge == Edge::Start {
-                return span.start > from;
+        |character, context| {
+            if context.edge == Edge::Start {
+                return context.span.start > from;
             }
             if let Some(escape) = dialect.string_escape {
-                if character == escape || character_is_escaped(line, span.end, escape) {
+                if character == escape
+                    || character_is_escaped(context.line, context.span.end, escape)
+                {
                     return true;
                 }
             }
-            !line[span.end..].starts_with(end)
+            !context.line[context.span.end..].starts_with(end)
         },
     )?;
     let close = span.range().end;
@@ -1064,15 +1066,31 @@ pub(crate) enum Edge {
     End,
 }
 
+/// The line and the ranges that go with one character of a widen walk.
+///
+/// The seed stays the range the walk started from. The span is the text
+/// already accepted, and it moves at `edge`. The line is where that character
+/// was read.
+pub(crate) struct WidenContext<'a> {
+    /// The line the character was read from.
+    pub(crate) line: &'a str,
+    /// The range this walk started from.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) seed: std::ops::Range<usize>,
+    /// The byte range already accepted.
+    pub(crate) span: std::ops::Range<usize>,
+    /// The edge about to move.
+    pub(crate) edge: Edge,
+}
+
 /// The character rule [`widen`] applies.
 ///
 /// A closure of this shape is one, so a caller passes the closure it already
-/// has. The closure stays its own type. The string is the line the character
-/// was read from. The closure sees that character, the byte range so far, and
-/// which edge is moving.
-pub(crate) trait Accept: Fn(&str, char, std::ops::Range<usize>, Edge) -> bool {}
+/// has. The closure stays its own type. It sees the next character and the
+/// [`WidenContext`] for that character.
+pub(crate) trait Acceptor: for<'a> Fn(char, &WidenContext<'a>) -> bool {}
 
-impl<F: Fn(&str, char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
+impl<F: for<'a> Fn(char, &WidenContext<'a>) -> bool> Acceptor for F {}
 
 /// Both sides of `span`, grown through the characters `accept` allows.
 ///
@@ -1080,7 +1098,7 @@ impl<F: Fn(&str, char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
 /// grows on the original line only. An empty side steps one character onto
 /// the text beside the gap, in the direction the other side grew, and then
 /// grows. `None` means the characters do not match `accept`.
-pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>> {
+pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Acceptor) -> Option<Span<'a>> {
     let original_seed = span.original_start..span.original_start + span.original_len();
     let original = widened_range(span.original_line, original_seed.clone(), &accept);
     let Some(updated_text) = span.updated_text else {
@@ -1120,7 +1138,7 @@ fn stepped_sides(
     original: Option<std::ops::Range<usize>>,
     updated_seed: std::ops::Range<usize>,
     updated: Option<std::ops::Range<usize>>,
-    accept: &impl Accept,
+    accept: &impl Acceptor,
 ) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
     match (original, updated) {
         (Some(original), Some(updated)) => Some((original, updated)),
@@ -1155,16 +1173,25 @@ fn stepped_sides(
 fn widened_range(
     line: &str,
     mut range: std::ops::Range<usize>,
-    accept: &impl Accept,
+    accept: &impl Acceptor,
 ) -> Option<std::ops::Range<usize>> {
-    if !can_be_widened(line, range.clone(), accept) {
+    let seed = range.clone();
+    if !can_be_widened(line, seed.clone(), accept) {
         return None;
     }
     while range.start > 0 {
         let Some(character) = line[..range.start].chars().next_back() else {
             break;
         };
-        if !accept(line, character, range.clone(), Edge::Start) {
+        if !accept(
+            character,
+            &WidenContext {
+                line,
+                seed: seed.clone(),
+                span: range.clone(),
+                edge: Edge::Start,
+            },
+        ) {
             break;
         }
         range.start -= character.len_utf8();
@@ -1173,7 +1200,15 @@ fn widened_range(
         let Some(character) = line[range.end..].chars().next() else {
             break;
         };
-        if !accept(line, character, range.clone(), Edge::End) {
+        if !accept(
+            character,
+            &WidenContext {
+                line,
+                seed: seed.clone(),
+                span: range.clone(),
+                edge: Edge::End,
+            },
+        ) {
             break;
         }
         range.end += character.len_utf8();
@@ -1213,7 +1248,7 @@ fn step_beside(
 ///
 /// The span has to be text, and every character of it has to pass `accept`.
 /// An empty span has no text.
-fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept) -> bool {
+fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Acceptor) -> bool {
     let Some(text) = line.get(span.clone()) else {
         return false;
     };
@@ -1222,12 +1257,28 @@ fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept
         return false;
     };
     let after_first = span.start + first.len_utf8();
-    if !accept(line, first, after_first..after_first, Edge::Start) {
+    if !accept(
+        first,
+        &WidenContext {
+            line,
+            seed: span.clone(),
+            span: after_first..after_first,
+            edge: Edge::Start,
+        },
+    ) {
         return false;
     }
     let mut covered = span.start..after_first;
     for character in characters {
-        if !accept(line, character, covered.clone(), Edge::End) {
+        if !accept(
+            character,
+            &WidenContext {
+                line,
+                seed: span.clone(),
+                span: covered.clone(),
+                edge: Edge::End,
+            },
+        ) {
             return false;
         }
         covered.end += character.len_utf8();
@@ -1240,10 +1291,8 @@ fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept
 /// A character belongs when it is in the list. The edge and the span do not
 /// change that, so the same characters belong on either side.
 #[cfg_attr(not(test), allow(dead_code))]
-fn characters_acceptor<'a>(
-    characters: &'a str,
-) -> impl Fn(&str, char, std::ops::Range<usize>, Edge) -> bool + 'a {
-    move |_line, character, _, _| characters.contains(character)
+fn characters_acceptor<'a>(characters: &'a str) -> impl Acceptor + 'a {
+    move |character, _context| characters.contains(character)
 }
 
 /// The listed keyword that contains `span`.
@@ -1295,23 +1344,21 @@ pub(crate) fn qualifier_at<'a>(line: &'a str, at: usize, qualifiers: &[&str]) ->
 /// A character belongs while the text from the start of the qualifier through
 /// that character is a prefix of one listed spelling. The qualifier does not
 /// grow backward.
-fn qualifier_acceptor<'a>(
-    qualifiers: &'a [&str],
-) -> impl Fn(&str, char, std::ops::Range<usize>, Edge) -> bool + 'a {
-    move |line, character, span, edge| {
-        let (start, end) = match edge {
+fn qualifier_acceptor<'a>(qualifiers: &'a [&str]) -> impl Acceptor + 'a {
+    move |character, context| {
+        let (start, end) = match context.edge {
             Edge::Start => {
-                if span.start != span.end {
+                if context.span.start != context.span.end {
                     return false;
                 }
-                let Some(start) = span.start.checked_sub(character.len_utf8()) else {
+                let Some(start) = context.span.start.checked_sub(character.len_utf8()) else {
                     return false;
                 };
-                (start, span.start)
+                (start, context.span.start)
             }
-            Edge::End => (span.start, span.end + character.len_utf8()),
+            Edge::End => (context.span.start, context.span.end + character.len_utf8()),
         };
-        let Some(text) = line.get(start..end) else {
+        let Some(text) = context.line.get(start..end) else {
             return false;
         };
         qualifiers
@@ -1416,18 +1463,16 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
 /// A digit continues a name and cannot open one. On the start edge it belongs
 /// only while an opening character remains further left, so `foo2` and `f2oo`
 /// are one name and the `2` in `2foo` is not.
-fn name_acceptor<'a>(
-    characters: &'a IdentifierCharacters,
-) -> impl Fn(&str, char, std::ops::Range<usize>, Edge) -> bool + 'a {
-    move |line, character, span, edge| {
+fn name_acceptor<'a>(characters: &'a IdentifierCharacters) -> impl Acceptor + 'a {
+    move |character, context| {
         if !characters.continues(character) {
             return false;
         }
-        if edge == Edge::End || characters.starts(character) {
+        if context.edge == Edge::End || characters.starts(character) {
             return true;
         }
-        let before = span.start - character.len_utf8();
-        line[..before]
+        let before = context.span.start - character.len_utf8();
+        context.line[..before]
             .chars()
             .rev()
             .take_while(|earlier| characters.continues(*earlier))
@@ -1509,20 +1554,17 @@ fn preceding_name(
         return at..at;
     };
     let start = at - character.len_utf8();
-    widen(
-        &Span::simple(line, start..at),
-        |line, character, span, edge| {
-            if edge != Edge::Start {
-                return false;
-            }
-            let inside = &line[span.start..span.end];
-            if inside.chars().all(whitespace::is_ascii_blank) {
-                whitespace::is_ascii_blank(character) || characters.continues(character)
-            } else {
-                characters.continues(character)
-            }
-        },
-    )
+    widen(&Span::simple(line, start..at), |character, context| {
+        if context.edge != Edge::Start {
+            return false;
+        }
+        let inside = &context.line[context.span.start..context.span.end];
+        if inside.chars().all(whitespace::is_ascii_blank) {
+            whitespace::is_ascii_blank(character) || characters.continues(character)
+        } else {
+            characters.continues(character)
+        }
+    })
     .map(|span| span.range())
     .unwrap_or(at..at)
 }
@@ -1566,7 +1608,7 @@ mod tests {
     use super::{
         character_is_escaped, characters_acceptor, directive_at, find_changed_spans, keyword_at,
         line_parts, name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
-        widen_negated, Edge, LinePart, Span,
+        widen_negated, Acceptor, Edge, LinePart, Span, WidenContext,
     };
     use crate::dialect::{IdentifierCharacters, ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1599,9 +1641,7 @@ mod tests {
         let span = &find_changed_spans(original_line, updated_line)[0];
         assert_eq!(span.original_line, original_line);
         assert_eq!(span.updated_line, updated_line);
-        let alphabetic = |_line: &str, character: char, _: std::ops::Range<usize>, _: Edge| {
-            character.is_alphabetic()
-        };
+        let alphabetic = |character: char, _: &WidenContext| character.is_alphabetic();
         let widened = widen(span, alphabetic).unwrap();
         assert_eq!(widened.original_line, original_line);
         assert_eq!(widened.updated_line, updated_line);
@@ -1627,9 +1667,7 @@ mod tests {
         let span = &find_changed_spans(original_line, updated_line)[0];
         assert!(widen(span, name_acceptor(characters)).is_none());
 
-        let letters = |_line: &str, character: char, _: std::ops::Range<usize>, _: Edge| {
-            character.is_ascii_alphabetic()
-        };
+        let letters = |character: char, _: &WidenContext| character.is_ascii_alphabetic();
         let span = &find_changed_spans("abX", "ab2")[0];
         assert!(widen(span, letters).is_none());
 
@@ -1639,13 +1677,34 @@ mod tests {
     }
 
     #[test]
+    fn the_context_keeps_the_seed_while_the_span_grows() {
+        let original_line = "abX";
+        let updated_line = "abY";
+        let seed = 2..3;
+        let widened = widen_pair(
+            original_line,
+            seed.clone(),
+            updated_line,
+            seed.clone(),
+            |character, context| {
+                assert!(context.line == original_line || context.line == updated_line);
+                assert_eq!(context.seed, seed);
+                character.is_ascii_alphabetic()
+            },
+        )
+        .unwrap();
+        assert_eq!(widened.original_text, Some("abX"));
+        assert_eq!(widened.updated_text, Some("abY"));
+    }
+
+    #[test]
     fn widen_grows_both_ways_through_the_accepted_characters() {
         let line = "let count = 12;";
         let name = line.find("oun").unwrap();
         let mut seed = Span::simple(line, name..name + 3);
         seed.in_string = true;
         seed.in_comment = true;
-        let span = widen(&seed, |_line, character, _, _| {
+        let span = widen(&seed, |character, _: &WidenContext| {
             character.is_ascii_alphanumeric() || character == '_'
         })
         .unwrap();
@@ -1660,7 +1719,7 @@ mod tests {
         let digit = line.find('1').unwrap();
         let span = widen(
             &Span::simple(line, digit..digit + 1),
-            |_line, character, _, _| character.is_ascii_digit(),
+            |character, _: &WidenContext| character.is_ascii_digit(),
         )
         .unwrap();
         assert_eq!(span.original_text, Some("12"));
@@ -1669,7 +1728,7 @@ mod tests {
         let digit = signed.rfind('1').unwrap();
         let span = widen(
             &Span::simple(signed, digit..digit + 1),
-            |_line, character, _, _| character.is_ascii_digit() || character == '-',
+            |character, _: &WidenContext| character.is_ascii_digit() || character == '-',
         )
         .unwrap();
         assert_eq!(span.original_text, Some("-1"));
@@ -1681,12 +1740,12 @@ mod tests {
         let accent = line.find('é').unwrap();
         let span = widen(
             &Span::simple(line, accent..accent + 'é'.len_utf8()),
-            |_line, character, _, _| character.is_alphabetic(),
+            |character, _: &WidenContext| character.is_alphabetic(),
         )
         .unwrap();
         assert_eq!(span.original_text, Some("préfix"));
 
-        let span = widen(&Span::simple("abc", 1..2), |_line, character, _, _| {
+        let span = widen(&Span::simple("abc", 1..2), |character, _: &WidenContext| {
             character.is_ascii_alphabetic()
         })
         .unwrap();
@@ -1695,14 +1754,16 @@ mod tests {
 
     #[test]
     fn an_empty_span_is_not_widened() {
-        let span = widen(&Span::simple("", 0..0), |_line, character, _, _| {
+        let span = widen(&Span::simple("", 0..0), |character, _: &WidenContext| {
             character.is_ascii_alphabetic()
         });
         assert!(span.is_none());
-        assert!(widen(&Span::simple("abc", 5..6), |_line, character, _, _| {
-            character.is_ascii_alphabetic()
-        },)
-        .is_none());
+        assert!(
+            widen(&Span::simple("abc", 5..6), |character, _: &WidenContext| {
+                character.is_ascii_alphabetic()
+            },)
+            .is_none()
+        );
     }
 
     #[test]
@@ -1730,16 +1791,13 @@ mod tests {
         assert_eq!(widened.updated_text, Some("fix"));
         assert_eq!(widened.updated_start, 0);
 
-        let only_a =
-            |_line: &str, character: char, _: std::ops::Range<usize>, _: Edge| character == 'a';
+        let only_a = |character: char, _: &WidenContext| character == 'a';
         assert!(widen_pair("1a2", 1..2, "12", 1..1, only_a).is_none());
     }
 
     #[test]
     fn two_sides_with_text_widen_without_a_step() {
-        let letters = |_line: &str, character: char, _: std::ops::Range<usize>, _: Edge| {
-            character.is_ascii_alphabetic()
-        };
+        let letters = |character: char, _: &WidenContext| character.is_ascii_alphabetic();
         let widened = widen_pair("abX", 2..3, "abY", 2..3, &letters).unwrap();
         assert_eq!(widened.original_text, Some("abX"));
         assert_eq!(widened.updated_text, Some("abY"));
@@ -1750,9 +1808,7 @@ mod tests {
     /// The one changed span, widened through letters on both lines.
     fn widened_change<'a>(original_line: &'a str, updated_line: &'a str) -> Span<'a> {
         let span = &find_changed_spans(original_line, updated_line)[0];
-        let alphabetic = |_line: &str, character: char, _: std::ops::Range<usize>, _: Edge| {
-            character.is_alphabetic()
-        };
+        let alphabetic = |character: char, _: &WidenContext| character.is_alphabetic();
         widen(span, alphabetic).unwrap()
     }
 
@@ -1762,7 +1818,7 @@ mod tests {
         original: std::ops::Range<usize>,
         updated_line: &'a str,
         updated: std::ops::Range<usize>,
-        accept: impl Fn(&str, char, std::ops::Range<usize>, Edge) -> bool,
+        accept: impl Acceptor,
     ) -> Option<Span<'a>> {
         let mut span = Span::simple(original_line, original);
         span.updated_line = updated_line;
@@ -1777,9 +1833,9 @@ mod tests {
         let interior = line.find("stdio").unwrap();
         let span = widen(
             &Span::simple(line, interior..interior + "stdio".len()),
-            |line, _, span, edge| match edge {
-                Edge::Start => !line[..span.start].ends_with('<'),
-                Edge::End => !line[span.end..].starts_with('>'),
+            |_, context| match context.edge {
+                Edge::Start => !context.line[..context.span.start].ends_with('<'),
+                Edge::End => !context.line[context.span.end..].starts_with('>'),
             },
         )
         .unwrap();
@@ -1789,29 +1845,25 @@ mod tests {
     #[test]
     fn widen_keeps_an_escaped_closer_and_stops_at_a_longer_marker() {
         let quoted = "\"say \\\"hi\\\"\"";
-        let span = widen(
-            &Span::simple(quoted, 1..2),
-            |line, character, span, edge| {
-                if edge == Edge::Start {
-                    return span.start > 1;
-                }
-                if character == '\\' || character_is_escaped(line, span.end, '\\') {
-                    return true;
-                }
-                !line[span.end..].starts_with('"')
-            },
-        )
+        let span = widen(&Span::simple(quoted, 1..2), |character, context| {
+            if context.edge == Edge::Start {
+                return context.span.start > 1;
+            }
+            if character == '\\' || character_is_escaped(context.line, context.span.end, '\\') {
+                return true;
+            }
+            !context.line[context.span.end..].starts_with('"')
+        })
         .unwrap();
         assert_eq!(span.original_text, Some("say \\\"hi\\\""));
 
         let triple = "\"\"\"hello \"there\"\"\"";
-        let span = widen(
-            &Span::simple(triple, 3..4),
-            |line, _, span, edge| match edge {
-                Edge::Start => span.start > 3,
-                Edge::End => !line[span.end..].starts_with("\"\"\""),
-            },
-        )
+        let span = widen(&Span::simple(triple, 3..4), |_, context| {
+            match context.edge {
+                Edge::Start => context.span.start > 3,
+                Edge::End => !context.line[context.span.end..].starts_with("\"\"\""),
+            }
+        })
         .unwrap();
         assert_eq!(span.original_text, Some("hello \"there"));
     }
