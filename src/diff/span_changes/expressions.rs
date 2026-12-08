@@ -20,7 +20,7 @@ use crate::dialect::{Dialect, IdentifierCharacters, StringDelimiter};
 /// between the quotes. `None` means the seed does not pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
-    widen(span, dialect, expression_acceptor())
+    widen(span, &WidenContext::new(dialect), expression_acceptor())
 }
 
 /// The character rule for one expression.

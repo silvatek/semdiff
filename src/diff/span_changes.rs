@@ -239,7 +239,7 @@ fn line_regions(dialect: &Dialect, line: &str) -> LineRegions {
                 }
                 let close = widen(
                     &Span::simple(line, after..after + character.len_utf8()),
-                    dialect,
+                    &WidenContext::new(dialect),
                     |_, context| match context.edge {
                         Edge::Start => context.span.start > after,
                         Edge::End => !context.line[context.span.end..].starts_with(comment.end),
@@ -333,7 +333,7 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     let character = rest.chars().next()?;
     let span = widen(
         &Span::simple(line, from..from + character.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         |character, context| {
             if context.edge == Edge::Start {
                 return context.span.start > from;
@@ -562,7 +562,7 @@ fn atoms<'a>(dialect: &Dialect, line: &'a str) -> Vec<Atom<'a>> {
         if dialect.identifier_characters.starts(character) {
             if let Some(name) = widen(
                 &Span::simple(line, index..index + character.len_utf8()),
-                dialect,
+                &WidenContext::new(dialect),
                 name_acceptor(&dialect.identifier_characters),
             ) {
                 if let Some(text) = name.original_text {
@@ -1094,6 +1094,21 @@ pub(crate) struct WidenContext<'a> {
     pub(crate) dialect: &'a Dialect,
 }
 
+impl<'a> WidenContext<'a> {
+    /// The dialect for one widen walk.
+    ///
+    /// The line, the seed, the span, and the edge belong to the walk.
+    pub(crate) fn new(dialect: &'a Dialect) -> Self {
+        Self {
+            line: "",
+            seed: 0..0,
+            span: 0..0,
+            edge: Edge::Start,
+            dialect,
+        }
+    }
+}
+
 /// The character rule [`widen`] applies.
 ///
 /// A closure of this shape is one, so a caller passes the closure it already
@@ -1108,12 +1123,14 @@ impl<F: for<'a> Fn(char, &WidenContext<'a>) -> bool> Acceptor for F {}
 /// Each side is read from its own whole line. A span with no updated text
 /// grows on the original line only. An empty side steps one character onto
 /// the text beside the gap, in the direction the other side grew, and then
-/// grows. `None` means the characters do not match `accept`.
+/// grows. The dialect is the one on `context`. `None` means the characters
+/// do not match `accept`.
 pub(crate) fn widen<'a>(
     span: &Span<'a>,
-    dialect: &Dialect,
+    context: &WidenContext<'_>,
     accept: impl Acceptor,
 ) -> Option<Span<'a>> {
+    let dialect = context.dialect;
     let original_seed = span.original_start..span.original_start + span.original_len();
     let original = widened_range(span.original_line, original_seed.clone(), dialect, &accept);
     let Some(updated_text) = span.updated_text else {
@@ -1335,7 +1352,7 @@ pub(crate) fn keyword_at<'a>(
     span: &Span<'a>,
     keywords: &[&str],
 ) -> Option<Span<'a>> {
-    let word = widen(span, dialect, name_acceptor(characters))?;
+    let word = widen(span, &WidenContext::new(dialect), name_acceptor(characters))?;
     let text = word.original_text?;
     if keywords.contains(&text) {
         return Some(word);
@@ -1360,7 +1377,7 @@ pub(crate) fn qualifier_at<'a>(
     let seed = line[at..].chars().next()?;
     let span = widen(
         &Span::simple(line, at..at + seed.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         qualifier_acceptor(qualifiers),
     )?;
     if span.original_start != at {
@@ -1459,7 +1476,7 @@ pub(crate) fn directive_at<'a>(
     let seed = line.get(word_at..)?.chars().next()?;
     let span = widen(
         &Span::simple(line, word_at..word_at + seed.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         name_acceptor(characters),
     )?;
     let text = span.original_text?;
@@ -1528,7 +1545,7 @@ pub(crate) fn next_word<'a>(
     }
     let name = widen(
         &Span::simple(text, 0..first.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         name_acceptor(characters),
     )?;
     let word = name.original_text?;
@@ -1600,7 +1617,7 @@ fn preceding_name(
     let start = at - character.len_utf8();
     widen(
         &Span::simple(line, start..at),
-        dialect,
+        &WidenContext::new(dialect),
         |character, context| {
             if context.edge != Edge::Start {
                 return false;
@@ -1691,7 +1708,7 @@ mod tests {
         assert_eq!(span.original_line, original_line);
         assert_eq!(span.updated_line, updated_line);
         let alphabetic = |character: char, _: &WidenContext| character.is_alphabetic();
-        let widened = widen(span, &RUST, alphabetic).unwrap();
+        let widened = widen(span, &WidenContext::new(&RUST), alphabetic).unwrap();
         assert_eq!(widened.original_line, original_line);
         assert_eq!(widened.updated_line, updated_line);
         assert_eq!(widened.original_text, Some("something"));
@@ -1705,7 +1722,7 @@ mod tests {
         let original_line = "let n = something;";
         let updated_line = "let n = thing;";
         let span = &find_changed_spans(original_line, updated_line)[0];
-        let widened = widen(span, &RUST, alphabetic).unwrap();
+        let widened = widen(span, &WidenContext::new(&RUST), alphabetic).unwrap();
         assert_eq!(widened.original_text, Some("something"));
         assert_eq!(widened.updated_text, Some("thing"));
         assert_eq!(widened.updated_start, updated_line.find("thing").unwrap());
@@ -1714,15 +1731,15 @@ mod tests {
         let original_line = "let n = x2foo;";
         let updated_line = "let n = 2foo;";
         let span = &find_changed_spans(original_line, updated_line)[0];
-        assert!(widen(span, &RUST, name_acceptor(characters)).is_none());
+        assert!(widen(span, &WidenContext::new(&RUST), name_acceptor(characters)).is_none());
 
         let letters = |character: char, _: &WidenContext| character.is_ascii_alphabetic();
         let span = &find_changed_spans("abX", "ab2")[0];
-        assert!(widen(span, &RUST, letters).is_none());
+        assert!(widen(span, &WidenContext::new(&RUST), letters).is_none());
 
         let mut both_empty = Span::simple("ab", 1..1);
         both_empty.updated_text = Some("");
-        assert!(widen(&both_empty, &RUST, letters).is_none());
+        assert!(widen(&both_empty, &WidenContext::new(&RUST), letters).is_none());
     }
 
     #[test]
@@ -1753,9 +1770,11 @@ mod tests {
         let mut seed = Span::simple(line, name..name + 3);
         seed.in_string = true;
         seed.in_comment = true;
-        let span = widen(&seed, &RUST, |character, _: &WidenContext| {
-            character.is_ascii_alphanumeric() || character == '_'
-        })
+        let span = widen(
+            &seed,
+            &WidenContext::new(&RUST),
+            |character, _: &WidenContext| character.is_ascii_alphanumeric() || character == '_',
+        )
         .unwrap();
         assert_eq!(span.original_line, line);
         assert_eq!(span.updated_line, line);
@@ -1768,7 +1787,7 @@ mod tests {
         let digit = line.find('1').unwrap();
         let span = widen(
             &Span::simple(line, digit..digit + 1),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| character.is_ascii_digit(),
         )
         .unwrap();
@@ -1778,7 +1797,7 @@ mod tests {
         let digit = signed.rfind('1').unwrap();
         let span = widen(
             &Span::simple(signed, digit..digit + 1),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| character.is_ascii_digit() || character == '-',
         )
         .unwrap();
@@ -1791,7 +1810,7 @@ mod tests {
         let accent = line.find('é').unwrap();
         let span = widen(
             &Span::simple(line, accent..accent + 'é'.len_utf8()),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| character.is_alphabetic(),
         )
         .unwrap();
@@ -1799,7 +1818,7 @@ mod tests {
 
         let span = widen(
             &Span::simple("abc", 1..2),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| character.is_ascii_alphabetic(),
         )
         .unwrap();
@@ -1810,13 +1829,13 @@ mod tests {
     fn an_empty_span_is_not_widened() {
         let span = widen(
             &Span::simple("", 0..0),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| character.is_ascii_alphabetic(),
         );
         assert!(span.is_none());
         assert!(widen(
             &Span::simple("abc", 5..6),
-            &RUST,
+            &WidenContext::new(&RUST),
             |character, _: &WidenContext| { character.is_ascii_alphabetic() },
         )
         .is_none());
@@ -1865,7 +1884,7 @@ mod tests {
     fn widened_change<'a>(original_line: &'a str, updated_line: &'a str) -> Span<'a> {
         let span = &find_changed_spans(original_line, updated_line)[0];
         let alphabetic = |character: char, _: &WidenContext| character.is_alphabetic();
-        widen(span, &RUST, alphabetic).unwrap()
+        widen(span, &WidenContext::new(&RUST), alphabetic).unwrap()
     }
 
     /// Both sides of one span, grown by `accept`.
@@ -1880,7 +1899,7 @@ mod tests {
         span.updated_line = updated_line;
         span.updated_start = updated.start;
         span.updated_text = updated_line.get(updated);
-        widen(&span, &RUST, accept)
+        widen(&span, &WidenContext::new(&RUST), accept)
     }
 
     #[test]
@@ -1889,7 +1908,7 @@ mod tests {
         let interior = line.find("stdio").unwrap();
         let span = widen(
             &Span::simple(line, interior..interior + "stdio".len()),
-            &RUST,
+            &WidenContext::new(&RUST),
             |_, context| match context.edge {
                 Edge::Start => !context.line[..context.span.start].ends_with('<'),
                 Edge::End => !context.line[context.span.end..].starts_with('>'),
@@ -1902,22 +1921,26 @@ mod tests {
     #[test]
     fn widen_keeps_an_escaped_closer_and_stops_at_a_longer_marker() {
         let quoted = "\"say \\\"hi\\\"\"";
-        let span = widen(&Span::simple(quoted, 1..2), &RUST, |character, context| {
-            if context.edge == Edge::Start {
-                return context.span.start > 1;
-            }
-            if character == '\\' || character_is_escaped(context.line, context.span.end, '\\') {
-                return true;
-            }
-            !context.line[context.span.end..].starts_with('"')
-        })
+        let span = widen(
+            &Span::simple(quoted, 1..2),
+            &WidenContext::new(&RUST),
+            |character, context| {
+                if context.edge == Edge::Start {
+                    return context.span.start > 1;
+                }
+                if character == '\\' || character_is_escaped(context.line, context.span.end, '\\') {
+                    return true;
+                }
+                !context.line[context.span.end..].starts_with('"')
+            },
+        )
         .unwrap();
         assert_eq!(span.original_text, Some("say \\\"hi\\\""));
 
         let triple = "\"\"\"hello \"there\"\"\"";
         let span = widen(
             &Span::simple(triple, 3..4),
-            &RUST,
+            &WidenContext::new(&RUST),
             |_, context| match context.edge {
                 Edge::Start => context.span.start > 3,
                 Edge::End => !context.line[context.span.end..].starts_with("\"\"\""),
@@ -1934,7 +1957,7 @@ mod tests {
         let digit = line.find('2').unwrap();
         let span = widen(
             &Span::simple(line, digit..digit + 1),
-            &RUST,
+            &WidenContext::new(&RUST),
             name_acceptor(characters),
         )
         .unwrap();
@@ -1944,14 +1967,14 @@ mod tests {
         let digit = line.find('2').unwrap();
         assert!(widen(
             &Span::simple(line, digit..digit + 1),
-            &RUST,
+            &WidenContext::new(&RUST),
             name_acceptor(characters),
         )
         .is_none());
         let name = line.find('f').unwrap();
         let span = widen(
             &Span::simple(line, name..name + 1),
-            &RUST,
+            &WidenContext::new(&RUST),
             name_acceptor(characters),
         )
         .unwrap();
@@ -1961,9 +1984,19 @@ mod tests {
     #[test]
     fn a_character_list_accepts_only_those_characters() {
         let line = "ab1c";
-        let span = widen(&Span::simple(line, 0..1), &RUST, characters_acceptor("abc")).unwrap();
+        let span = widen(
+            &Span::simple(line, 0..1),
+            &WidenContext::new(&RUST),
+            characters_acceptor("abc"),
+        )
+        .unwrap();
         assert_eq!(span.original_text, Some("ab"));
-        let span = widen(&Span::simple(line, 3..4), &RUST, characters_acceptor("abc")).unwrap();
+        let span = widen(
+            &Span::simple(line, 3..4),
+            &WidenContext::new(&RUST),
+            characters_acceptor("abc"),
+        )
+        .unwrap();
         assert_eq!(span.original_text, Some("c"));
     }
 

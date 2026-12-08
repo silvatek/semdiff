@@ -6,6 +6,7 @@
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters, ImportPath, ANSI_C};
 use crate::diff::span_changes::{
     character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge, Span,
+    WidenContext,
 };
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
@@ -208,7 +209,7 @@ fn delimited_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         |_, context| match context.edge {
             Edge::Start => context.span.start > interior,
             Edge::End => {
@@ -282,7 +283,7 @@ fn quoted_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        dialect,
+        &WidenContext::new(dialect),
         |character, context| {
             if context.edge == Edge::Start {
                 return context.span.start > interior;
