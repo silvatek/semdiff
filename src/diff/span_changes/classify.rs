@@ -136,6 +136,16 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
         || super::span_in_comment(dialect, line, start, end)
 }
 
+/// A span of `line` covering the updated text.
+///
+/// `None` means the span has no updated text.
+fn updated_span<'a>(line: &'a str, span: &Span<'_>) -> Option<Span<'a>> {
+    Some(Span::simple(
+        line,
+        span.updated_start..span.updated_start + span.updated_text?.len(),
+    ))
+}
+
 /// An integer replacing an integer on one span.
 ///
 /// `None` means this span is not that integer. The constant records the
@@ -149,10 +159,7 @@ fn try_integer(
     let old = super::widen(span, |character, grown, edge| {
         is_integer_character(span.line, character, &grown, edge)
     })?;
-    let new_text = span.updated_text?;
-    let new_start = span.updated_start;
-    let new_end = new_start + new_text.len();
-    let new_span = Span::simple(new_line, new_start..new_end);
+    let new_span = updated_span(new_line, span)?;
     let new = super::widen(&new_span, |character, grown, edge| {
         is_integer_character(new_line, character, &grown, edge)
     })?;
@@ -186,10 +193,7 @@ fn try_boolean(
         span,
         scope.dialect()?.boolean_constants,
     )?;
-    let updated_span = Span::simple(
-        new_line,
-        span.updated_start..span.updated_start + span.updated_text?.len(),
-    );
+    let updated_span = updated_span(new_line, span)?;
     let updated_word = super::keyword_at(
         &scope.dialect()?.identifier_characters,
         &updated_span,
