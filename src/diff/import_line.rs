@@ -205,7 +205,7 @@ fn delimited_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        |_, span, edge| match edge {
+        |line, _, span, edge| match edge {
             Edge::Start => span.start > interior,
             Edge::End => span.end < content_end && !line[span.end..content_end].starts_with(closer),
         },
@@ -269,7 +269,7 @@ fn quoted_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        |character, span, edge| {
+        |line, character, span, edge| {
             if edge == Edge::Start {
                 return span.start > interior;
             }

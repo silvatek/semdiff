@@ -260,7 +260,7 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
         if characters.starts(character) {
             if let Some(name) = super::widen(
                 &super::Span::simple(line, index..index + character.len_utf8()),
-                super::name_acceptor(characters, line),
+                super::name_acceptor(characters),
             ) {
                 if let Some(text) = name.original_text {
                     if dialect
@@ -332,7 +332,7 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
             let digits = index;
             let span = super::widen(
                 &super::Span::simple(line, digits..digits + character.len_utf8()),
-                |character, span, edge| match edge {
+                |line, character, span, edge| match edge {
                     super::Edge::End => character.is_ascii_digit(),
                     super::Edge::Start => {
                         character.is_ascii_digit()

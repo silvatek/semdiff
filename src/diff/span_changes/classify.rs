@@ -33,7 +33,7 @@ pub(crate) fn classify_spans(
     let spans = find_changed_spans(original_text, new_text);
     let mut changes = ChangeList::new();
     for span in &spans {
-        if let Some(change) = classify_span(span, scope, new_text, new_line_number) {
+        if let Some(change) = classify_span(span, scope, new_line_number) {
             if let Some(index) = find_duplicate(&changes, change.as_ref()) {
                 changes.get_mut(index).increment_spans();
             } else {
@@ -89,15 +89,14 @@ fn modified_line(
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
-    new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    if span_inside_string_or_comment(scope.path(), span.original_line, new_line, span) {
+    if span_inside_string_or_comment(scope.path(), span) {
         return None;
     }
     let classifiers = [try_integer, try_boolean, try_identifier];
     for change in classifiers {
-        if let Some(record) = change(span, scope, new_line, new_line_number) {
+        if let Some(record) = change(span, scope, new_line_number) {
             return Some(record);
         }
     }
@@ -107,16 +106,16 @@ fn classify_span(
 /// Whether either side of `span` lies inside a string or a comment.
 ///
 /// A file with no dialect has neither.
-fn span_inside_string_or_comment(
-    path: &str,
-    old_line: &str,
-    new_line: &str,
-    span: &Span<'_>,
-) -> bool {
+fn span_inside_string_or_comment(path: &str, span: &Span<'_>) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;
     };
-    if inside_string_or_comment(dialect, old_line, span.original_start, span.range().end) {
+    if inside_string_or_comment(
+        dialect,
+        span.original_line,
+        span.original_start,
+        span.range().end,
+    ) {
         return true;
     }
     let Some(text) = span.updated_text else {
@@ -124,7 +123,7 @@ fn span_inside_string_or_comment(
     };
     inside_string_or_comment(
         dialect,
-        new_line,
+        span.updated_line,
         span.updated_start,
         span.updated_start + text.len(),
     )
@@ -136,59 +135,26 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
         || super::span_in_comment(dialect, line, start, end)
 }
 
-/// A span of `line` covering the updated text.
-///
-/// `None` means the span has no updated text.
-fn updated_span<'a>(line: &'a str, span: &Span<'_>) -> Option<Span<'a>> {
-    Some(Span::simple(
-        line,
-        span.updated_start..span.updated_start + span.updated_text?.len(),
-    ))
-}
-
 /// An integer replacing an integer on one span.
 ///
 /// `None` means this span is not that integer. The constant records the
 /// span's position, so the occurrence count stays at 0.
-fn try_integer(
-    span: &Span<'_>,
-    scope: &Scope,
-    new_line: &str,
-    new_line_number: usize,
-) -> Option<Box<dyn Change>> {
-    let mut old = super::widen(span, |character, grown, edge| {
-        is_integer_character(span.original_line, character, &grown, edge)
-    });
-    let new_span = updated_span(new_line, span)?;
-    let mut new = super::widen(&new_span, |character, grown, edge| {
-        is_integer_character(new_line, character, &grown, edge)
-    });
-    if old.is_none() {
-        let stepped = super::step_empty_side(span, new.as_ref()?, &new_span.range())?;
-        old = Some(super::widen(&stepped, |character, grown, edge| {
-            is_integer_character(span.original_line, character, &grown, edge)
-        })?);
-    }
-    if new.is_none() {
-        let stepped = super::step_empty_side(&new_span, old.as_ref()?, &span.range())?;
-        new = Some(super::widen(&stepped, |character, grown, edge| {
-            is_integer_character(new_line, character, &grown, edge)
-        })?);
-    }
-    let old = old?;
-    let new = new?;
-    let old_value = old.original_text?;
-    let new_value = new.original_text?;
-    if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
+fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    let widened = super::widen(span, |line, character, grown, edge| {
+        is_integer_character(line, character, &grown, edge)
+    })?;
+    let original_value = widened.original_text?;
+    let updated_value = widened.updated_text?;
+    if !super::constant::is_integer(original_value) || !super::constant::is_integer(updated_value) {
         return None;
     }
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        old_value.to_string(),
-        new_value.to_string(),
+        original_value.to_string(),
+        updated_value.to_string(),
         0,
-        old.original_start,
+        widened.original_start,
     )))
 }
 
@@ -196,84 +162,41 @@ fn try_integer(
 ///
 /// `None` means this span is not that boolean. A boolean is a whole name the
 /// dialect lists.
-fn try_boolean(
-    span: &Span<'_>,
-    scope: &Scope,
-    new_line: &str,
-    new_line_number: usize,
-) -> Option<Box<dyn Change>> {
-    let mut original = super::keyword_at(
-        &scope.dialect()?.identifier_characters,
-        span,
-        scope.dialect()?.boolean_constants,
-    );
-    let updated_span = updated_span(new_line, span)?;
-    let mut updated_word = super::keyword_at(
-        &scope.dialect()?.identifier_characters,
-        &updated_span,
-        scope.dialect()?.boolean_constants,
-    );
-    if original.is_none() {
-        let stepped = super::step_empty_side(span, updated_word.as_ref()?, &updated_span.range())?;
-        original = Some(super::keyword_at(
-            &scope.dialect()?.identifier_characters,
-            &stepped,
-            scope.dialect()?.boolean_constants,
-        )?);
+fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    let dialect = scope.dialect()?;
+    let widened = super::widen(span, super::name_acceptor(&dialect.identifier_characters))?;
+    let original = widened.original_text?;
+    let updated = widened.updated_text?;
+    let keywords = dialect.boolean_constants;
+    if !keywords.contains(&original) {
+        return None;
     }
-    if updated_word.is_none() {
-        let stepped = super::step_empty_side(&updated_span, original.as_ref()?, &span.range())?;
-        updated_word = Some(super::keyword_at(
-            &scope.dialect()?.identifier_characters,
-            &stepped,
-            scope.dialect()?.boolean_constants,
-        )?);
+    if !keywords.contains(&updated) {
+        return None;
     }
-    let original = original?;
-    let updated_word = updated_word?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        original.original_text?.to_string(),
-        updated_word.original_text?.to_string(),
+        original.to_string(),
+        updated.to_string(),
         0,
-        original.original_start,
+        widened.original_start,
     )))
 }
 
 /// A renamed identifier on one span.
 ///
-/// Each side widens to a whole name, and the names differ. `None` means this
-/// span is not that identifier.
+/// The span widens to a whole name on each side, and the names differ.
+/// `None` means this span is not that identifier.
 fn try_identifier(
     span: &Span<'_>,
     scope: &Scope,
-    new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let mut original_span = super::widen(span, super::name_acceptor(characters, span.original_line));
-    let updated_seed = updated_span(new_line, span)?;
-    let mut updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
-    if original_span.is_none() {
-        let stepped = super::step_empty_side(span, updated_span.as_ref()?, &updated_seed.range())?;
-        original_span = Some(super::widen(
-            &stepped,
-            super::name_acceptor(characters, span.original_line),
-        )?);
-    }
-    if updated_span.is_none() {
-        let stepped =
-            super::step_empty_side(&updated_seed, original_span.as_ref()?, &span.range())?;
-        updated_span = Some(super::widen(
-            &stepped,
-            super::name_acceptor(characters, new_line),
-        )?);
-    }
-    let original_span = original_span?;
-    let updated_span = updated_span?;
-    let original_name = original_span.original_text?;
-    let updated_name = updated_span.original_text?;
+    let widened = super::widen(span, super::name_acceptor(characters))?;
+    let original_name = widened.original_text?;
+    let updated_name = widened.updated_text?;
     if original_name == updated_name {
         return None;
     }
@@ -284,7 +207,7 @@ fn try_identifier(
             original_name.to_string(),
             updated_name.to_string(),
         )
-        .starting_at(original_span.original_start),
+        .starting_at(widened.original_start),
     ))
 }
 
