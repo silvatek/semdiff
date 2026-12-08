@@ -114,8 +114,9 @@ pub(crate) struct Dialect {
     pub identifier_characters: IdentifierCharacters,
     /// Characters that can sit in an expression.
     ///
-    /// `baseline` lists the characters that continue a name, plus `.` `(` and
-    /// `)`. A character outside this list is outside that expression.
+    /// `baseline` lists the characters that continue a name, plus `.` `(` `)`
+    /// `+` and `-`. `+` and `-` join the expressions beside them. A blank
+    /// between the operator and that expression stays with the expression.
     pub expression_characters: &'static str,
     /// Qualifiers that may precede the keyword opening a named block.
     ///
@@ -337,9 +338,9 @@ pub(super) const IDENTIFIER_START: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk
 pub(super) const IDENTIFIER_CONTINUE: &str =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789";
 
-/// Characters that can sit in an expression: those that continue a name, then `.` `(` `)`.
+/// Characters that can sit in an expression: those that continue a name, then `.` `(` `)` `+` `-`.
 const EXPRESSION_CHARACTERS: &str =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789.()";
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789.()+-";
 
 /// The opening and closing text of a string.
 ///
@@ -507,7 +508,7 @@ mod tests {
     fn expression_characters_extend_the_characters_that_continue_a_name() {
         let name = super::IDENTIFIER_CONTINUE;
         assert!(RUST.expression_characters.starts_with(name));
-        assert_eq!(&RUST.expression_characters[name.len()..], ".()");
+        assert_eq!(&RUST.expression_characters[name.len()..], ".()+-");
         assert_eq!(PYTHON.expression_characters, RUST.expression_characters);
         assert_eq!(ANSI_C.expression_characters, RUST.expression_characters);
         assert_eq!(JAVASCRIPT.expression_characters, RUST.expression_characters);

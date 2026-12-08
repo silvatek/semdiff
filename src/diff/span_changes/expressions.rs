@@ -2,7 +2,9 @@
 //!
 //! The span grows through the characters the dialect allows in an expression.
 //! Each side stops when it is a name or a call. A character that still belongs
-//! to the name at either end stays on that side.
+//! to the name at either end stays on that side. An operator in the seed joins
+//! the expression beside it. The blanks between that operator and the
+//! expression stay in the span.
 
 use super::{widen, Acceptor, Edge, Span, WidenContext};
 use crate::dialect::{Dialect, IdentifierCharacters};
@@ -11,8 +13,8 @@ use crate::dialect::{Dialect, IdentifierCharacters};
 ///
 /// The seed passes when every character is one the dialect allows in an
 /// expression. Growth stops at a finished name or call, unless the character
-/// still belongs to the name at that edge. `None` means the seed does not
-/// pass.
+/// still belongs to the name at that edge. An operator in the seed keeps the
+/// expression beside it. `None` means the seed does not pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
     widen(span, expression_acceptor(dialect))
@@ -23,26 +25,119 @@ fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> 
 /// A character already in the seed passes when the dialect allows it in an
 /// expression. A character outside the seed extends the span the same way,
 /// and stops at a finished name or call unless it still belongs to the name
-/// at that edge.
+/// at that edge. When the seed holds one operator, the character is judged
+/// on the expression beside that operator.
 fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
     move |character, context| {
-        if !dialect.expression_characters.contains(character) {
-            return false;
-        }
         if in_the_seed(character, context) {
-            return true;
+            return dialect.expression_characters.contains(character);
         }
-        let names = &dialect.identifier_characters;
-        if !name_or_call(&context.line[context.span.clone()], names) {
-            return true;
+        if let Some(operator) = operator_in_seed(context) {
+            return beside_operator(character, context, operator, dialect);
         }
-        match context.edge {
-            Edge::Start => {
-                extends_opening_name(context.line, context.span.clone(), character, names)
+        extends_expression(character, context, dialect)
+    }
+}
+
+/// Whether `character` extends an expression that is not joined by an operator.
+fn extends_expression(character: char, context: &WidenContext, dialect: &Dialect) -> bool {
+    if !dialect.expression_characters.contains(character) {
+        return false;
+    }
+    let names = &dialect.identifier_characters;
+    if !name_or_call(&context.line[context.span.clone()], names) {
+        return true;
+    }
+    match context.edge {
+        Edge::Start => extends_opening_name(context.line, context.span.clone(), character, names),
+        Edge::End => extends_trailing_name(context.line, context.span.clone(), character, names),
+    }
+}
+
+/// The one `+` or `-` in the seed.
+///
+/// That operator joins the expression on each side of it. A seed with no
+/// operator, or with two, is `None`.
+fn operator_in_seed(context: &WidenContext) -> Option<std::ops::Range<usize>> {
+    let mut found = None;
+    let mut offset = context.seed.start;
+    for character in context.line[context.seed.clone()].chars() {
+        let end = offset + character.len_utf8();
+        if is_operator(character) {
+            if found.is_some() {
+                return None;
             }
-            Edge::End => {
-                extends_trailing_name(context.line, context.span.clone(), character, names)
-            }
+            found = Some(offset..end);
+        }
+        offset = end;
+    }
+    found
+}
+
+/// Whether `character` is `+` or `-`.
+///
+/// Either one joins the expressions beside it.
+fn is_operator(character: char) -> bool {
+    character == '+' || character == '-'
+}
+
+/// Whether `character` belongs to the expression beside `operator`.
+///
+/// A blank stays in the join while that side is still blank. The side then
+/// grows through the expression characters and stops when it is a name or a
+/// call, unless the character still belongs to the name at that edge.
+fn beside_operator(
+    character: char,
+    context: &WidenContext,
+    operator: std::ops::Range<usize>,
+    dialect: &Dialect,
+) -> bool {
+    let side = side_of_operator(context, &operator);
+    let text = &context.line[side.clone()];
+    if super::whitespace::is_ascii_blank(character) {
+        return super::whitespace::only_ascii_blank(text);
+    }
+    if !dialect.expression_characters.contains(character) {
+        return false;
+    }
+    let names = &dialect.identifier_characters;
+    let expression = expression_beside(context.line, side, context.edge);
+    if !name_or_call(&context.line[expression.clone()], names) {
+        return true;
+    }
+    match context.edge {
+        Edge::Start => extends_opening_name(context.line, expression, character, names),
+        Edge::End => extends_trailing_name(context.line, expression, character, names),
+    }
+}
+
+/// The text on this edge of `operator`, inside the span already accepted.
+fn side_of_operator(
+    context: &WidenContext,
+    operator: &std::ops::Range<usize>,
+) -> std::ops::Range<usize> {
+    match context.edge {
+        Edge::Start => context.span.start..operator.start,
+        Edge::End => operator.end..context.span.end,
+    }
+}
+
+/// `side` without the blanks that sit against the operator.
+fn expression_beside(
+    line: &str,
+    side: std::ops::Range<usize>,
+    edge: Edge,
+) -> std::ops::Range<usize> {
+    let text = &line[side.clone()];
+    match edge {
+        Edge::End => {
+            let trimmed = super::whitespace::trim_ascii_blank_start(text);
+            let start = side.start + (text.len() - trimmed.len());
+            start..side.end
+        }
+        Edge::Start => {
+            let trimmed = text.trim_end_matches(super::whitespace::is_ascii_blank);
+            side.start..side.start + trimmed.len()
         }
     }
 }
@@ -324,6 +419,16 @@ mod tests {
                 "f",
                 "longer",
             ),
+            (&RUST, "foo + bar", "foo - bar", "foo + bar", "foo - bar"),
+            (&RUST, "foo+bar", "foo-bar", "foo+bar", "foo-bar"),
+            (
+                &RUST,
+                "foo\t+\tbar",
+                "foo\t-\tbar",
+                "foo\t+\tbar",
+                "foo\t-\tbar",
+            ),
+            (&RUST, "a + b + c", "a - b + c", "a + b", "a - b"),
         ];
         for (dialect, original_line, updated_line, original_text, updated_text) in cases {
             let widened = expression_widen(original_line, updated_line, dialect);
