@@ -156,25 +156,25 @@ fn try_integer(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let old = super::widen(span, |character, grown, edge| {
-        is_integer_character(span.line, character, &grown, edge)
-    })?;
-    let new_span = updated_span(new_line, span)?;
-    let new = super::widen(&new_span, |character, grown, edge| {
-        is_integer_character(new_line, character, &grown, edge)
-    })?;
-    let old_value = old.original_text?;
-    let new_value = new.original_text?;
-    if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
+    let updated = updated_span(new_line, span)?;
+    let (original_span, updated_span) = super::widen_sides(
+        span,
+        &updated,
+        |character, grown, edge| is_integer_character(span.line, character, &grown, edge),
+        |character, grown, edge| is_integer_character(new_line, character, &grown, edge),
+    )?;
+    let original_value = original_span.original_text?;
+    let updated_value = updated_span.original_text?;
+    if !super::constant::is_integer(original_value) || !super::constant::is_integer(updated_value) {
         return None;
     }
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        old_value.to_string(),
-        new_value.to_string(),
+        original_value.to_string(),
+        updated_value.to_string(),
         0,
-        old.original_start,
+        original_span.original_start,
     )))
 }
 
@@ -188,25 +188,29 @@ fn try_boolean(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let original = super::keyword_at(
-        &scope.dialect()?.identifier_characters,
+    let characters = &scope.dialect()?.identifier_characters;
+    let keywords = scope.dialect()?.boolean_constants;
+    let updated = updated_span(new_line, span)?;
+    let (original_span, updated_span) = super::widen_sides(
         span,
-        scope.dialect()?.boolean_constants,
+        &updated,
+        super::name_acceptor(characters, span.line),
+        super::name_acceptor(characters, new_line),
     )?;
-    let updated_span = updated_span(new_line, span)?;
-    let updated_word = super::keyword_at(
-        &scope.dialect()?.identifier_characters,
-        &updated_span,
-        scope.dialect()?.boolean_constants,
-    )?;
-    Some(Box::new(ConstantChanged::new(
-        scope.clone(),
-        new_line_number,
-        original.original_text?.to_string(),
-        updated_word.original_text?.to_string(),
-        0,
-        original.original_start,
-    )))
+    let original_text = original_span.original_text?;
+    let updated_text = updated_span.original_text?;
+    if keywords.contains(&original_text) && keywords.contains(&updated_text) {
+        Some(Box::new(ConstantChanged::new(
+            scope.clone(),
+            new_line_number,
+            original_text.to_string(),
+            updated_text.to_string(),
+            0,
+            original_span.original_start,
+        )))
+    } else {
+        None
+    }
 }
 
 /// A renamed identifier on one span.
@@ -220,9 +224,11 @@ fn try_identifier(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let original_span = super::widen(span, super::name_acceptor(characters, span.line))?;
-    let updated_span = super::widen(
-        &updated_span(new_line, span)?,
+    let updated = updated_span(new_line, span)?;
+    let (original_span, updated_span) = super::widen_sides(
+        span,
+        &updated,
+        super::name_acceptor(characters, span.line),
         super::name_acceptor(characters, new_line),
     )?;
     let original_name = original_span.original_text?;
@@ -1615,6 +1621,16 @@ mod tests {
                 "count".to_string(),
                 "count2".to_string(),
                 4
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 4, "let n = false;", "let n = fals;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "false".to_string(),
+                "fals".to_string(),
+                8
             )]
         );
     }
