@@ -346,10 +346,8 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     line[close..].starts_with(end).then_some(close)
 }
 
-/// A located span of a line.
-///
-/// A change has both versions of the span. A span with nothing to
-/// compare has one.
+/// An updated sequence within a line of text.
+/// Includes both the original and updated values.
 pub(crate) struct Span<'a> {
     /// The whole line this span sits in.
     pub(crate) line: &'a str,
