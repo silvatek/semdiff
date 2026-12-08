@@ -185,30 +185,22 @@ fn try_boolean(
     let dialect = dialect_for_path(path)?;
     let characters = &dialect.identifier_characters;
     let old = super::keyword_at(characters, span, dialect.boolean_constants)?;
-    let grown = replacement_span(new_line, span)?;
-    let new = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
     let old_value = old.original_text?;
-    let new_value = new.original_text?;
+    let updated_text = span.updated_text?;
+    let updated_start = span.updated_start;
+    let updated_end = updated_start + updated_text.len();
+    let grown = Span::simple(new_line, updated_start..updated_end);
+    let updated_word = super::keyword_at(characters, &grown, dialect.boolean_constants)?;
+    let updated_value = updated_word.original_text?;
     let occurrence = occurrence_of_boolean(path, dialect, span.line, old.original_start)?;
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
         old_value.to_string(),
-        new_value.to_string(),
+        updated_value.to_string(),
         occurrence,
         old.original_start,
     )))
-}
-
-/// The other line's copy of a changed span.
-///
-/// `None` means that copy is not text of `line`.
-fn replacement_span<'a>(line: &'a str, span: &Span<'_>) -> Option<Span<'a>> {
-    let text = span.updated_text?;
-    Some(Span::simple(
-        line,
-        span.updated_start..span.updated_start + text.len(),
-    ))
 }
 
 /// The 1-based index of the boolean name that starts at `name_at`.
