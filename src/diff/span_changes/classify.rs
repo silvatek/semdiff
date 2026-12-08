@@ -156,25 +156,41 @@ fn try_integer(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let updated = updated_span(new_line, span)?;
-    let (original_span, updated_span) = super::widen_sides(
+    let old = super::widen(span, |character, grown, edge| {
+        is_integer_character(span.line, character, &grown, edge)
+    });
+    let new_span = updated_span(new_line, span)?;
+    let new = super::widen(&new_span, |character, grown, edge| {
+        is_integer_character(new_line, character, &grown, edge)
+    });
+    let (old, new) = super::step_empty_side(
         span,
-        &updated,
-        |character, grown, edge| is_integer_character(span.line, character, &grown, edge),
-        |character, grown, edge| is_integer_character(new_line, character, &grown, edge),
+        &new_span,
+        old,
+        new,
+        |seed| {
+            super::widen(seed, |character, grown, edge| {
+                is_integer_character(span.line, character, &grown, edge)
+            })
+        },
+        |seed| {
+            super::widen(seed, |character, grown, edge| {
+                is_integer_character(new_line, character, &grown, edge)
+            })
+        },
     )?;
-    let original_value = original_span.original_text?;
-    let updated_value = updated_span.original_text?;
-    if !super::constant::is_integer(original_value) || !super::constant::is_integer(updated_value) {
+    let old_value = old.original_text?;
+    let new_value = new.original_text?;
+    if !super::constant::is_integer(old_value) || !super::constant::is_integer(new_value) {
         return None;
     }
     Some(Box::new(ConstantChanged::new(
         scope.clone(),
         new_line_number,
-        original_value.to_string(),
-        updated_value.to_string(),
+        old_value.to_string(),
+        new_value.to_string(),
         0,
-        original_span.original_start,
+        old.original_start,
     )))
 }
 
@@ -188,29 +204,45 @@ fn try_boolean(
     new_line: &str,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let characters = &scope.dialect()?.identifier_characters;
-    let keywords = scope.dialect()?.boolean_constants;
-    let updated = updated_span(new_line, span)?;
-    let (original_span, updated_span) = super::widen_sides(
+    let original = super::keyword_at(
+        &scope.dialect()?.identifier_characters,
         span,
-        &updated,
-        super::name_acceptor(characters, span.line),
-        super::name_acceptor(characters, new_line),
+        scope.dialect()?.boolean_constants,
+    );
+    let updated_span = updated_span(new_line, span)?;
+    let updated_word = super::keyword_at(
+        &scope.dialect()?.identifier_characters,
+        &updated_span,
+        scope.dialect()?.boolean_constants,
+    );
+    let (original, updated_word) = super::step_empty_side(
+        span,
+        &updated_span,
+        original,
+        updated_word,
+        |seed| {
+            super::keyword_at(
+                &scope.dialect()?.identifier_characters,
+                seed,
+                scope.dialect()?.boolean_constants,
+            )
+        },
+        |seed| {
+            super::keyword_at(
+                &scope.dialect()?.identifier_characters,
+                seed,
+                scope.dialect()?.boolean_constants,
+            )
+        },
     )?;
-    let original_text = original_span.original_text?;
-    let updated_text = updated_span.original_text?;
-    if keywords.contains(&original_text) && keywords.contains(&updated_text) {
-        Some(Box::new(ConstantChanged::new(
-            scope.clone(),
-            new_line_number,
-            original_text.to_string(),
-            updated_text.to_string(),
-            0,
-            original_span.original_start,
-        )))
-    } else {
-        None
-    }
+    Some(Box::new(ConstantChanged::new(
+        scope.clone(),
+        new_line_number,
+        original.original_text?.to_string(),
+        updated_word.original_text?.to_string(),
+        0,
+        original.original_start,
+    )))
 }
 
 /// A renamed identifier on one span.
@@ -224,12 +256,16 @@ fn try_identifier(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let updated = updated_span(new_line, span)?;
-    let (original_span, updated_span) = super::widen_sides(
+    let original_span = super::widen(span, super::name_acceptor(characters, span.line));
+    let updated_seed = updated_span(new_line, span)?;
+    let updated_span = super::widen(&updated_seed, super::name_acceptor(characters, new_line));
+    let (original_span, updated_span) = super::step_empty_side(
         span,
-        &updated,
-        super::name_acceptor(characters, span.line),
-        super::name_acceptor(characters, new_line),
+        &updated_seed,
+        original_span,
+        updated_span,
+        |seed| super::widen(seed, super::name_acceptor(characters, span.line)),
+        |seed| super::widen(seed, super::name_acceptor(characters, new_line)),
     )?;
     let original_name = original_span.original_text?;
     let updated_name = updated_span.original_text?;
