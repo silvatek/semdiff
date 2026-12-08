@@ -1133,15 +1133,17 @@ fn characters_acceptor<'a>(
 ///
 /// The span is the starting text, one character or a longer stretch. The word
 /// grows through the identifier characters, so the finished word is the whole
-/// name. It matches when that name is one of the listed spellings. A longer
-/// name is a different word.
+/// name. The widened span is kept when that name is one of the listed
+/// spellings. Its text is the spelling and its start is where the name sits.
+/// A longer name is a different word, so there is no span.
 pub(crate) fn keyword_at<'a>(
     characters: &IdentifierCharacters,
     span: &Span<'a>,
     keywords: &[&str],
-) -> Option<&'a str> {
-    let word = widen(span, name_acceptor(characters, span.line))?.original_text?;
-    if keywords.contains(&word) {
+) -> Option<Span<'a>> {
+    let word = widen(span, name_acceptor(characters, span.line))?;
+    let text = word.original_text?;
+    if keywords.contains(&text) {
         return Some(word);
     }
     None
@@ -1448,7 +1450,18 @@ mod tests {
         name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
         widen_negated, Edge, LinePart, Span,
     };
-    use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+    use crate::dialect::{IdentifierCharacters, ANSI_C, JAVASCRIPT, PYTHON, RUST};
+
+    /// The spelling and where that whole name starts.
+    fn keyword_place<'a>(
+        characters: &IdentifierCharacters,
+        line: &'a str,
+        range: std::ops::Range<usize>,
+        keywords: &[&str],
+    ) -> Option<(&'a str, usize)> {
+        let span = keyword_at(characters, &Span::simple(line, range), keywords)?;
+        Some((span.original_text?, span.start))
+    }
 
     #[test]
     fn original_len_counts_the_bytes_of_the_text() {
@@ -1632,35 +1645,28 @@ mod tests {
 
         for keyword in *keywords {
             assert_eq!(
-                keyword_at(characters, &Span::simple(keyword, 0..1), keywords),
-                Some(keyword)
+                keyword_place(characters, keyword, 0..1, keywords),
+                Some((keyword, 0))
             );
-            assert_eq!(
-                keyword_at(characters, &Span::simple(keyword, 0..0), keywords),
-                None
-            );
+            assert_eq!(keyword_place(characters, keyword, 0..0, keywords), None);
             let tail = keyword.chars().next_back().unwrap().len_utf8();
             let inside = keyword.len() - tail;
             if inside > 0 {
                 assert_eq!(
-                    keyword_at(
-                        characters,
-                        &Span::simple(keyword, inside..keyword.len()),
-                        keywords
-                    ),
-                    Some(keyword)
+                    keyword_place(characters, keyword, inside..keyword.len(), keywords),
+                    Some((keyword, 0))
                 );
             }
 
             for character in characters.continue_with.chars() {
                 let line = format!("{keyword}{character}");
                 assert_eq!(
-                    keyword_at(characters, &Span::simple(&line, 0..1), keywords),
+                    keyword_place(characters, &line, 0..1, keywords),
                     None,
                     "{line}"
                 );
                 assert_eq!(
-                    keyword_at(characters, &Span::simple(&line, 0..keyword.len()), keywords),
+                    keyword_place(characters, &line, 0..keyword.len(), keywords),
                     None,
                     "{line}"
                 );
@@ -1669,7 +1675,7 @@ mod tests {
                 let line = format!("{character}{keyword}");
                 let at = character.len_utf8();
                 assert_eq!(
-                    keyword_at(characters, &Span::simple(&line, at..at + 1), keywords),
+                    keyword_place(characters, &line, at..at + 1, keywords),
                     None,
                     "{line}"
                 );
@@ -1677,14 +1683,14 @@ mod tests {
             let ahead = format!("{digit}{keyword}");
             let at = digit.len_utf8();
             assert_eq!(
-                keyword_at(characters, &Span::simple(&ahead, at..at + 1), keywords),
-                Some(keyword),
+                keyword_place(characters, &ahead, at..at + 1, keywords),
+                Some((keyword, at)),
                 "{ahead}"
             );
             let glued = format!("{starter}{digit}{keyword}");
             let at = starter.len_utf8() + digit.len_utf8();
             assert_eq!(
-                keyword_at(characters, &Span::simple(&glued, at..at + 1), keywords),
+                keyword_place(characters, &glued, at..at + 1, keywords),
                 None,
                 "{glued}"
             );
@@ -1693,15 +1699,15 @@ mod tests {
                 assert!(!characters.continues(character));
                 let after = format!("{keyword}{character}");
                 assert_eq!(
-                    keyword_at(characters, &Span::simple(&after, 0..1), keywords),
-                    Some(keyword),
+                    keyword_place(characters, &after, 0..1, keywords),
+                    Some((keyword, 0)),
                     "{after}"
                 );
                 let before = format!("{character}{keyword}");
                 let at = character.len_utf8();
                 assert_eq!(
-                    keyword_at(characters, &Span::simple(&before, at..at + 1), keywords),
-                    Some(keyword),
+                    keyword_place(characters, &before, at..at + 1, keywords),
+                    Some((keyword, at)),
                     "{before}"
                 );
             }
@@ -1714,61 +1720,41 @@ mod tests {
         let after = format!("pub{marker}");
         let before = format!("{marker}pub");
         let at = marker.len_utf8();
+        assert_eq!(keyword_place(javascript, &after, 0..1, keywords), None);
         assert_eq!(
-            keyword_at(javascript, &Span::simple(&after, 0..1), keywords),
+            keyword_place(javascript, &before, at..at + 1, keywords),
             None
         );
         assert_eq!(
-            keyword_at(javascript, &Span::simple(&before, at..at + 1), keywords),
-            None
+            keyword_place(characters, &after, 0..1, keywords),
+            Some(("pub", 0))
         );
         assert_eq!(
-            keyword_at(characters, &Span::simple(&after, 0..1), keywords),
-            Some("pub")
+            keyword_place(characters, &before, at..at + 1, keywords),
+            Some(("pub", at))
         );
         assert_eq!(
-            keyword_at(characters, &Span::simple(&before, at..at + 1), keywords),
-            Some("pub")
+            keyword_place(characters, "use old::path::Item;", 0..1, keywords),
+            Some(("use", 0))
         );
         assert_eq!(
-            keyword_at(
-                characters,
-                &Span::simple("use old::path::Item;", 0..1),
-                keywords
-            ),
-            Some("use")
+            keyword_place(characters, "pub(crate) fn hidden() {}", 0..1, keywords),
+            Some(("pub", 0))
         );
         assert_eq!(
-            keyword_at(
-                characters,
-                &Span::simple("pub(crate) fn hidden() {}", 0..1),
-                keywords
-            ),
-            Some("pub")
+            keyword_place(characters, "pub fn hidden() {}", 0..3, keywords),
+            Some(("pub", 0))
         );
+        assert_eq!(keyword_place(characters, "bus stop;", 0..3, keywords), None);
         assert_eq!(
-            keyword_at(
-                characters,
-                &Span::simple("pub fn hidden() {}", 0..3),
-                keywords
-            ),
-            Some("pub")
-        );
-        assert_eq!(
-            keyword_at(characters, &Span::simple("bus stop;", 0..3), keywords),
-            None
-        );
-        assert_eq!(
-            keyword_at(
-                characters,
-                &Span::simple("#include <stdio.h>", 0..1),
-                keywords
-            ),
+            keyword_place(characters, "#include <stdio.h>", 0..1, keywords),
             None
         );
         let one_line = Span::simple("pub fn", 0..3);
         assert!(one_line.new_text.is_none());
-        assert_eq!(keyword_at(characters, &one_line, keywords), Some("pub"));
+        let found = keyword_at(characters, &one_line, keywords).expect("pub");
+        assert_eq!(found.original_text, Some("pub"));
+        assert_eq!(found.start, 0);
     }
 
     #[test]

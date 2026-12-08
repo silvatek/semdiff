@@ -316,13 +316,13 @@ fn import_path_len(tail: &str) -> usize {
 /// introducer is the directive `#include`.
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
-        if let Some(keyword) = keyword_at(
+        if let Some(found) = keyword_at(
             &dialect.identifier_characters,
             &Span::simple(text, 0..seed.len_utf8()),
             dialect.import_keywords,
         ) {
-            if text.starts_with(keyword) {
-                return Some(keyword);
+            if found.start == 0 {
+                return found.original_text;
             }
         }
     }
@@ -349,15 +349,14 @@ fn whole_word(
     let mut search = from;
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
-        if text[at..].starts_with(word)
-            && keyword_at(
-                characters,
-                &Span::simple(text, at..at + word.len()),
-                &[word],
-            )
-            .is_some_and(|found| found == word)
-        {
-            return Some(at);
+        if let Some(found) = keyword_at(
+            characters,
+            &Span::simple(text, at..at + word.len()),
+            &[word],
+        ) {
+            if found.original_text == Some(word) {
+                return Some(found.start);
+            }
         }
         let next = at + word.len();
         if next <= search {

@@ -59,20 +59,21 @@ pub(super) fn matching_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option
 /// The keyword that `rest` starts with, plus a qualifier the dialect lists after it.
 fn listed_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     let seed = rest.chars().next()?;
-    let keyword = keyword_at(
+    let found = keyword_at(
         &dialect.identifier_characters,
         &Span::simple(rest, 0..seed.len_utf8()),
         dialect.block_prefixes,
     )?;
-    if !rest.starts_with(keyword) {
+    if found.start != 0 {
         return None;
     }
+    let keyword = found.original_text?;
     let qualifier = dialect
         .keyword_qualifiers
         .iter()
         .find(|item| item.keyword == keyword)
-        .and_then(|item| qualifier_at(rest, keyword.len(), item.qualifiers));
-    let end = keyword.len() + qualifier.map(str::len).unwrap_or(0);
+        .and_then(|item| qualifier_at(rest, found.range().end, item.qualifiers));
+    let end = found.range().end + qualifier.map(str::len).unwrap_or(0);
     Some(&rest[..end])
 }
 
@@ -84,18 +85,18 @@ fn negated_qualifier<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
     }
     let at = negation.prefix.len();
     let seed = rest.get(at..)?.chars().next()?;
-    let keyword = keyword_at(
+    let found = keyword_at(
         &dialect.identifier_characters,
         &Span::simple(rest, at..at + seed.len_utf8()),
         negation.keywords,
     )?;
-    if !rest[at..].starts_with(keyword) {
+    if found.start != at {
         return None;
     }
     let span = widen_negated(
         &dialect.identifier_characters,
         rest,
-        at..at + keyword.len(),
+        found.range(),
         negation.prefix,
         negation.keywords,
     );
