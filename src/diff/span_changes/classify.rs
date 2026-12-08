@@ -10,7 +10,7 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{Change, ChangeList, ConstantChanged, IdentifierRenamed, LineModified, Scope};
-use crate::dialect::{dialect_for_path, Dialect};
+use crate::dialect::Dialect;
 
 use super::{find_changed_spans, Edge, Span};
 
@@ -91,7 +91,10 @@ fn classify_span(
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    if span_inside_string_or_comment(scope.path(), span) {
+    if scope
+        .dialect()
+        .is_some_and(|dialect| span_inside_string_or_comment(dialect, span))
+    {
         return None;
     }
     let classifiers = [try_integer, try_boolean, try_identifier];
@@ -104,12 +107,7 @@ fn classify_span(
 }
 
 /// Whether either side of `span` lies inside a string or a comment.
-///
-/// A file with no dialect has neither.
-fn span_inside_string_or_comment(path: &str, span: &Span<'_>) -> bool {
-    let Some(dialect) = dialect_for_path(path) else {
-        return false;
-    };
+fn span_inside_string_or_comment(dialect: &Dialect, span: &Span<'_>) -> bool {
     if inside_string_or_comment(
         dialect,
         span.original_line,
