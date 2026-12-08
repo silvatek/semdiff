@@ -1,5 +1,7 @@
 //! How widely a change applies, and how a semdif scope string is read back.
 
+use crate::dialect::{dialect_for_path, Dialect};
+
 /// How widely a change applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scope {
@@ -105,6 +107,16 @@ impl Scope {
             ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => file,
             ScopeKind::Global | ScopeKind::Directory | ScopeKind::File => &self.scope_str,
         }
+    }
+
+    /// The dialect of the file names this scope lists.
+    ///
+    /// [`Scope::path`] supplies the file name. The dialect is returned when
+    /// every file name has a valid extension and those extensions are the
+    /// same. A name with no listed extension has no dialect.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn dialect(&self) -> Option<&'static Dialect> {
+        dialect_for_path(self.path())
     }
 
     /// The directory this scope covers, when it is not limited to one file.
@@ -333,6 +345,34 @@ mod tests {
     use super::{
         is_lines, parse_block, parse_directory, parse_file, parse_lines, Scope, ScopeKind,
     };
+    use crate::dialect::{ANSI_C, GO, JAVA, JAVASCRIPT, PYTHON, RUST};
+
+    #[test]
+    fn a_scope_reports_the_dialect_when_every_file_name_has_the_same_extension() {
+        assert_eq!(Scope::file("src/main.rs").dialect(), Some(&RUST));
+        assert_eq!(Scope::file("pkg/__init__.py").dialect(), Some(&PYTHON));
+        assert_eq!(Scope::file("src/main.js").dialect(), Some(&JAVASCRIPT));
+        assert_eq!(Scope::file("src/main.c").dialect(), Some(&ANSI_C));
+        assert_eq!(Scope::file("src/fib.h").dialect(), Some(&ANSI_C));
+        assert_eq!(Scope::file("src/Main.java").dialect(), Some(&JAVA));
+        assert_eq!(Scope::file("src/main.go").dialect(), Some(&GO));
+        assert_eq!(Scope::file("src/pkg/main.rs").dialect(), Some(&RUST));
+        assert_eq!(Scope::file("foo.bar.rs").dialect(), Some(&RUST));
+        assert_eq!(Scope::block("src/main.rs", "Count").dialect(), Some(&RUST));
+        assert_eq!(Scope::lines("calc.py", 4, 6).dialect(), Some(&PYTHON));
+        assert_eq!(Scope::line("src/main.go", 2).dialect(), Some(&GO));
+        assert_eq!(Scope::directory("src/main.rs").dialect(), Some(&RUST));
+
+        assert_eq!(Scope::file("notes.txt").dialect(), None);
+        assert_eq!(Scope::file("notes.json").dialect(), None);
+        assert_eq!(Scope::file("main.rs.bak").dialect(), None);
+        assert_eq!(Scope::file("Makefile").dialect(), None);
+        assert_eq!(Scope::file("Main.RS").dialect(), None);
+        assert_eq!(Scope::block("notes.txt", "Count").dialect(), None);
+        assert_eq!(Scope::lines("notes.txt", 1, 3).dialect(), None);
+        assert_eq!(Scope::directory("src").dialect(), None);
+        assert_eq!(Scope::global().dialect(), None);
+    }
 
     #[test]
     fn a_line_scope_names_the_file_and_the_old_lines() {
