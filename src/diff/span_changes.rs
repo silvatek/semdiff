@@ -1458,6 +1458,18 @@ pub(crate) fn character_is_escaped(line: &str, at: usize, escape: char) -> bool 
     count % 2 == 1
 }
 
+/// Characters of a name and a call on that name.
+///
+/// Those characters are one expression. A character outside them stops the
+/// span, so the name and the call stay together and the text around them
+/// does not.
+#[cfg_attr(not(test), allow(dead_code))]
+fn expression_acceptor<'a>(characters: &'a IdentifierCharacters) -> impl Acceptor + 'a {
+    move |character, _context| {
+        characters.continues(character) || matches!(character, '.' | '(' | ')')
+    }
+}
+
 /// The character rule for a name.
 ///
 /// A digit continues a name and cannot open one. On the start edge it belongs
@@ -1606,9 +1618,10 @@ mod tests {
     use super::find_spans;
     use super::identifier::identifier_rename;
     use super::{
-        character_is_escaped, characters_acceptor, directive_at, find_changed_spans, keyword_at,
-        line_parts, name_acceptor, nth_range, qualifier_at, span_in_comment, span_in_string, widen,
-        widen_negated, Acceptor, Edge, LinePart, Span, WidenContext,
+        character_is_escaped, characters_acceptor, directive_at, expression_acceptor,
+        find_changed_spans, keyword_at, line_parts, name_acceptor, nth_range, qualifier_at,
+        span_in_comment, span_in_string, widen, widen_negated, Acceptor, Edge, LinePart, Span,
+        WidenContext,
     };
     use crate::dialect::{IdentifierCharacters, ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1695,6 +1708,20 @@ mod tests {
         .unwrap();
         assert_eq!(widened.original_text, Some("abX"));
         assert_eq!(widened.updated_text, Some("abY"));
+    }
+
+    #[test]
+    fn widen_grows_a_name_and_the_call_on_it() {
+        let original_line = "return item;";
+        let updated_line = "return item.trim();";
+        let span = &find_changed_spans(original_line, updated_line)[0];
+        let widened = widen(span, expression_acceptor(&RUST.identifier_characters)).unwrap();
+        assert_eq!(widened.original_line, original_line);
+        assert_eq!(widened.updated_line, updated_line);
+        assert_eq!(widened.original_text, Some("item"));
+        assert_eq!(widened.updated_text, Some("item.trim()"));
+        assert_eq!(widened.original_start, original_line.find("item").unwrap());
+        assert_eq!(widened.updated_start, updated_line.find("item").unwrap());
     }
 
     #[test]
