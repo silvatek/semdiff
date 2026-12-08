@@ -1679,6 +1679,27 @@ mod tests {
     }
 
     #[test]
+    fn the_context_keeps_the_seed_while_the_span_grows() {
+        let original_line = "abX";
+        let updated_line = "abY";
+        let seed = 2..3;
+        let widened = widen_pair(
+            original_line,
+            seed.clone(),
+            updated_line,
+            seed.clone(),
+            |character, context| {
+                assert!(context.line == original_line || context.line == updated_line);
+                assert_eq!(context.seed, seed);
+                character.is_ascii_alphabetic()
+            },
+        )
+        .unwrap();
+        assert_eq!(widened.original_text, Some("abX"));
+        assert_eq!(widened.updated_text, Some("abY"));
+    }
+
+    #[test]
     fn widen_grows_both_ways_through_the_accepted_characters() {
         let line = "let count = 12;";
         let name = line.find("oun").unwrap();
