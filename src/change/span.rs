@@ -848,7 +848,8 @@ impl LineEdit for ConstantChanged {
 /// occurrence of the old text on that line. Several expressions on one line
 /// are separate records, and each is found on the original line so they can
 /// be applied together. `position` is the byte offset where the old text
-/// starts on that line.
+/// starts on that line. `spans` counts the spans that widened to this
+/// expression, including the one kept.
 pub(crate) struct ExpressionChanged {
     span: Scope,
     new_line: usize,
@@ -856,6 +857,7 @@ pub(crate) struct ExpressionChanged {
     new_text: String,
     occurrence: usize,
     position: usize,
+    spans: usize,
 }
 
 impl ExpressionChanged {
@@ -879,6 +881,7 @@ impl ExpressionChanged {
             new_text,
             occurrence,
             position,
+            spans: 1,
         }
     }
 }
@@ -943,6 +946,14 @@ impl Change for ExpressionChanged {
         write_detail(document, "newtext", &self.new_text);
         write_plain(document, "occurrence", &self.occurrence.to_string());
         write_plain(document, "position", &self.position.to_string());
+    }
+
+    fn spans(&self) -> usize {
+        self.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.spans += 1;
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

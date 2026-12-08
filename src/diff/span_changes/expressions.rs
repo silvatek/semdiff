@@ -31,7 +31,9 @@ fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> 
 /// at that edge. When the seed holds one operator, the character is judged
 /// on the expression beside that operator. A character in a quoted string
 /// belongs to the expression, quotes included.
-fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
+pub(in crate::diff::span_changes) fn expression_acceptor<'a>(
+    dialect: &'a Dialect,
+) -> impl Acceptor + 'a {
     move |character, context| {
         if in_quoted_string(character, context, dialect) {
             return true;

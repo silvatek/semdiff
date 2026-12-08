@@ -9,7 +9,9 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use crate::change::{Change, ChangeList, ConstantChanged, IdentifierRenamed, LineModified, Scope};
+use crate::change::{
+    Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, LineModified, Scope,
+};
 use crate::dialect::Dialect;
 
 use super::{find_changed_spans, Edge, Span};
@@ -98,7 +100,7 @@ fn classify_span(
     if span_inside_string_or_comment(dialect, span) {
         return None;
     }
-    let classifiers = [try_integer, try_boolean, try_identifier];
+    let classifiers = [try_integer, try_boolean, try_identifier, try_expression];
     for change in classifiers {
         if let Some(record) = change(span, scope, new_line_number) {
             return Some(record);
@@ -208,6 +210,34 @@ fn try_identifier(
         )
         .starting_at(widened.original_start),
     ))
+}
+
+/// An expression replacing an expression on one span.
+///
+/// The acceptor is built with the dialect, then the span widens through it.
+/// The record keeps the widened text. `None` means the span does not widen,
+/// or both sides are the same text. The record stores where the old text
+/// starts, so the occurrence count stays at 0.
+fn try_expression(
+    span: &Span<'_>,
+    scope: &Scope,
+    new_line_number: usize,
+) -> Option<Box<dyn Change>> {
+    let dialect = scope.dialect()?;
+    let widened = super::widen(span, super::expressions::expression_acceptor(dialect))?;
+    let original_text = widened.original_text?;
+    let updated_text = widened.updated_text?;
+    if original_text == updated_text {
+        return None;
+    }
+    Some(Box::new(ExpressionChanged::new(
+        scope.clone(),
+        new_line_number,
+        original_text.to_string(),
+        updated_text.to_string(),
+        0,
+        widened.original_start,
+    )))
 }
 
 /// A kept change of the same kind at the same place.
@@ -958,10 +988,6 @@ mod tests {
             ("src/main.rs".into(), 3, 4, "let n = bar - 1;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 4, 5, "let n = foo;", "let n = foo();"),
-            ("src/main.rs".into(), 4, 5, "let n = foo();".into())
-        );
-        assert_eq!(
             whole_line("src/main.rs", 8, 9, "foobar", "foo bar"),
             ("src/main.rs".into(), 8, 9, "foo bar".into())
         );
@@ -1642,14 +1668,6 @@ mod tests {
             ("src/main.rs".into(), 3, 4, "let n = 12;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 5, 5, "let n = x2foo;", "let n = 2foo;"),
-            ("src/main.rs".into(), 5, 5, "let n = 2foo;".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 7, 8, "let n = 2foo;", "let n = foo;"),
-            ("src/main.rs".into(), 7, 8, "let n = foo;".into())
-        );
-        assert_eq!(
             whole_line("src/main.rs", 8, 9, "return item", "return item + \"!\""),
             ("src/main.rs".into(), 8, 9, "return item + \"!\"".into())
         );
@@ -1745,5 +1763,285 @@ mod tests {
             2,
         );
         assert!(found.is_empty());
+    }
+
+    /// One expression record: scope, new line, the two sides, occurrence, position, and spans.
+    fn listed_expression(
+        path: &str,
+        line: usize,
+        new_line: usize,
+        original_line: &str,
+        updated_line: &str,
+    ) -> (String, usize, String, String, usize, usize, usize) {
+        let found = classify_spans(
+            original_line,
+            updated_line,
+            &Scope::line(path, line),
+            new_line,
+        );
+        assert_eq!(found.len(), 1, "{original_line}");
+        let change = &found[0];
+        assert_eq!(change.kind(), "expression-changed", "{original_line}");
+        let (original_text, updated_text) = change.replaced_text().expect("expression");
+        let (_, new_line_no) = change.line_edit().expect("line").position();
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert!(!details.contains("spans"), "{original_line}");
+        (
+            change.scope().as_str().to_string(),
+            new_line_no,
+            original_text.to_string(),
+            updated_text.to_string(),
+            recorded_detail(change, "occurrence"),
+            recorded_detail(change, "position"),
+            change.spans(),
+        )
+    }
+
+    #[test]
+    fn expressions_widen_to_one_record() {
+        let line = 4;
+        let new_line = 9;
+        let cases = [
+            (
+                "src/main.rs",
+                "return item;",
+                "return item.trim();",
+                "item",
+                "item.trim()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item.trim();",
+                "return item;",
+                "item.trim()",
+                "item",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return i;",
+                "return i.f();",
+                "i",
+                "i.f()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return something;",
+                "return something.length();",
+                "something",
+                "something.length()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item2;",
+                "return item2.trim();",
+                "item2",
+                "item2.trim()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item_name;",
+                "return item_name.trim();",
+                "item_name",
+                "item_name.trim()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "    return item;",
+                "    return item.trim();",
+                "item",
+                "item.trim()",
+                11,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item + 1;",
+                "return item.trim() + 1;",
+                "item",
+                "item.trim()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item;",
+                "return item.trim().len();",
+                "item",
+                "item.trim().len()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return item;",
+                "return item.get(1);",
+                "item",
+                "item.get(1)",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "return None;",
+                "return Ok(None);",
+                "None",
+                "Ok(None)",
+                7,
+                2,
+            ),
+            (
+                "src/main.py",
+                "value = item",
+                "value = item.strip()",
+                "item",
+                "item.strip()",
+                8,
+                1,
+            ),
+            (
+                "src/main.c",
+                "value = item;",
+                "value = item.f();",
+                "item",
+                "item.f()",
+                8,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "notify(item)",
+                "notify(item.trim())",
+                "item",
+                "item.trim()",
+                7,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "let n = foo;",
+                "let n = foo();",
+                "foo",
+                "foo()",
+                8,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "let n = x2foo;",
+                "let n = 2foo;",
+                "x2foo",
+                "2foo",
+                8,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "let n = 2foo;",
+                "let n = foo;",
+                "2foo",
+                "foo",
+                8,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "foo + bar",
+                "foo - bar",
+                "foo + bar",
+                "foo - bar",
+                0,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "foo * bar",
+                "foo + bar",
+                "foo * bar",
+                "foo + bar",
+                0,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "foo+bar",
+                "foo-bar",
+                "foo+bar",
+                "foo-bar",
+                0,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "foo\t+\tbar",
+                "foo\t-\tbar",
+                "foo\t+\tbar",
+                "foo\t-\tbar",
+                0,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "a + b + c",
+                "a - b + c",
+                "a + b",
+                "a - b",
+                0,
+                1,
+            ),
+            (
+                "src/main.rs",
+                "\"src/main.rs\".to_string();",
+                "Scope::file(\"src/main.rs\");",
+                "\"src/main.rs\".to_string()",
+                "Scope::file(\"src/main.rs\")",
+                0,
+                2,
+            ),
+        ];
+        for (path, original_line, updated_line, original_text, updated_text, position, spans) in
+            cases
+        {
+            assert_eq!(
+                listed_expression(path, line, new_line, original_line, updated_line),
+                (
+                    format!("{path}:{line}"),
+                    new_line,
+                    original_text.to_string(),
+                    updated_text.to_string(),
+                    0,
+                    position,
+                    spans,
+                ),
+                "{original_line}"
+            );
+        }
+
+        let original_line = "return item.f();";
+        let updated_line = "return item.longer();";
+        let found = classify_spans(
+            original_line,
+            updated_line,
+            &Scope::line("src/main.rs", line),
+            new_line,
+        );
+        assert_eq!(found.len(), 1, "{original_line}");
+        let change = &found[0];
+        assert_eq!(change.kind(), "identifier-renamed");
+        assert_eq!(change.replaced_text(), Some(("f", "longer")));
+        assert_eq!(change.covered(), Some((12, 13)));
+        assert_eq!(change.spans(), 1);
     }
 }
