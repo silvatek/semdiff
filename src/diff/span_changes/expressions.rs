@@ -4,17 +4,20 @@
 //! Each side stops when it is a name or a call. A character that still belongs
 //! to the name at either end stays on that side. An operator in the seed joins
 //! the expression beside it. The blanks between that operator and the
-//! expression stay in the span.
+//! expression stay in the span. A quoted string stays in the expression, quotes
+//! included, and so does every character between those quotes. `:` is one of
+//! the characters the dialect allows.
 
 use super::{widen, Acceptor, Edge, Span, WidenContext};
-use crate::dialect::{Dialect, IdentifierCharacters};
+use crate::dialect::{Dialect, IdentifierCharacters, StringDelimiter};
 
 /// Both sides of one expression, grown until each is a name or a call.
 ///
 /// The seed passes when every character is one the dialect allows in an
 /// expression. Growth stops at a finished name or call, unless the character
 /// still belongs to the name at that edge. An operator in the seed keeps the
-/// expression beside it. `None` means the seed does not pass.
+/// expression beside it. A quoted string stays in, including the characters
+/// between the quotes. `None` means the seed does not pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
     widen(span, expression_acceptor(dialect))
@@ -26,9 +29,13 @@ fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> 
 /// expression. A character outside the seed extends the span the same way,
 /// and stops at a finished name or call unless it still belongs to the name
 /// at that edge. When the seed holds one operator, the character is judged
-/// on the expression beside that operator.
+/// on the expression beside that operator. A character in a quoted string
+/// belongs to the expression, quotes included.
 fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
     move |character, context| {
+        if in_quoted_string(character, context, dialect) {
+            return true;
+        }
         if in_the_seed(character, context) {
             return dialect.expression_characters.contains(character);
         }
@@ -147,14 +154,77 @@ fn expression_beside(
 /// The walk checks those characters before it grows. A character outside the
 /// seed is a growth step.
 fn in_the_seed(character: char, context: &WidenContext) -> bool {
-    let start = match context.edge {
-        Edge::Start => match context.span.start.checked_sub(character.len_utf8()) {
-            Some(start) => start,
-            None => return false,
-        },
-        Edge::End => context.span.end,
+    let Some(start) = character_index(character, context) else {
+        return false;
     };
     start >= context.seed.start && start < context.seed.end
+}
+
+/// The byte index of `character` on the edge being read.
+fn character_index(character: char, context: &WidenContext) -> Option<usize> {
+    match context.edge {
+        Edge::Start => context.span.start.checked_sub(character.len_utf8()),
+        Edge::End => Some(context.span.end),
+    }
+}
+
+/// Whether `character` belongs to a quoted string, the quotes included.
+///
+/// The quotes and every character between them are part of the expression.
+/// A character the dialect does not otherwise allow still belongs while it
+/// sits in that string.
+fn in_quoted_string(character: char, context: &WidenContext, dialect: &Dialect) -> bool {
+    let Some(at) = character_index(character, context) else {
+        return false;
+    };
+    super::line_regions(dialect, context.line)
+        .strings
+        .into_iter()
+        .any(|(content_from, content_to)| {
+            string_covers(dialect, context.line, content_from, content_to, at)
+        })
+}
+
+/// Whether `at` lies in the string whose content is `content_from..content_to`.
+///
+/// The range includes the opening quote and the closing quote.
+fn string_covers(
+    dialect: &Dialect,
+    line: &str,
+    content_from: usize,
+    content_to: usize,
+    at: usize,
+) -> bool {
+    let Some(delimiter) = delimiter_opened_at(dialect, line, content_from) else {
+        return at >= content_from && at < content_to;
+    };
+    let open = content_from - delimiter.start.len();
+    let close = if line[content_to..].starts_with(delimiter.end) {
+        content_to + delimiter.end.len()
+    } else {
+        content_to
+    };
+    at >= open && at < close
+}
+
+/// The delimiter that opened the string content at `content_from`.
+///
+/// The longest delimiter that ends there is the one the line used.
+fn delimiter_opened_at<'a>(
+    dialect: &'a Dialect,
+    line: &str,
+    content_from: usize,
+) -> Option<&'a StringDelimiter> {
+    dialect
+        .string_delimiters
+        .iter()
+        .filter(|delimiter| {
+            !delimiter.start.is_empty()
+                && content_from >= delimiter.start.len()
+                && line.get(content_from - delimiter.start.len()..content_from)
+                    == Some(delimiter.start)
+        })
+        .max_by_key(|delimiter| delimiter.start.len())
 }
 
 /// Whether `text` is a name or a call on a name.
@@ -429,6 +499,13 @@ mod tests {
                 "foo\t-\tbar",
             ),
             (&RUST, "a + b + c", "a - b + c", "a + b", "a - b"),
+            (
+                &RUST,
+                "\"src/main.rs\".to_string();",
+                "Scope::file(\"src/main.rs\");",
+                "\"src/main.rs\".to_string()",
+                "Scope::file(\"src/main.rs\")",
+            ),
         ];
         for (dialect, original_line, updated_line, original_text, updated_text) in cases {
             let widened = expression_widen(original_line, updated_line, dialect);
