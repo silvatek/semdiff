@@ -1,4 +1,4 @@
-//! The changed stretches on one paired line, as character spans.
+//! The changed character spans on one paired line.
 //!
 //! The two lines are paired one character at a time.
 //!
@@ -6,7 +6,7 @@
 //!    must be added, removed, or replaced to turn that much of the old line
 //!    into that much of the new line.
 //! 2. Alignment then keeps the pairing whose cost is smallest, so characters
-//!    that are the same on both lines fall between the stretches. A step is
+//!    that are the same on both lines fall between the spans. A step is
 //!    one character's place in the alignment: kept, replaced, removed, or
 //!    added.
 //! 3. Trace reads that pairing from the end of both lines back to the start,
@@ -24,7 +24,7 @@
 
 use super::Span;
 
-/// The changed stretches on one paired line, as character spans.
+/// The changed character spans on one paired line.
 pub(crate) fn find_changed_spans<'a>(old_line: &'a str, new_line: &'a str) -> Vec<Span<'a>> {
     let lines = LineInfo::new(old_line, new_line);
     let steps = alignment(&lines);
@@ -70,14 +70,14 @@ enum Step {
 
 /// The byte offset of each character in `line`, followed by `line`'s length.
 ///
-/// A stretch starts and ends on a character.
+/// A span starts and ends on a character.
 fn character_offsets(line: &str) -> Vec<usize> {
     let mut offsets: Vec<usize> = line.char_indices().map(|(offset, _)| offset).collect();
     offsets.push(line.len());
     offsets
 }
 
-/// The alignment that keeps the unchanged characters between stretches.
+/// The alignment that keeps the unchanged characters between spans.
 fn alignment(lines: &LineInfo<'_>) -> Vec<Step> {
     let costs = alignment_costs(lines);
     trace(lines, &costs)
@@ -210,7 +210,9 @@ fn grow_span<'a>(
     let old_end = lines.old_offsets[old_index + old_take];
     let new_end = lines.new_offsets[new_index + new_take];
     if let Some(current) = span.as_mut() {
-        let new_start = lines.new_offsets[new_index] - current.new_text.unwrap().len();
+        let Some(new_start) = current.new_start else {
+            return;
+        };
         current.original_text = Some(&lines.old_line[current.start..old_end]);
         current.new_text = Some(&lines.new_line[new_start..new_end]);
         return;
@@ -220,6 +222,7 @@ fn grow_span<'a>(
     *span = Some(Span {
         line: lines.old_line,
         start: old_start,
+        new_start: Some(new_start),
         original_text: Some(&lines.old_line[old_start..old_end]),
         new_text: Some(&lines.new_line[new_start..new_end]),
         in_string: false,
@@ -308,6 +311,7 @@ mod tests {
         assert_eq!(span.start, old_line.find("cat").unwrap());
         assert_eq!(span.original_text, Some("cat"));
         assert_eq!(span.new_text, Some(""));
+        assert_eq!(span.new_start, Some(new_line.find("222").unwrap()));
         assert_eq!(replay(old_line, &spans), new_line);
     }
 
@@ -330,6 +334,36 @@ mod tests {
         let second_at = new_line.find(second_new).unwrap();
         assert!(first_at + first_new.len() <= second_at);
         assert_eq!(replay(old_line, &spans), new_line);
+    }
+
+    #[test]
+    fn an_earlier_span_moves_the_new_start() {
+        let old_line = "The cat sat on the mat";
+        let grown = "The mouse sat on a mat";
+        let spans = find_changed_spans(old_line, grown);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].new_start, Some(grown.find("mouse").unwrap()));
+        let later = &spans[1];
+        let new_at = later.new_start.unwrap();
+        let new_text = later.new_text.unwrap();
+        assert_eq!(later.start, old_line.find("the").unwrap());
+        assert!(new_at > later.start);
+        assert_eq!(&grown[new_at..new_at + new_text.len()], new_text);
+        assert!(grown.find(new_text).unwrap() < new_at);
+        assert!(grown.is_char_boundary(new_at));
+
+        let shrunk_old = "The mouse sat on the mat";
+        let shrunk = "The cat sat on a mat";
+        let spans = find_changed_spans(shrunk_old, shrunk);
+        assert_eq!(spans.len(), 2);
+        let later = &spans[1];
+        let new_at = later.new_start.unwrap();
+        let new_text = later.new_text.unwrap();
+        assert_eq!(later.start, shrunk_old.find("the").unwrap());
+        assert!(new_at < later.start);
+        assert_eq!(&shrunk[new_at..new_at + new_text.len()], new_text);
+        assert!(shrunk.find(new_text).unwrap() < new_at);
+        assert!(shrunk.is_char_boundary(new_at));
     }
 
     #[test]

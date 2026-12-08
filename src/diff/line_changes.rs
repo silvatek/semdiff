@@ -44,7 +44,7 @@ pub(crate) fn text_line_changes(
 /// changes something else is not split into a whitespace span yet. Replacing
 /// spaces with tabs stays a line modification. A modification whose
 /// only change is one identifier, occurring once on the old line, is an
-/// identifier rename. A changed stretch of that line is a span, widened to
+/// identifier rename. A changed span of that line is widened to
 /// the token that contains it. One such span is a constant change when it is
 /// a boolean value or an integer outside a string and a comment, and an
 /// identifier rename when it is one name. A leading `-` is part of the integer

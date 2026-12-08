@@ -116,7 +116,7 @@ fn span_inside_string_or_comment(
     let Some(text) = span.new_text else {
         return false;
     };
-    let Some(start) = offset_in(new_line, text) else {
+    let Some(start) = span.new_start else {
         return false;
     };
     inside_string_or_comment(dialect, new_line, start, start + text.len())
@@ -142,7 +142,7 @@ fn try_integer(
         is_integer_character(span.line, character, &grown, edge)
     })?;
     let new_text = span.new_text?;
-    let new_start = offset_in(new_line, new_text)?;
+    let new_start = span.new_start?;
     let new_end = new_start + new_text.len();
     let new_span = Span::simple(new_line, new_start..new_end);
     let new = super::widen(&new_span, |character, grown, edge| {
@@ -235,19 +235,6 @@ fn is_leading_minus(line: &str, character: char, grown: &std::ops::Range<usize>)
 /// Whether `character` can continue an identifier.
 fn is_identifier_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
-}
-
-/// The byte offset of `text` inside `line`.
-fn offset_in(line: &str, text: &str) -> Option<usize> {
-    let start = (text.as_ptr() as usize).checked_sub(line.as_ptr() as usize)?;
-    if start > line.len() || !line.is_char_boundary(start) {
-        return None;
-    }
-    let end = start.checked_add(text.len())?;
-    if line.get(start..end).is_none() {
-        return None;
-    }
-    Some(start)
 }
 
 /// The 1-based index of the digit run that starts at `digits_at`.

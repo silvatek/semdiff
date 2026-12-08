@@ -346,15 +346,20 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     line[close..].starts_with(end).then_some(close)
 }
 
-/// A located stretch of a line.
+/// A located span of a line.
 ///
-/// A change has both versions of the stretch. A stretch with nothing to
+/// A change has both versions of the span. A span with nothing to
 /// compare has one.
 pub(crate) struct Span<'a> {
     /// The whole line this span sits in.
     pub(crate) line: &'a str,
     /// Byte offset of this span on `line`.
     pub(crate) start: usize,
+    /// Byte offset where the new side starts.
+    ///
+    /// An earlier span that grows or shrinks moves this offset. Absent when
+    /// the span has no new side.
+    pub(crate) new_start: Option<usize>,
     /// This span's text on `line`: the original side of a change, or the only
     /// text when there is no second version.
     pub(crate) original_text: Option<&'a str>,
@@ -372,6 +377,7 @@ impl<'a> Span<'a> {
         Self {
             line,
             start: range.start,
+            new_start: None,
             original_text: line.get(range),
             new_text: None,
             in_string: false,
@@ -425,6 +431,7 @@ pub(crate) fn find_spans<'a>(path: &str, old_line: &'a str, new_line: &'a str) -
             Span {
                 line: old_line,
                 start,
+                new_start: Some(new_start),
                 original_text: Some(&old_line[start..old_end]),
                 new_text: Some(&new_line[new_start..new_end]),
                 in_string,
@@ -629,10 +636,10 @@ enum LinePart {
     },
 }
 
-/// A changed stretch, before adjacent stretches are joined.
+/// A changed span, before adjacent spans are joined.
 ///
-/// `kept` is set when the stretch is already a rename or a constant. Those
-/// stretches are not joined into an expression.
+/// `kept` is set when the span is already a rename or a constant. Those
+/// spans are not joined into an expression.
 struct Slot {
     old_start: usize,
     old_end: usize,
@@ -744,7 +751,7 @@ fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
     }
 }
 
-/// The changed stretches of one line, classified where they already are.
+/// The changed spans of one line, classified where they already are.
 fn slots_between(
     path: &str,
     dialect: &Dialect,
@@ -761,6 +768,7 @@ fn slots_between(
             let span = Span {
                 line: old_line,
                 start: old_start,
+                new_start: Some(new_start),
                 original_text: Some(&old_line[old_start..old_end]),
                 new_text: Some(&new_line[new_start..new_end]),
                 in_string: span_in_string(dialect, old_line, old_start, old_end)
@@ -802,7 +810,7 @@ fn kept_part(classification: Classification, position: usize) -> LinePart {
 ///
 /// The previous atom is included, and the same atom on the new line. At the
 /// start of the line the next atom is included instead. A neighbour that
-/// already belongs to another stretch is left alone.
+/// already belongs to another span is left alone.
 fn anchor_insertions(slots: &mut [Slot], old_atoms: &[Atom<'_>], new_atoms: &[Atom<'_>]) {
     for index in 0..slots.len() {
         if slots[index].kept.is_some() || slots[index].old_start != slots[index].old_end {
@@ -874,7 +882,7 @@ fn expand_forward(
     slots[index].new_end = new_atom.end;
 }
 
-/// Whether growing one stretch would cover another.
+/// Whether growing one span would cover another.
 fn hits_another(
     slots: &[Slot],
     index: usize,
@@ -890,7 +898,7 @@ fn hits_another(
     })
 }
 
-/// Whether any two stretches cover the same bytes.
+/// Whether any two spans cover the same bytes.
 fn slots_overlap(slots: &[Slot]) -> bool {
     slots.iter().enumerate().any(|(index, slot)| {
         slots.iter().skip(index + 1).any(|other| {
@@ -905,7 +913,7 @@ fn overlaps(start: usize, end: usize, other_start: usize, other_end: usize) -> b
     start < other_end && other_start < end
 }
 
-/// Joins the stretches that are not already renames or constants.
+/// Joins the spans that are not already renames or constants.
 ///
 /// `None` means an expression still has no old text, or its old text does not
 /// occur at the recorded offset.
@@ -952,7 +960,7 @@ fn parts_from(
     }
 }
 
-/// Whether the text between two stretches can sit inside one expression.
+/// Whether the text between two spans can sit inside one expression.
 fn bridges(dialect: &Dialect, old_line: &str, new_line: &str, left: &Slot, right: &Slot) -> bool {
     left.old_end <= right.old_start
         && left.new_end <= right.new_start
@@ -1063,7 +1071,7 @@ impl<F: Fn(char, std::ops::Range<usize>, Edge) -> bool> Accept for F {}
 /// The same line, grown through the text around `span` that passes `accept`.
 ///
 /// `accept` sees the character, the byte range so far, and which edge is
-/// moving. `None` means the stretch cannot grow: it is empty, it is not on
+/// moving. `None` means the span cannot grow: it is empty, it is not on
 /// the line, or a character already inside it fails `accept`.
 pub(crate) fn widen<'a>(span: &Span<'a>, accept: impl Accept) -> Option<Span<'a>> {
     let mut start = span.start;
@@ -1131,7 +1139,7 @@ fn characters_acceptor<'a>(
 
 /// The listed keyword that contains `span`.
 ///
-/// The span is the starting text, one character or a longer stretch. The word
+/// The span is the starting text, one character or a longer span. The word
 /// grows through the identifier characters, so the finished word is the whole
 /// name. The widened span is kept when that name is one of the listed
 /// spellings. Its text is the spelling and its start is where the name sits.
@@ -1492,6 +1500,7 @@ mod tests {
         let name = line.find("oun").unwrap();
         let mut seed = Span::simple(line, name..name + 3);
         seed.new_text = Some("replaced");
+        seed.new_start = Some(name);
         seed.in_string = true;
         seed.in_comment = true;
         let span = widen(&seed, |character, _, _| {
@@ -1501,6 +1510,7 @@ mod tests {
         assert_eq!(span.line, line);
         assert_eq!(span.original_text, Some("count"));
         assert!(span.new_text.is_none());
+        assert!(span.new_start.is_none());
         assert!(!span.in_string);
         assert!(!span.in_comment);
 
@@ -1851,6 +1861,37 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].in_comment);
         assert!(classify("src/main.rs", &found[0]).is_none());
+    }
+
+    #[test]
+    fn an_earlier_token_moves_the_new_start() {
+        let old_line = "The cat sat on the mat";
+        let grown = "The mouse sat on a mat";
+        let spans = find_spans("src/main.rs", old_line, grown);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].original_text, Some("cat"));
+        assert_eq!(spans[0].new_start, Some(grown.find("mouse").unwrap()));
+        let later = &spans[1];
+        let new_at = later.new_start.unwrap();
+        let new_text = later.new_text.unwrap();
+        assert_eq!(later.original_text, Some("the"));
+        assert_eq!(later.start, old_line.find("the").unwrap());
+        assert!(new_at > later.start);
+        assert_eq!(&grown[new_at..new_at + new_text.len()], new_text);
+        assert!(grown.find(new_text).unwrap() < new_at);
+
+        let shrunk_old = "The mouse sat on the mat";
+        let shrunk = "The cat sat on a mat";
+        let spans = find_spans("src/main.rs", shrunk_old, shrunk);
+        assert_eq!(spans.len(), 2);
+        let later = &spans[1];
+        let new_at = later.new_start.unwrap();
+        let new_text = later.new_text.unwrap();
+        assert_eq!(later.original_text, Some("the"));
+        assert_eq!(later.start, shrunk_old.find("the").unwrap());
+        assert!(new_at < later.start);
+        assert_eq!(&shrunk[new_at..new_at + new_text.len()], new_text);
+        assert!(shrunk.find(new_text).unwrap() < new_at);
     }
 
     #[test]
