@@ -139,14 +139,9 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
 /// `None` means this span is not that integer. The constant records the
 /// span's position, so the occurrence count stays at 0.
 fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
-    let dialect = scope.dialect()?;
-    let widened = super::widen(
-        span,
-        &super::WidenContext::new(dialect),
-        |character, context| {
-            is_integer_character(context.line, character, &context.span, context.edge)
-        },
-    )?;
+    let widened = super::widen(span, |character, context| {
+        is_integer_character(context.line, character, &context.span, context.edge)
+    })?;
     let original_value = widened.original_text?;
     let updated_value = widened.updated_text?;
     if !super::constant::is_integer(original_value) || !super::constant::is_integer(updated_value) {
@@ -168,11 +163,7 @@ fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
 /// dialect lists.
 fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
-    let widened = super::widen(
-        span,
-        &super::WidenContext::new(dialect),
-        super::name_acceptor(&dialect.identifier_characters),
-    )?;
+    let widened = super::widen(span, super::name_acceptor(&dialect.identifier_characters))?;
     let original = widened.original_text?;
     let updated = widened.updated_text?;
     let keywords = dialect.boolean_constants;
@@ -202,11 +193,7 @@ fn try_identifier(
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     let characters = &scope.dialect()?.identifier_characters;
-    let widened = super::widen(
-        span,
-        &super::WidenContext::new(scope.dialect()?),
-        super::name_acceptor(characters),
-    )?;
+    let widened = super::widen(span, super::name_acceptor(characters))?;
     let original_name = widened.original_text?;
     let updated_name = widened.updated_text?;
     if original_name == updated_name {

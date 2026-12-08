@@ -68,19 +68,15 @@ fn receiver_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
 /// `func (count Count) step()` in `header`, when `func` is a callable keyword.
 fn method_receiver(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
     let rest = trim_ascii_blank_start(header);
-    let (keyword, after_keyword) = next_word(dialect, &dialect.identifier_characters, rest)?;
+    let (keyword, after_keyword) = next_word(&dialect.identifier_characters, rest)?;
     if !super::keyword_is_callable(dialect, keyword) {
         return None;
     }
     let after_keyword = trim_ascii_blank_start(after_keyword);
     let inside = after_keyword.strip_prefix('(')?;
     let close = inside.find(')')?;
-    let type_name = last_identifier(dialect, &dialect.identifier_characters, &inside[..close])?;
-    let name = super::identifier_after(
-        dialect,
-        &dialect.identifier_characters,
-        &inside[close + 1..],
-    )?;
+    let type_name = last_identifier(&dialect.identifier_characters, &inside[..close])?;
+    let name = super::identifier_after(&dialect.identifier_characters, &inside[close + 1..])?;
     Some(NamedBlock {
         category: BlockCategory::Method,
         name: name.to_string(),
@@ -104,11 +100,11 @@ fn followed_name_block(dialect: &Dialect, text: &str) -> Option<NamedBlock> {
 /// The [`crate::dialect::FollowedName`] row that `header` matches.
 fn followed_name(dialect: &Dialect, header: &str) -> Option<NamedBlock> {
     let rest = trim_ascii_blank_start(header);
-    let (introducer, after_introducer) = next_word(dialect, &dialect.identifier_characters, rest)?;
-    let name = super::identifier_after(dialect, &dialect.identifier_characters, after_introducer)?;
+    let (introducer, after_introducer) = next_word(&dialect.identifier_characters, rest)?;
+    let name = super::identifier_after(&dialect.identifier_characters, after_introducer)?;
     let name_at = trim_ascii_blank_start(after_introducer);
     let after_name = &name_at[name.len()..];
-    let word = super::identifier_after(dialect, &dialect.identifier_characters, after_name)?;
+    let word = super::identifier_after(&dialect.identifier_characters, after_name)?;
     let row = dialect
         .followed_names
         .iter()
@@ -174,7 +170,7 @@ fn keywordless_function(
         return None;
     }
     let header = block_header(dialect, text)?;
-    let (name, before) = identifier_before_paren(dialect, &dialect.identifier_characters, header)?;
+    let (name, before) = identifier_before_paren(&dialect.identifier_characters, header)?;
     if dialect
         .statement_keywords
         .iter()
@@ -182,7 +178,7 @@ fn keywordless_function(
     {
         return None;
     }
-    let has_type = contains_identifier(dialect, &dialect.identifier_characters, before);
+    let has_type = contains_identifier(&dialect.identifier_characters, before);
     if has_type != dialect.function_type_prefix {
         return None;
     }
@@ -446,7 +442,7 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
                 continue;
             }
         }
-        if let Some((word, after)) = next_word(dialect, &dialect.identifier_characters, rest) {
+        if let Some((word, after)) = next_word(&dialect.identifier_characters, rest) {
             if in_header && !header_seen {
                 header_role = header_role_of(dialect, word, after);
                 header_seen = true;
@@ -473,7 +469,7 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
 /// The role of a header word, including the type name when it is a method scope.
 fn header_role_of(dialect: &Dialect, word: &str, after: &str) -> Option<super::BlockRole> {
     if super::keyword_is_method_scope(dialect, word) {
-        let name = super::identifier_after(dialect, &dialect.identifier_characters, after);
+        let name = super::identifier_after(&dialect.identifier_characters, after);
         Some(super::BlockRole::Method(name.map(str::to_string)))
     } else if super::keyword_is_callable(dialect, word) {
         Some(super::BlockRole::Callable)

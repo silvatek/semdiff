@@ -20,7 +20,7 @@ use crate::dialect::{Dialect, IdentifierCharacters, StringDelimiter};
 /// between the quotes. `None` means the seed does not pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
-    widen(span, &WidenContext::new(dialect), expression_acceptor())
+    widen(span, expression_acceptor(dialect))
 }
 
 /// The character rule for one expression.
@@ -30,29 +30,28 @@ fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> 
 /// and stops at a finished name or call unless it still belongs to the name
 /// at that edge. When the seed holds one operator, the character is judged
 /// on the expression beside that operator. A character in a quoted string
-/// belongs to the expression, quotes included. The dialect is the one on the
-/// context.
-fn expression_acceptor() -> impl Acceptor {
-    |character, context| {
-        if in_quoted_string(character, context) {
+/// belongs to the expression, quotes included.
+fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
+    move |character, context| {
+        if in_quoted_string(character, context, dialect) {
             return true;
         }
         if in_the_seed(character, context) {
-            return context.dialect.expression_characters.contains(character);
+            return dialect.expression_characters.contains(character);
         }
-        if let Some(operator) = operator_in_seed(context) {
-            return beside_operator(character, context, operator);
+        if let Some(operator) = operator_in_seed(context, dialect) {
+            return beside_operator(character, context, operator, dialect);
         }
-        extends_expression(character, context)
+        extends_expression(character, context, dialect)
     }
 }
 
 /// Whether `character` extends an expression that is not joined by an operator.
-fn extends_expression(character: char, context: &WidenContext) -> bool {
-    if !context.dialect.expression_characters.contains(character) {
+fn extends_expression(character: char, context: &WidenContext, dialect: &Dialect) -> bool {
+    if !dialect.expression_characters.contains(character) {
         return false;
     }
-    let names = &context.dialect.identifier_characters;
+    let names = &dialect.identifier_characters;
     if !name_or_call(&context.line[context.span.clone()], names) {
         return true;
     }
@@ -66,12 +65,12 @@ fn extends_expression(character: char, context: &WidenContext) -> bool {
 ///
 /// That operator joins the expression on each side of it. A seed with no
 /// operator, or with two, is `None`.
-fn operator_in_seed(context: &WidenContext) -> Option<std::ops::Range<usize>> {
+fn operator_in_seed(context: &WidenContext, dialect: &Dialect) -> Option<std::ops::Range<usize>> {
     let mut found = None;
     let mut offset = context.seed.start;
     for character in context.line[context.seed.clone()].chars() {
         let end = offset + character.len_utf8();
-        if context.dialect.is_operator(character) {
+        if dialect.is_operator(character) {
             if found.is_some() {
                 return None;
             }
@@ -91,16 +90,17 @@ fn beside_operator(
     character: char,
     context: &WidenContext,
     operator: std::ops::Range<usize>,
+    dialect: &Dialect,
 ) -> bool {
     let side = side_of_operator(context, &operator);
     let text = &context.line[side.clone()];
     if super::whitespace::is_ascii_blank(character) {
         return super::whitespace::only_ascii_blank(text);
     }
-    if !context.dialect.expression_characters.contains(character) {
+    if !dialect.expression_characters.contains(character) {
         return false;
     }
-    let names = &context.dialect.identifier_characters;
+    let names = &dialect.identifier_characters;
     let expression = expression_beside(context.line, side, context.edge);
     if !name_or_call(&context.line[expression.clone()], names) {
         return true;
@@ -166,15 +166,15 @@ fn character_index(character: char, context: &WidenContext) -> Option<usize> {
 /// The quotes and every character between them are part of the expression.
 /// A character the dialect does not otherwise allow still belongs while it
 /// sits in that string.
-fn in_quoted_string(character: char, context: &WidenContext) -> bool {
+fn in_quoted_string(character: char, context: &WidenContext, dialect: &Dialect) -> bool {
     let Some(at) = character_index(character, context) else {
         return false;
     };
-    super::line_regions(context.dialect, context.line)
+    super::line_regions(dialect, context.line)
         .strings
         .into_iter()
         .any(|(content_from, content_to)| {
-            string_covers(context.dialect, context.line, content_from, content_to, at)
+            string_covers(dialect, context.line, content_from, content_to, at)
         })
 }
 

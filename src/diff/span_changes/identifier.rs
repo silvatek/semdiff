@@ -123,7 +123,6 @@ fn pieces<'a>(dialect: &Dialect, line: &'a str) -> Vec<Piece<'a>> {
         if characters.starts(character) {
             if let Some(name) = super::widen(
                 &super::Span::simple(line, index..index + character.len_utf8()),
-                &super::WidenContext::new(dialect),
                 super::name_acceptor(characters),
             ) {
                 if let Some(text) = name.original_text {

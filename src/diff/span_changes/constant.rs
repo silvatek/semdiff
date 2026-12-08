@@ -260,7 +260,6 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
         if characters.starts(character) {
             if let Some(name) = super::widen(
                 &super::Span::simple(line, index..index + character.len_utf8()),
-                &super::WidenContext::new(dialect),
                 super::name_acceptor(characters),
             ) {
                 if let Some(text) = name.original_text {
@@ -333,7 +332,6 @@ fn digit_runs(dialect: &Dialect, line: &str) -> Vec<DigitRun> {
             let digits = index;
             let span = super::widen(
                 &super::Span::simple(line, digits..digits + character.len_utf8()),
-                &super::WidenContext::new(dialect),
                 |character, context| match context.edge {
                     super::Edge::End => character.is_ascii_digit(),
                     super::Edge::Start => {
@@ -405,7 +403,7 @@ fn extends_to_sign(
 /// `a > -1` includes the sign.
 fn minus_is_unary(dialect: &Dialect, line: &str, minus_at: usize) -> bool {
     let characters = &dialect.identifier_characters;
-    let span = super::preceding_name(dialect, characters, line, minus_at);
+    let span = super::preceding_name(characters, line, minus_at);
     let word = line[span.start..span.end].trim_end_matches(super::whitespace::is_ascii_blank);
     if let Some(first) = word.chars().next() {
         if !characters.starts(first) {

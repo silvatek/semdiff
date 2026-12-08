@@ -6,7 +6,6 @@
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters, ImportPath, ANSI_C};
 use crate::diff::span_changes::{
     character_is_escaped, directive_at, keyword_at, line_comment_marker, widen, Edge, Span,
-    WidenContext,
 };
 
 /// The old and new import paths, when replacing the old path yields `new_line`.
@@ -125,14 +124,13 @@ fn located_import<'a>(dialect: &Dialect, line: &'a str) -> Option<LocatedImport<
     match dialect.import_path {
         ImportPath::AfterKeyword => remainder_path(line, after_keyword, content_end),
         ImportPath::Module => module_path(
-            dialect,
             &dialect.identifier_characters,
             keyword,
             line,
             after_keyword,
             content_end,
         ),
-        ImportPath::Delimited => delimited_path(dialect, line, after_keyword, content_end),
+        ImportPath::Delimited => delimited_path(line, after_keyword, content_end),
         ImportPath::AfterFrom => string_after_from(dialect, line, after_keyword, content_end),
     }
 }
@@ -159,7 +157,6 @@ fn remainder_path<'a>(
 
 /// The module before `import` when the keyword is `from`, otherwise the remainder.
 fn module_path<'a>(
-    dialect: &Dialect,
     characters: &IdentifierCharacters,
     keyword: &str,
     line: &'a str,
@@ -172,7 +169,7 @@ fn module_path<'a>(
     let rest = &line[after_keyword..content_end];
     let start = after_keyword + (rest.len() - rest.trim_start().len());
     let body = &line[start..content_end];
-    let import_at = whole_word(dialect, characters, body, "import", 0)?;
+    let import_at = whole_word(characters, body, "import", 0)?;
     let before = body[..import_at].trim_end();
     if before.is_empty() {
         return None;
@@ -187,7 +184,6 @@ fn module_path<'a>(
 
 /// The text inside the first `"` `"` or `<` `>` after the keyword.
 fn delimited_path<'a>(
-    dialect: &Dialect,
     line: &'a str,
     after_keyword: usize,
     content_end: usize,
@@ -209,7 +205,6 @@ fn delimited_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        &WidenContext::new(dialect),
         |_, context| match context.edge {
             Edge::Start => context.span.start > interior,
             Edge::End => {
@@ -241,13 +236,7 @@ fn string_after_from<'a>(
 ) -> Option<LocatedImport<'a>> {
     let clause = &line[after_keyword..content_end];
     let mut search = 0;
-    while let Some(at) = whole_word(
-        dialect,
-        &dialect.identifier_characters,
-        clause,
-        "from",
-        search,
-    ) {
+    while let Some(at) = whole_word(&dialect.identifier_characters, clause, "from", search) {
         let after_from = after_keyword + at + "from".len();
         if let Some(import) = quoted_path(dialect, line, after_from, content_end) {
             return Some(import);
@@ -283,7 +272,6 @@ fn quoted_path<'a>(
     let character = inside.chars().next()?;
     let end = widen(
         &Span::simple(line, interior..interior + character.len_utf8()),
-        &WidenContext::new(dialect),
         |character, context| {
             if context.edge == Edge::Start {
                 return context.span.start > interior;
@@ -334,7 +322,6 @@ fn import_path_len(tail: &str) -> usize {
 fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
     if let Some(seed) = text.chars().next() {
         if let Some(found) = keyword_at(
-            dialect,
             &dialect.identifier_characters,
             &Span::simple(text, 0..seed.len_utf8()),
             dialect.import_keywords,
@@ -345,15 +332,8 @@ fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
         }
     }
     if std::ptr::eq(dialect, &ANSI_C) {
-        return directive_at(
-            dialect,
-            &dialect.identifier_characters,
-            text,
-            0,
-            "include",
-            '#',
-        )
-        .filter(|directive| text.starts_with(directive));
+        return directive_at(&dialect.identifier_characters, text, 0, "include", '#')
+            .filter(|directive| text.starts_with(directive));
     }
     None
 }
@@ -363,7 +343,6 @@ fn matching_keyword<'a>(dialect: &Dialect, text: &'a str) -> Option<&'a str> {
 /// The match is the whole name. A longer name is not `word`. `from` does not
 /// match `fromage`.
 fn whole_word(
-    dialect: &Dialect,
     characters: &IdentifierCharacters,
     text: &str,
     word: &str,
@@ -376,7 +355,6 @@ fn whole_word(
     while let Some(found) = text[search..].find(word) {
         let at = search + found;
         if let Some(found) = keyword_at(
-            dialect,
             characters,
             &Span::simple(text, at..at + word.len()),
             &[word],
