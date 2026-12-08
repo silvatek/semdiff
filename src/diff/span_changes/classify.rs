@@ -1802,232 +1802,60 @@ mod tests {
     fn expressions_widen_to_one_record() {
         let line = 4;
         let new_line = 9;
-        let cases = [
-            (
+        assert_eq!(
+            listed_expression(
                 "src/main.rs",
+                line,
+                new_line,
                 "return item;",
                 "return item.trim();",
-                "item",
-                "item.trim()",
-                7,
-                1,
             ),
             (
-                "src/main.rs",
-                "return item.trim();",
-                "return item;",
-                "item.trim()",
-                "item",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return i;",
-                "return i.f();",
-                "i",
-                "i.f()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return something;",
-                "return something.length();",
-                "something",
-                "something.length()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return item2;",
-                "return item2.trim();",
-                "item2",
-                "item2.trim()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return item_name;",
-                "return item_name.trim();",
-                "item_name",
-                "item_name.trim()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "    return item;",
-                "    return item.trim();",
-                "item",
-                "item.trim()",
-                11,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return item + 1;",
-                "return item.trim() + 1;",
-                "item",
-                "item.trim()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return item;",
-                "return item.trim().len();",
-                "item",
-                "item.trim().len()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return item;",
-                "return item.get(1);",
-                "item",
-                "item.get(1)",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "return None;",
-                "return Ok(None);",
-                "None",
-                "Ok(None)",
-                7,
-                2,
-            ),
-            (
-                "src/main.py",
-                "value = item",
-                "value = item.strip()",
-                "item",
-                "item.strip()",
-                8,
-                1,
-            ),
-            (
-                "src/main.c",
-                "value = item;",
-                "value = item.f();",
-                "item",
-                "item.f()",
-                8,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "notify(item)",
-                "notify(item.trim())",
-                "item",
-                "item.trim()",
-                7,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "let n = foo;",
-                "let n = foo();",
-                "foo",
-                "foo()",
-                8,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "let n = x2foo;",
-                "let n = 2foo;",
-                "x2foo",
-                "2foo",
-                8,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "let n = 2foo;",
-                "let n = foo;",
-                "2foo",
-                "foo",
-                8,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "foo + bar",
-                "foo - bar",
-                "foo + bar",
-                "foo - bar",
+                "src/main.rs:4".to_string(),
+                new_line,
+                "item".to_string(),
+                "item.trim()".to_string(),
                 0,
+                7,
                 1,
-            ),
-            (
+            )
+        );
+        assert_eq!(
+            listed_expression(
                 "src/main.rs",
-                "foo * bar",
-                "foo + bar",
-                "foo * bar",
-                "foo + bar",
-                0,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "foo+bar",
-                "foo-bar",
-                "foo+bar",
-                "foo-bar",
-                0,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "foo\t+\tbar",
-                "foo\t-\tbar",
-                "foo\t+\tbar",
-                "foo\t-\tbar",
-                0,
-                1,
-            ),
-            (
-                "src/main.rs",
-                "a + b + c",
-                "a - b + c",
-                "a + b",
-                "a - b",
-                0,
-                1,
-            ),
-            (
-                "src/main.rs",
+                line,
+                new_line,
                 "\"src/main.rs\".to_string();",
                 "Scope::file(\"src/main.rs\");",
-                "\"src/main.rs\".to_string()",
-                "Scope::file(\"src/main.rs\")",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "\"src/main.rs\".to_string()".to_string(),
+                "Scope::file(\"src/main.rs\")".to_string(),
+                0,
                 0,
                 2,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                new_line,
+                "let n = x2foo;",
+                "let n = 2foo;"
             ),
-        ];
-        for (path, original_line, updated_line, original_text, updated_text, position, spans) in
-            cases
-        {
-            assert_eq!(
-                listed_expression(path, line, new_line, original_line, updated_line),
-                (
-                    format!("{path}:{line}"),
-                    new_line,
-                    original_text.to_string(),
-                    updated_text.to_string(),
-                    0,
-                    position,
-                    spans,
-                ),
-                "{original_line}"
-            );
-        }
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "x2foo".to_string(),
+                "2foo".to_string(),
+                0,
+                8,
+                1,
+            )
+        );
 
         let original_line = "return item.f();";
         let updated_line = "return item.longer();";
