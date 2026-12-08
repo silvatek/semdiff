@@ -1570,6 +1570,78 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_span_grows_through_the_accepted_characters() {
+        let line = "let n = 12;";
+        let at = line.find('2').unwrap();
+        let span = widen(&Span::simple(line, at..at), |character, _, _| {
+            character.is_ascii_digit()
+        })
+        .unwrap();
+        assert_eq!(span.original_text, Some("12"));
+        assert_eq!(span.original_start, line.find('1').unwrap());
+
+        let line = "ab1c";
+        let at = line.find('1').unwrap();
+        let span = widen(&Span::simple(line, at..at), characters_acceptor("abc"));
+        assert!(span.is_none());
+    }
+
+    #[test]
+    fn an_empty_span_widens_to_a_boolean() {
+        let characters = &RUST.identifier_characters;
+        let keywords = &RUST.boolean_constants;
+        let line = "let n = false;";
+        let spelling = line.find("false").unwrap();
+        assert_eq!(
+            keyword_place(characters, line, spelling..spelling, keywords),
+            Some(("false", spelling))
+        );
+        let middle = spelling + 2;
+        assert_eq!(
+            keyword_place(characters, line, middle..middle, keywords),
+            Some(("false", spelling))
+        );
+        let end = spelling + "false".len();
+        assert_eq!(
+            keyword_place(characters, line, end..end, keywords),
+            Some(("false", spelling))
+        );
+
+        let characters = &PYTHON.identifier_characters;
+        let keywords = &PYTHON.boolean_constants;
+        let line = "n = True";
+        let spelling = line.find("True").unwrap();
+        assert_eq!(
+            keyword_place(characters, line, spelling..spelling, keywords),
+            Some(("True", spelling))
+        );
+        assert_eq!(keyword_place(characters, "n = name", 4..4, keywords), None);
+    }
+
+    #[test]
+    fn an_empty_span_does_not_open_a_name_on_a_digit() {
+        let characters = &RUST.identifier_characters;
+        let line = "f2oo";
+        let digit = line.find('2').unwrap();
+        let span = widen(
+            &Span::simple(line, digit..digit),
+            name_acceptor(characters, line),
+        )
+        .unwrap();
+        assert_eq!(span.original_text, Some("f2oo"));
+
+        let line = "2foo";
+        assert!(widen(&Span::simple(line, 0..0), name_acceptor(characters, line),).is_none());
+        let line = "let n = 2foo;";
+        let digit = line.find('2').unwrap();
+        assert!(widen(
+            &Span::simple(line, digit..digit),
+            name_acceptor(characters, line),
+        )
+        .is_none());
+    }
+
+    #[test]
     fn widen_uses_a_different_marker_on_each_edge() {
         let line = "#include <stdio.h>";
         let interior = line.find("stdio").unwrap();

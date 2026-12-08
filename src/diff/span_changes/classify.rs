@@ -537,6 +537,203 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_integer_grows_from_an_empty_side() {
+        assert_eq!(
+            constant_changes("src/main.rs", 2, 3, "let n = 12;", "let n = 1;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 4, 4, "let n = 1;", "let n = 12;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "1".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 5, 6, "let n = 12;", "let n = 2;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                6,
+                "12".to_string(),
+                "2".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 7, 7, "let n = 2;", "let n = 12;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "2".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 8, 9, "let n = 100;", "let n = 10;"),
+            vec![(
+                "src/main.rs:8".to_string(),
+                9,
+                "100".to_string(),
+                "10".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 1, 1, "let n = 10;", "let n = 100;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "10".to_string(),
+                "100".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 3, 4, "let n = -12;", "let n = -1;"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                4,
+                "-12".to_string(),
+                "-1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 6, 6, "let n = -1;", "let n = -12;"),
+            vec![(
+                "src/main.rs:6".to_string(),
+                6,
+                "-1".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 9, 10, "let n = -12;", "let n = -2;"),
+            vec![(
+                "src/main.rs:9".to_string(),
+                10,
+                "-12".to_string(),
+                "-2".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 2, 2, "let n = -2;", "let n = -12;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "-2".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 4, 5, "let n = 12;", "let n = -12;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                5,
+                "12".to_string(),
+                "-12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes("src/main.rs", 7, 8, "let n = -12;", "let n = 12;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                8,
+                "-12".to_string(),
+                "12".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                3,
+                3,
+                "let a = 12; let b = 5;",
+                "let a = 1; let b = 5;"
+            ),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                8
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                6,
+                7,
+                "let a = 5; let b = 12;",
+                "let a = 5; let b = 1;"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                7,
+                "12".to_string(),
+                "1".to_string(),
+                0,
+                19
+            )]
+        );
+        assert_eq!(
+            constant_changes(
+                "src/main.rs",
+                4,
+                4,
+                "let a = 12; let b = 34;",
+                "let a = 1; let b = 3;"
+            ),
+            vec![
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "12".to_string(),
+                    "1".to_string(),
+                    0,
+                    8
+                ),
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "34".to_string(),
+                    "3".to_string(),
+                    0,
+                    20
+                )
+            ]
+        );
+    }
+
     /// The file, the old line, the new line, and the new text of one modified line.
     fn whole_line(
         path: &str,
@@ -1346,6 +1543,66 @@ mod tests {
                 "bar".to_string(),
                 "baz".to_string(),
                 18
+            )]
+        );
+    }
+
+    #[test]
+    fn a_shortened_name_is_an_identifier() {
+        assert_eq!(
+            identifier_changes("src/main.rs", 2, 3, "let n = something;", "let n = some;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "something".to_string(),
+                "some".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 4, "let n = some;", "let n = something;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "some".to_string(),
+                "something".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 5, 6, "let n = something;", "let n = thing;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                6,
+                "something".to_string(),
+                "thing".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 7, 7, "let n = thing;", "let n = something;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                7,
+                "thing".to_string(),
+                "something".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                1,
+                1,
+                "let name = something;",
+                "let name = some;"
+            ),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "something".to_string(),
+                "some".to_string(),
+                11
             )]
         );
     }
