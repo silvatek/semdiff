@@ -9,7 +9,7 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
-use crate::change::{Change, ChangeList, ConstantChanged, LineModified, Scope};
+use crate::change::{Change, ChangeList, ConstantChanged, IdentifierRenamed, LineModified, Scope};
 use crate::dialect::{dialect_for_path, Dialect};
 
 use super::{find_changed_spans, Edge, Span};
@@ -95,7 +95,7 @@ fn classify_span(
     if span_inside_string_or_comment(scope.path(), span.line, new_line, span) {
         return None;
     }
-    let classifiers = [try_integer, try_boolean];
+    let classifiers = [try_integer, try_boolean, try_identifier];
     for change in classifiers {
         if let Some(record) = change(span, scope, new_line, new_line_number) {
             return Some(record);
@@ -207,6 +207,38 @@ fn try_boolean(
         0,
         original.original_start,
     )))
+}
+
+/// A renamed identifier on one span.
+///
+/// Each side widens to a whole name, and the names differ. `None` means this
+/// span is not that identifier.
+fn try_identifier(
+    span: &Span<'_>,
+    scope: &Scope,
+    new_line: &str,
+    new_line_number: usize,
+) -> Option<Box<dyn Change>> {
+    let characters = &scope.dialect()?.identifier_characters;
+    let original_span = super::widen(span, super::name_acceptor(characters, span.line))?;
+    let updated_span = super::widen(
+        &updated_span(new_line, span)?,
+        super::name_acceptor(characters, new_line),
+    )?;
+    let original_name = original_span.original_text?;
+    let updated_name = updated_span.original_text?;
+    if original_name == updated_name {
+        return None;
+    }
+    Some(Box::new(
+        IdentifierRenamed::new(
+            scope.clone(),
+            new_line_number,
+            original_name.to_string(),
+            updated_name.to_string(),
+        )
+        .starting_at(original_span.original_start),
+    ))
 }
 
 /// A kept change of the same kind at the same place.
@@ -752,20 +784,34 @@ mod tests {
     #[test]
     fn an_unclassified_line_is_modified() {
         assert_eq!(
-            whole_line("src/main.rs", 1, 1, "let n = foo;", "let n = bar;"),
-            ("src/main.rs".into(), 1, 1, "let n = bar;".into())
-        );
-        assert_eq!(
             whole_line("src/main.rs", 2, 2, "let n = 1;", "let n =  1;"),
             ("src/main.rs".into(), 2, 2, "let n =  1;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 3, 4, "let p = foo/bar;", "let p = foo/baz;"),
-            ("src/main.rs".into(), 3, 4, "let p = foo/baz;".into())
+            whole_line("src/main.rs", 3, 4, "let n = foo + 1;", "let n = bar - 1;"),
+            ("src/main.rs".into(), 3, 4, "let n = bar - 1;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 4, 5, "let n = 1 + x;", "let n = 2 + y;"),
-            ("src/main.rs".into(), 4, 5, "let n = 2 + y;".into())
+            whole_line("src/main.rs", 4, 5, "let n = foo;", "let n = foo();"),
+            ("src/main.rs".into(), 4, 5, "let n = foo();".into())
+        );
+        assert_eq!(
+            whole_line(
+                "src/main.rs",
+                6,
+                6,
+                "fn fibonacci(n: u32) {",
+                "fn fib(n: u32) {"
+            ),
+            ("src/main.rs".into(), 6, 6, "fn fib(n: u32) {".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 7, 7, "let count = 1;", "let count2 = 1;"),
+            ("src/main.rs".into(), 7, 7, "let count2 = 1;".into())
+        );
+        assert_eq!(
+            whole_line("src/main.rs", 8, 9, "foobar", "foo bar"),
+            ("src/main.rs".into(), 8, 9, "foo bar".into())
         );
         assert_eq!(
             whole_line("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
@@ -782,24 +828,6 @@ mod tests {
         assert_eq!(
             whole_line("src/main.rs", 11, 11, "/* 12 */", "/* 13 */"),
             ("src/main.rs".into(), 11, 11, "/* 13 */".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                1,
-                1,
-                "let n = true_flag;",
-                "let n = false_flag;"
-            ),
-            ("src/main.rs".into(), 1, 1, "let n = false_flag;".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 2, 2, "let n = true2;", "let n = false2;"),
-            ("src/main.rs".into(), 2, 2, "let n = false2;".into())
-        );
-        assert_eq!(
-            whole_line("src/main.js", 3, 3, "const n = $true;", "const n = $false;"),
-            ("src/main.js".into(), 3, 3, "const n = $false;".into())
         );
         assert_eq!(
             whole_line(
@@ -830,26 +858,8 @@ mod tests {
             ("src/main.rs".into(), 7, 7, "/* false */".into())
         );
         assert_eq!(
-            whole_line("calc.py", 8, 8, "n = true", "n = false"),
-            ("calc.py".into(), 8, 8, "n = false".into())
-        );
-        assert_eq!(
-            whole_line("src/main.c", 9, 9, "int n = true;", "int n = false;"),
-            ("src/main.c".into(), 9, 9, "int n = false;".into())
-        );
-        assert_eq!(
             whole_line("notes.txt", 1, 1, "n = true", "n = false"),
             ("notes.txt".into(), 1, 1, "n = false".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                2,
-                3,
-                "let n = true + foo;",
-                "let n = false + bar;"
-            ),
-            ("src/main.rs".into(), 2, 3, "let n = false + bar;".into())
         );
         assert_eq!(
             whole_line(
@@ -965,8 +975,8 @@ mod tests {
     #[test]
     fn classify_spans_lists_one_modified_line_for_a_mix() {
         let found = classify_spans(
-            "let n = 12 + foo;",
-            "let n = 13 + bar;",
+            "let n = 12 + x;",
+            "let n = 13 - x;",
             &Scope::line("src/main.rs", 4),
             5,
         );
@@ -976,7 +986,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs");
         let edit = change.line_edit().expect("line");
         assert_eq!(edit.position(), (4, 5));
-        assert_eq!(edit.text(), Some("let n = 13 + bar;"));
+        assert_eq!(edit.text(), Some("let n = 13 - x;"));
         assert!(!edit.is_comment());
         assert!(!edit.is_whitespace());
     }
@@ -1023,6 +1033,431 @@ mod tests {
         let mut details = String::new();
         change.write_details(&mut details);
         assert!(!details.contains("spans"));
+    }
+
+    /// The file line, the new line number, the two names, and where the span starts.
+    fn identifier_changes(
+        path: &str,
+        old: usize,
+        new_line: usize,
+        old_text: &str,
+        new_text: &str,
+    ) -> Vec<(String, usize, String, String, usize)> {
+        let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
+        let mut values = Vec::new();
+        for change in &found {
+            assert_eq!(change.kind(), "identifier-renamed");
+            let (original_name, updated_name) = change.replaced_text().expect("identifier");
+            let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (start, _) = change.covered().expect("span");
+            values.push((
+                change.scope().as_str().to_string(),
+                new_line_no,
+                original_name.to_string(),
+                updated_name.to_string(),
+                start,
+            ));
+        }
+        values
+    }
+
+    #[test]
+    fn names_widen_to_an_identifier() {
+        assert_eq!(
+            identifier_changes("src/main.rs", 2, 3, "let n = foo;", "let n = bar;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                3,
+                "foo".to_string(),
+                "bar".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 5, 8, "let n = bar;", "let n = foo;"),
+            vec![(
+                "src/main.rs:5".to_string(),
+                8,
+                "bar".to_string(),
+                "foo".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 1, 1, "let n = cat;", "let n = mouse;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "cat".to_string(),
+                "mouse".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 6, "let n = a;", "let n = longer;"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                6,
+                "a".to_string(),
+                "longer".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 2, 2, "let n = foo;", "let n = fox;"),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "foo".to_string(),
+                "fox".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 3, 3, "let n = foo2;", "let n = bar;"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "foo2".to_string(),
+                "bar".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 7, 9, "let n = 2foo;", "let n = 2bar;"),
+            vec![(
+                "src/main.rs:7".to_string(),
+                9,
+                "foo".to_string(),
+                "bar".to_string(),
+                9
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 9, 9, "let n = a-foo;", "let n = a-bar;"),
+            vec![(
+                "src/main.rs:9".to_string(),
+                9,
+                "foo".to_string(),
+                "bar".to_string(),
+                10
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 1, 1, "let foo = foo;", "let foo = bar;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "foo".to_string(),
+                "bar".to_string(),
+                10
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 4, 4, "foo(foo)", "foo(bar)"),
+            vec![(
+                "src/main.rs:4".to_string(),
+                4,
+                "foo".to_string(),
+                "bar".to_string(),
+                4
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/lib.rs", 6, 6, "let n = foo_bar;", "let n = foo_baz;"),
+            vec![(
+                "src/lib.rs:6".to_string(),
+                6,
+                "foo_bar".to_string(),
+                "foo_baz".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                2,
+                2,
+                "let n = true_flag;",
+                "let n = false_flag;"
+            ),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "true_flag".to_string(),
+                "false_flag".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 3, 3, "let n = true2;", "let n = false2;"),
+            vec![(
+                "src/main.rs:3".to_string(),
+                3,
+                "true2".to_string(),
+                "false2".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.js", 1, 1, "const n = $true;", "const n = $false;"),
+            vec![(
+                "src/main.js:1".to_string(),
+                1,
+                "$true".to_string(),
+                "$false".to_string(),
+                10
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.js",
+                5,
+                5,
+                "const $count = 1;",
+                "const $total = 1;"
+            ),
+            vec![(
+                "src/main.js:5".to_string(),
+                5,
+                "$count".to_string(),
+                "$total".to_string(),
+                6
+            )]
+        );
+        assert_eq!(
+            identifier_changes("calc.py", 4, 4, "n = name", "n = title"),
+            vec![(
+                "calc.py:4".to_string(),
+                4,
+                "name".to_string(),
+                "title".to_string(),
+                4
+            )]
+        );
+        assert_eq!(
+            identifier_changes("calc.py", 8, 8, "n = true", "n = false"),
+            vec![(
+                "calc.py:8".to_string(),
+                8,
+                "true".to_string(),
+                "false".to_string(),
+                4
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.c", 9, 9, "int n = true;", "int n = false;"),
+            vec![(
+                "src/main.c:9".to_string(),
+                9,
+                "true".to_string(),
+                "false".to_string(),
+                8
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.go", 3, 3, "n := foo", "n := bar"),
+            vec![(
+                "src/main.go:3".to_string(),
+                3,
+                "foo".to_string(),
+                "bar".to_string(),
+                5
+            )]
+        );
+        assert_eq!(
+            identifier_changes("src/main.rs", 1, 1, "foo;", "bar;"),
+            vec![(
+                "src/main.rs:1".to_string(),
+                1,
+                "foo".to_string(),
+                "bar".to_string(),
+                0
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                6,
+                10,
+                "let a = foo; let b = bar;",
+                "let a = foo; let b = baz;"
+            ),
+            vec![(
+                "src/main.rs:6".to_string(),
+                10,
+                "bar".to_string(),
+                "baz".to_string(),
+                21
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                4,
+                4,
+                "let a = foo; let b = bar;",
+                "let a = fox; let b = baz;"
+            ),
+            vec![
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "foo".to_string(),
+                    "fox".to_string(),
+                    8
+                ),
+                (
+                    "src/main.rs:4".to_string(),
+                    4,
+                    "bar".to_string(),
+                    "baz".to_string(),
+                    21
+                )
+            ]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                2,
+                2,
+                "let s = \"foo\"; let n = bar;",
+                "let s = \"foo\"; let n = baz;"
+            ),
+            vec![(
+                "src/main.rs:2".to_string(),
+                2,
+                "bar".to_string(),
+                "baz".to_string(),
+                23
+            )]
+        );
+        assert_eq!(
+            identifier_changes(
+                "src/main.rs",
+                8,
+                8,
+                "/* foo */ let n = bar;",
+                "/* foo */ let n = baz;"
+            ),
+            vec![(
+                "src/main.rs:8".to_string(),
+                8,
+                "bar".to_string(),
+                "baz".to_string(),
+                18
+            )]
+        );
+    }
+
+    #[test]
+    fn an_identifier_inside_a_string_or_comment_is_modified() {
+        let found = classify_spans("// foo", "// bar", &Scope::line("src/main.rs", 3), 4);
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        assert_eq!(change.scope().as_str(), "src/main.rs");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.position(), (3, 4));
+        assert_eq!(edit.text(), Some("// bar"));
+        assert!(edit.is_comment());
+        assert!(!edit.is_whitespace());
+
+        let found = classify_spans(
+            "let s = \"foo\";",
+            "let s = \"bar\";",
+            &Scope::line("src/main.rs", 5),
+            5,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "line-modified");
+        let edit = change.line_edit().expect("line");
+        assert_eq!(edit.position(), (5, 5));
+        assert_eq!(edit.text(), Some("let s = \"bar\";"));
+        assert!(!edit.is_comment());
+        assert!(!edit.is_whitespace());
+    }
+
+    #[test]
+    fn an_identifier_beside_another_kind_is_listed() {
+        let found = classify_spans(
+            "let n = 1 + x;",
+            "let n = 2 + y;",
+            &Scope::line("src/main.rs", 3),
+            5,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "constant-changed");
+        assert_eq!(found[0].replaced_text(), Some(("1", "2")));
+        assert_eq!(found[0].covered(), Some((8, 9)));
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("x", "y")));
+        assert_eq!(found[1].covered(), Some((12, 13)));
+        assert_eq!(found[1].scope().as_str(), "src/main.rs:3");
+        assert_eq!(found[1].line_edit().expect("line").position(), (3, 5));
+
+        let found = classify_spans(
+            "let n = true + foo;",
+            "let n = false + bar;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "constant-changed");
+        assert_eq!(found[0].replaced_text(), Some(("true", "false")));
+        assert_eq!(found[0].covered(), Some((8, 12)));
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("foo", "bar")));
+        assert_eq!(found[1].covered(), Some((15, 18)));
+    }
+
+    #[test]
+    fn classify_spans_lists_an_identifier() {
+        let found = classify_spans(
+            "let foo = foo;",
+            "let foo = bar;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "identifier-renamed");
+        assert_eq!(change.scope().as_str(), "src/main.rs:2");
+        assert_eq!(change.line_edit().expect("line").position(), (2, 3));
+        assert_eq!(change.replaced_text(), Some(("foo", "bar")));
+        assert_eq!(change.covered(), Some((10, 13)));
+        assert_eq!(change.spans(), 1);
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert_eq!(
+            details,
+            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n"
+        );
+    }
+
+    #[test]
+    fn classify_spans_keeps_one_repeated_identifier() {
+        let found = classify_spans(
+            "let n = count;",
+            "let n = total;",
+            &Scope::line("src/main.rs", 8),
+            9,
+        );
+        assert_eq!(found.len(), 1);
+        let change = &found[0];
+        assert_eq!(change.kind(), "identifier-renamed");
+        assert_eq!(change.scope().as_str(), "src/main.rs:8");
+        assert_eq!(change.line_edit().expect("line").position(), (8, 9));
+        assert_eq!(change.replaced_text(), Some(("count", "total")));
+        assert_eq!(change.covered(), Some((8, 13)));
+        assert_eq!(change.spans(), 2);
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert_eq!(
+            details,
+            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n"
+        );
     }
 
     #[test]
