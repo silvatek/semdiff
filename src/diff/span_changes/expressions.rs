@@ -4,113 +4,62 @@
 //! Each side stops when it is a name or a call. A character that still belongs
 //! to the name at either end stays on that side.
 
-use super::{can_be_widened, step_beside, Acceptor, Span};
+use super::{widen, Acceptor, Edge, Span, WidenContext};
 use crate::dialect::{Dialect, IdentifierCharacters};
-
-/// Characters the dialect allows in an expression.
-///
-/// A character in that list can extend the span. A character outside it
-/// stops the span.
-#[cfg_attr(not(test), allow(dead_code))]
-fn expression_acceptor<'a>(characters: &'a str) -> impl Acceptor + 'a {
-    move |character, _context| characters.contains(character)
-}
 
 /// Both sides of one expression, grown until each is a name or a call.
 ///
-/// Expression characters come from the dialect. A finished name or call
-/// stops that side, so the text around it stays outside. A character that
-/// still belongs to the opening name stays on it. `None` means a side is
-/// not those characters.
+/// The seed passes when every character is one the dialect allows in an
+/// expression. Growth stops at a finished name or call, unless the character
+/// still belongs to the name at that edge. `None` means the seed does not
+/// pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
-    let original_seed = span.original_start..span.original_start + span.original_len();
-    let original = expression_range(span.original_line, original_seed.clone(), dialect);
-    let Some(updated_text) = span.updated_text else {
-        let grown = original?;
-        return Some(Span::simple(span.original_line, grown));
-    };
-    let updated_seed = span.updated_start..span.updated_start + updated_text.len();
-    let updated = expression_range(span.updated_line, updated_seed.clone(), dialect);
-    let (original, updated) = match (original, updated) {
-        (Some(original), Some(updated)) => (original, updated),
-        (None, Some(updated)) if original_seed.is_empty() => {
-            let stepped = step_beside(
-                span.original_line,
-                original_seed.start,
-                &updated,
-                &updated_seed,
-            )?;
-            let original = expression_range(span.original_line, stepped, dialect)?;
-            (original, updated)
-        }
-        (Some(original), None) if updated_seed.is_empty() => {
-            let stepped = step_beside(
-                span.updated_line,
-                updated_seed.start,
-                &original,
-                &original_seed,
-            )?;
-            let updated = expression_range(span.updated_line, stepped, dialect)?;
-            (original, updated)
-        }
-        _ => return None,
-    };
-    Some(Span {
-        original_line: span.original_line,
-        updated_line: span.updated_line,
-        original_start: original.start,
-        updated_start: updated.start,
-        original_text: span.original_line.get(original),
-        updated_text: span.updated_line.get(updated),
-        in_string: false,
-        in_comment: false,
-    })
+    widen(span, expression_acceptor(dialect))
 }
 
-/// One line, grown until the text is a name or a call.
+/// The character rule for one expression.
 ///
-/// `None` means `range` is empty, it is not on the line, or a character
-/// already inside it is not an expression character.
-fn expression_range(
-    line: &str,
-    mut range: std::ops::Range<usize>,
-    dialect: &Dialect,
-) -> Option<std::ops::Range<usize>> {
-    let accept = expression_acceptor(dialect.expression_characters);
-    if !can_be_widened(line, range.clone(), &accept) {
-        return None;
-    }
-    let names = &dialect.identifier_characters;
-    while range.start > 0 {
-        let Some(character) = line[..range.start].chars().next_back() else {
-            break;
-        };
+/// A character already in the seed passes when the dialect allows it in an
+/// expression. A character outside the seed extends the span the same way,
+/// and stops at a finished name or call unless it still belongs to the name
+/// at that edge.
+fn expression_acceptor<'a>(dialect: &'a Dialect) -> impl Acceptor + 'a {
+    move |character, context| {
         if !dialect.expression_characters.contains(character) {
-            break;
+            return false;
         }
-        if name_or_call(&line[range.clone()], names)
-            && !extends_opening_name(line, range.clone(), character, names)
-        {
-            break;
+        if in_the_seed(character, context) {
+            return true;
         }
-        range.start -= character.len_utf8();
+        let names = &dialect.identifier_characters;
+        if !name_or_call(&context.line[context.span.clone()], names) {
+            return true;
+        }
+        match context.edge {
+            Edge::Start => {
+                extends_opening_name(context.line, context.span.clone(), character, names)
+            }
+            Edge::End => {
+                extends_trailing_name(context.line, context.span.clone(), character, names)
+            }
+        }
     }
-    while range.end < line.len() {
-        let Some(character) = line[range.end..].chars().next() else {
-            break;
-        };
-        if !dialect.expression_characters.contains(character) {
-            break;
-        }
-        if name_or_call(&line[range.clone()], names)
-            && !extends_trailing_name(line, range.clone(), character, names)
-        {
-            break;
-        }
-        range.end += character.len_utf8();
-    }
-    Some(range)
+}
+
+/// Whether `character` already lies inside the seed.
+///
+/// The walk checks those characters before it grows. A character outside the
+/// seed is a growth step.
+fn in_the_seed(character: char, context: &WidenContext) -> bool {
+    let start = match context.edge {
+        Edge::Start => match context.span.start.checked_sub(character.len_utf8()) {
+            Some(start) => start,
+            None => return false,
+        },
+        Edge::End => context.span.end,
+    };
+    start >= context.seed.start && start < context.seed.end
 }
 
 /// Whether `text` is a name or a call on a name.
