@@ -1137,7 +1137,7 @@ impl WhitespacePlace {
 ///
 /// The scope is that line. `start` counts the characters before the insertion.
 /// `text` is the spaces and tabs that were inserted. Apply inserts them at
-/// that character. A line that also changes something else is not this record.
+/// that character.
 pub(crate) struct WhitespaceAdded {
     place: WhitespacePlace,
     text: String,
@@ -1275,8 +1275,7 @@ impl LineEdit for WhitespaceAdded {
 ///
 /// The scope is that line. `start` counts the characters before the deletion.
 /// `count` is how many characters were removed. Apply deletes that many
-/// characters when they are spaces or tabs. A line that also changes
-/// something else is not this record.
+/// characters when they are spaces or tabs.
 pub(crate) struct WhitespaceRemoved {
     place: WhitespacePlace,
     count: usize,

@@ -1,9 +1,10 @@
 //! Changes read from the changed spans on one line.
 //!
-//! Each changed span is classified on its own. An import path is read before
-//! the other kinds, so a name inside that path is the path. A span inside a
-//! string or a comment does not classify. A span that widens to the same kind
-//! of change at the same place as one already kept is counted on that change.
+//! Each changed span is classified on its own. A blank run is read first.
+//! An import path is read before the other kinds, so a name inside that path
+//! is the path. A span inside a string or a comment does not classify. A span
+//! that widens to the same kind of change at the same place as one already
+//! kept is counted on that change.
 //! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
 //! modification.
@@ -12,7 +13,7 @@
 
 use crate::change::{
     disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, Scope,
+    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -90,10 +91,10 @@ fn modified_line(
 /// The change for one changed span.
 ///
 /// A span with no dialect does not classify. A span inside a string or a
-/// comment does not classify. An import path is tried before the other kinds,
-/// so a name inside that path is the path. Otherwise each kind is tried in
-/// order. `None` means the span is not that kind. A span that matches none of
-/// them does not classify.
+/// comment does not classify. A blank run is tried first. An import path is
+/// tried before the remaining kinds, so a name inside that path is the path.
+/// Otherwise each kind is tried in order. `None` means the span is not that
+/// kind. A span that matches none of them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
@@ -106,6 +107,7 @@ fn classify_span(
         return None;
     }
     let classifiers = [
+        try_whitespace,
         try_import,
         try_integer,
         try_boolean,
@@ -145,6 +147,99 @@ fn span_inside_string_or_comment(dialect: &Dialect, span: &Span<'_>) -> bool {
 fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: usize) -> bool {
     super::span_in_string(dialect, line, start, end)
         || super::span_in_comment(dialect, line, start, end)
+}
+
+/// Spaces or tabs inserted or deleted on one span.
+///
+/// One side is empty. The other side is a run of spaces and tabs. The run
+/// does not grow: a blank that is the same on both lines is not part of the
+/// change. A replacement, including spaces exchanged for tabs, is not this
+/// change. `None` means the span is not that run.
+fn try_whitespace(
+    span: &Span<'_>,
+    scope: &Scope,
+    new_line_number: usize,
+) -> Option<Box<dyn Change>> {
+    let original = span.original_text?;
+    let updated = span.updated_text?;
+    let start = characters_before(span.original_line, span.original_start)?;
+    if original.is_empty() {
+        return added_blanks(span, scope, new_line_number, start, updated);
+    }
+    if updated.is_empty() {
+        return removed_blanks(span, scope, new_line_number, start, original);
+    }
+    None
+}
+
+/// An insertion of `text` when every character is a space or a tab.
+fn added_blanks(
+    span: &Span<'_>,
+    scope: &Scope,
+    new_line_number: usize,
+    start: usize,
+    text: &str,
+) -> Option<Box<dyn Change>> {
+    blank_run(span.updated_line, span.updated_start, text)?;
+    Some(Box::new(WhitespaceAdded::new(
+        scope.clone(),
+        new_line_number,
+        start,
+        text.to_string(),
+    )))
+}
+
+/// A deletion of `text` when every character is a space or a tab.
+fn removed_blanks(
+    span: &Span<'_>,
+    scope: &Scope,
+    new_line_number: usize,
+    start: usize,
+    text: &str,
+) -> Option<Box<dyn Change>> {
+    blank_run(span.original_line, span.original_start, text)?;
+    Some(Box::new(WhitespaceRemoved::new(
+        scope.clone(),
+        new_line_number,
+        start,
+        text.chars().count(),
+    )))
+}
+
+/// The span of `text` when every character is a space or a tab.
+///
+/// `None` means a character in the run is not a space or a tab. The run does
+/// not grow into a blank beside it.
+fn blank_run(line: &str, start: usize, text: &str) -> Option<()> {
+    let end = start.checked_add(text.len())?;
+    super::widen(&Span::simple(line, start..end), blank_in_the_seed)?;
+    Some(())
+}
+
+/// Whether `character` is a space or a tab already inside the seed.
+fn blank_in_the_seed(character: char, context: &WidenContext) -> bool {
+    super::whitespace::is_ascii_blank(character) && seed_holds(character, context)
+}
+
+/// Whether `character` is one the seed already holds.
+fn seed_holds(character: char, context: &WidenContext) -> bool {
+    let Some(at) = character_at(character, context) else {
+        return false;
+    };
+    at >= context.seed.start && at < context.seed.end
+}
+
+/// The byte index of `character` on the edge being read.
+fn character_at(character: char, context: &WidenContext) -> Option<usize> {
+    match context.edge {
+        Edge::Start => context.span.start.checked_sub(character.len_utf8()),
+        Edge::End => Some(context.span.end),
+    }
+}
+
+/// How many characters of `line` come before byte `at`.
+fn characters_before(line: &str, at: usize) -> Option<usize> {
+    Some(line.get(..at)?.chars().count())
 }
 
 /// An import path that moved on one span.
@@ -412,7 +507,7 @@ fn is_identifier_character(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::classify_spans;
-    use crate::change::Scope;
+    use crate::change::{Change, Scope};
 
     /// The file line, the new line number, the two values, and where the span starts.
     fn constant_changes(
@@ -1019,16 +1114,8 @@ mod tests {
     #[test]
     fn an_unclassified_line_is_modified() {
         assert_eq!(
-            whole_line("src/main.rs", 2, 2, "let n = 1;", "let n =  1;"),
-            ("src/main.rs".into(), 2, 2, "let n =  1;".into())
-        );
-        assert_eq!(
             whole_line("src/main.rs", 3, 4, "let n = foo + 1;", "let n = bar - 1;"),
             ("src/main.rs".into(), 3, 4, "let n = bar - 1;".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 8, 9, "foobar", "foo bar"),
-            ("src/main.rs".into(), 8, 9, "foo bar".into())
         );
         assert_eq!(
             whole_line("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
@@ -1096,10 +1183,6 @@ mod tests {
                 4,
                 "let s = \"false\"; let n = false;".into()
             )
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 5, 5, "let n = true;", "let n =  true;"),
-            ("src/main.rs".into(), 5, 5, "let n =  true;".into())
         );
         assert_eq!(
             whole_line("src/main.rs", 6, 6, "let n = ;", "let n = true;"),
@@ -1705,10 +1788,6 @@ mod tests {
             whole_line("src/main.rs", 3, 4, "let n = ;", "let n = 12;"),
             ("src/main.rs".into(), 3, 4, "let n = 12;".into())
         );
-        assert_eq!(
-            whole_line("src/main.rs", 8, 9, "return item", "return item + \"!\""),
-            ("src/main.rs".into(), 8, 9, "return item + \"!\"".into())
-        );
     }
 
     #[test]
@@ -1890,6 +1969,34 @@ mod tests {
                 "x2foo".to_string(),
                 "2foo".to_string(),
                 8,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression("src/main.rs", line, new_line, "foo + bar", "foo    - bar",),
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "foo + bar".to_string(),
+                "foo    - bar".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                new_line,
+                "return item",
+                "return item + \"!\"",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "item".to_string(),
+                "item + \"!\"".to_string(),
+                7,
                 1,
             )
         );
@@ -2195,5 +2302,288 @@ mod tests {
         let edit = found[0].line_edit().expect("line");
         assert_eq!(edit.position(), (3, 4));
         assert!(edit.is_comment());
+    }
+
+    #[test]
+    fn an_inserted_blank_run_is_whitespace_added() {
+        let found = classify_spans(
+            "let value = 1;",
+            "let  value = 1;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "whitespace-added");
+        assert_eq!(found[0].scope().as_str(), "src/main.rs:2");
+        assert_eq!(found[0].line_edit().expect("line").position(), (2, 3));
+        assert_eq!(
+            written(&found[0]),
+            "      new: 3\n      start: 3\n      text: \" \"\n"
+        );
+
+        let indent = classify_spans(
+            "let value = 1;",
+            "    let value = 1;",
+            &Scope::line("src/main.rs", 4),
+            4,
+        );
+        assert_eq!(indent.len(), 1);
+        assert_eq!(
+            written(&indent[0]),
+            "      new: 4\n      start: 0\n      text: \"    \"\n"
+        );
+
+        let longer = classify_spans(
+            "  let value = 1;",
+            "    let value = 1;",
+            &Scope::line("src/main.rs", 5),
+            6,
+        );
+        assert_eq!(longer.len(), 1);
+        assert_eq!(
+            written(&longer[0]),
+            "      new: 6\n      start: 0\n      text: \"  \"\n"
+        );
+
+        let tab = classify_spans(
+            "let value = 1;",
+            "let \tvalue = 1;",
+            &Scope::line("src/main.rs", 7),
+            8,
+        );
+        assert_eq!(tab.len(), 1);
+        assert_eq!(tab[0].kind(), "whitespace-added");
+        assert_eq!(
+            written(&tab[0]),
+            "      new: 8\n      start: 4\n      text: \"\\t\"\n"
+        );
+
+        let mixed = classify_spans(
+            "let value = 1;",
+            "let \t value = 1;",
+            &Scope::line("src/main.rs", 9),
+            9,
+        );
+        assert_eq!(mixed.len(), 1);
+        assert_eq!(mixed[0].kind(), "whitespace-added");
+        assert_eq!(
+            written(&mixed[0]),
+            "      new: 9\n      start: 3\n      text: \" \\t\"\n"
+        );
+
+        let split = classify_spans("foobar", "foo bar", &Scope::line("src/main.rs", 8), 9);
+        assert_eq!(split.len(), 1);
+        assert_eq!(split[0].kind(), "whitespace-added");
+        assert_eq!(
+            written(&split[0]),
+            "      new: 9\n      start: 3\n      text: \" \"\n"
+        );
+    }
+
+    #[test]
+    fn a_deleted_blank_run_is_whitespace_removed() {
+        let found = classify_spans(
+            "let  value = 1;",
+            "let value = 1;",
+            &Scope::line("src/main.rs", 2),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "whitespace-removed");
+        assert_eq!(found[0].scope().as_str(), "src/main.rs:2");
+        assert_eq!(
+            written(&found[0]),
+            "      new: 3\n      start: 3\n      count: 1\n"
+        );
+
+        let indent = classify_spans(
+            "    let value = 1;",
+            "let value = 1;",
+            &Scope::line("src/main.rs", 4),
+            5,
+        );
+        assert_eq!(indent.len(), 1);
+        assert_eq!(
+            written(&indent[0]),
+            "      new: 5\n      start: 0\n      count: 4\n"
+        );
+
+        let tab = classify_spans(
+            "\tlet value = 1;",
+            "let value = 1;",
+            &Scope::line("src/main.rs", 6),
+            6,
+        );
+        assert_eq!(tab.len(), 1);
+        assert_eq!(tab[0].kind(), "whitespace-removed");
+        assert_eq!(
+            written(&tab[0]),
+            "      new: 6\n      start: 0\n      count: 1\n"
+        );
+
+        let shorter = classify_spans(
+            "    let value = 1;",
+            "  let value = 1;",
+            &Scope::line("src/main.rs", 7),
+            8,
+        );
+        assert_eq!(shorter.len(), 1);
+        assert_eq!(shorter[0].kind(), "whitespace-removed");
+        assert_eq!(
+            written(&shorter[0]),
+            "      new: 8\n      start: 0\n      count: 2\n"
+        );
+    }
+
+    #[test]
+    fn a_character_before_the_blank_counts_once() {
+        let found = classify_spans(
+            "let café = 1;",
+            "let café  = 1;",
+            &Scope::line("src/main.rs", 2),
+            2,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "whitespace-added");
+        assert_eq!(
+            written(&found[0]),
+            "      new: 2\n      start: 8\n      text: \" \"\n"
+        );
+    }
+
+    #[test]
+    fn a_blank_run_beside_another_kind_is_listed() {
+        let found = classify_spans(
+            "let value = 1;",
+            "let  value = 2;",
+            &Scope::line("src/main.rs", 3),
+            5,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "whitespace-added");
+        assert_eq!(found[0].scope().as_str(), "src/main.rs:3");
+        assert_eq!(
+            written(&found[0]),
+            "      new: 5\n      start: 3\n      text: \" \"\n"
+        );
+        assert_eq!(found[1].kind(), "constant-changed");
+        assert_eq!(found[1].replaced_text(), Some(("1", "2")));
+        assert_eq!(found[1].line_edit().expect("line").position(), (3, 5));
+
+        let found = classify_spans(
+            "    let foo = 1;",
+            "let bar = 1;",
+            &Scope::line("src/main.rs", 8),
+            9,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "whitespace-removed");
+        assert_eq!(
+            written(&found[0]),
+            "      new: 9\n      start: 0\n      count: 4\n"
+        );
+        assert_eq!(found[1].kind(), "identifier-renamed");
+        assert_eq!(found[1].replaced_text(), Some(("foo", "bar")));
+        assert_eq!(found[1].scope().as_str(), "src/main.rs:8");
+    }
+
+    #[test]
+    fn two_blank_runs_on_one_line_are_both_listed() {
+        let found = classify_spans(
+            "let value = 1;",
+            "  let  value = 1;",
+            &Scope::line("src/main.rs", 2),
+            4,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "whitespace-added");
+        assert_eq!(found[1].kind(), "whitespace-added");
+        assert_eq!(found[0].scope().as_str(), "src/main.rs:2");
+        assert_eq!(found[1].scope().as_str(), "src/main.rs:2");
+        assert_eq!(
+            written(&found[0]),
+            "      new: 4\n      start: 0\n      text: \"  \"\n"
+        );
+        assert_eq!(
+            written(&found[1]),
+            "      new: 4\n      start: 3\n      text: \" \"\n"
+        );
+    }
+
+    #[test]
+    fn a_blank_replacement_is_modified() {
+        let found = classify_spans(
+            "    let value = 1;",
+            "\tlet value = 1;",
+            &Scope::line("src/main.rs", 2),
+            2,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+        assert!(found[0].line_edit().expect("line").is_whitespace());
+
+        let found = classify_spans(
+            "let value = 1;",
+            "let\u{00a0}value = 1;",
+            &Scope::line("src/main.rs", 3),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+        assert!(!found[0].line_edit().expect("line").is_whitespace());
+
+        let found = classify_spans(
+            "let value = 1;",
+            "let value = 1;\r",
+            &Scope::line("src/main.rs", 4),
+            4,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+    }
+
+    #[test]
+    fn a_blank_inside_a_string_or_comment_is_modified() {
+        let found = classify_spans(
+            "let s = \"a b\";",
+            "let s = \"a  b\";",
+            &Scope::line("src/main.rs", 5),
+            5,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+        assert!(!found[0].line_edit().expect("line").is_whitespace());
+
+        let found = classify_spans("// a b", "// a  b", &Scope::line("src/main.rs", 6), 7);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+        assert!(found[0].line_edit().expect("line").is_comment());
+    }
+
+    #[test]
+    fn a_blank_in_the_same_span_as_another_edit_is_modified() {
+        let found = classify_spans(
+            "let n = 1;",
+            "let n =  2;",
+            &Scope::line("src/main.rs", 2),
+            2,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+
+        let found = classify_spans(
+            "let foo = 1;",
+            "let  bar = 1;",
+            &Scope::line("src/main.rs", 4),
+            4,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+    }
+
+    fn written(change: &dyn Change) -> String {
+        let mut details = String::new();
+        change.write_details(&mut details);
+        details
     }
 }
