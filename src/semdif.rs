@@ -7,10 +7,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
-    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
-    WhitespaceAdded, WhitespaceRemoved,
+    disambiguate_file, Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted,
+    ExpressionChanged, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed,
+    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, NamedBlockAdded,
+    NamedBlockRemoved, Scope, ScopeKind, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -451,6 +451,34 @@ pub(crate) fn parse_changes(document: &str) -> Result<ChangeList, String> {
         done.finish(&mut found)?;
     }
     Ok(found)
+}
+
+/// Turns recorded byte positions into character scopes when a line is ambiguous.
+///
+/// `occurrence` and `position` stay on the record. One change of a kind keeps
+/// the line. A file that cannot be read is left unchanged. `root` is the old
+/// source the semdif was read against.
+pub(crate) fn read_span_scopes(fs: &dyn FileSystem, root: &Path, changes: &mut ChangeList) {
+    let mut files = BTreeSet::new();
+    for change in &*changes {
+        let scope = change.scope();
+        if scope.is_single() && scope.start() > 0 {
+            files.insert(scope.path().to_string());
+        }
+    }
+    for path in files {
+        let Ok(full) = crate::filesystem::path_inside(root, &path) else {
+            continue;
+        };
+        let Ok(bytes) = fs.read(&full) else {
+            continue;
+        };
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let lines = crate::diff::split_text(text).lines;
+        disambiguate_file(changes, &path, &lines);
+    }
 }
 
 /// Fields of one change record, gathered before its kind is known.
@@ -1146,7 +1174,54 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 #[cfg(test)]
 mod tests {
     use super::{header_document, parse_changes, parse_preamble, scope_for_named_block};
-    use crate::change::{Scope, ScopeKind};
+    use crate::change::{disambiguate_file, Scope, ScopeKind};
+
+    #[test]
+    fn reading_turns_occurrence_and_position_into_a_character_scope() {
+        let document = "\
+changes:
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"1\"
+      newvalue: \"3\"
+      occurrence: 1
+      position: 16
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"2\"
+      newvalue: \"4\"
+      occurrence: 2
+      position: 20
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
+    details:
+      new: 2
+      oldvalue: \"7\"
+      newvalue: \"8\"
+      occurrence: 1
+      position: 15
+";
+        let mut changes = parse_changes(document).expect("constants");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
+        let lines = vec![
+            "    let café = 1 + 2;".to_string(),
+            "    let only = 7;".to_string(),
+        ];
+        disambiguate_file(&mut changes, "src/main.rs", &lines);
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(15-16)");
+        assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(19-20)");
+        assert_eq!(changes[2].scope().as_str(), "src/main.rs:2");
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(details.contains("occurrence: 1\n"), "{details}");
+        assert!(details.contains("position: 16\n"), "{details}");
+        changes[1].write_details(&mut details);
+        assert!(details.contains("position: 20\n"), "{details}");
+    }
 
     #[test]
     fn a_named_block_rejects_a_line_span() {

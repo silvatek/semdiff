@@ -11,8 +11,9 @@
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
 //! too. Every change names its scope with [`Scope`]. A span is a portion of
-//! one line, so its scope names that line. A rename or an import move that
-//! covers several files names the directory instead.
+//! one line, so its scope names that line. When the line has more than one
+//! change of the same kind, the scope names the characters of each. A rename
+//! or an import move that covers several files names the directory instead.
 
 mod changelist;
 mod directory;
@@ -30,9 +31,9 @@ pub(crate) use line::{
 };
 pub(crate) use scope::{Scope, ScopeKind};
 pub(crate) use span::{
-    merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
-    ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
-    WhitespaceAdded, WhitespaceRemoved,
+    disambiguate_file, disambiguate_line, merge_identifier_files, merge_identifier_spans,
+    merge_import_files, merge_import_spans, ConstantChanged, ExpressionChanged, IdentifierRenamed,
+    ImportMoved, SourceText, WhitespaceAdded, WhitespaceRemoved,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -175,6 +176,12 @@ pub(crate) trait Change {
     fn covered(&self) -> Option<(usize, usize)> {
         None
     }
+
+    /// Tightens this change's scope to the characters it covers on `line`.
+    ///
+    /// The scope has to be one old line. `line` is that old line. A change
+    /// that does not cover a place on the line keeps the line.
+    fn limit_to_characters(&mut self, _line: &str) {}
 
     /// How many spans widened to this change, including the one kept.
     fn spans(&self) -> usize {

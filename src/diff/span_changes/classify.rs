@@ -11,8 +11,8 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved,
-    LineModified, Scope,
+    disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
+    ImportMoved, LineModified, Scope,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -47,6 +47,7 @@ pub(crate) fn classify_spans(
         }
     }
     if all_spans_classified(&changes, &spans) && !overlaps(&changes) {
+        disambiguate_line(&mut changes, scope.start(), original_text);
         changes
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
@@ -567,7 +568,7 @@ mod tests {
             ),
             vec![
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(8-10)".to_string(),
                     4,
                     "12".to_string(),
                     "13".to_string(),
@@ -575,7 +576,7 @@ mod tests {
                     8
                 ),
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(20-22)".to_string(),
                     4,
                     "34".to_string(),
                     "35".to_string(),
@@ -809,7 +810,7 @@ mod tests {
             ),
             vec![
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(8-10)".to_string(),
                     4,
                     "12".to_string(),
                     "1".to_string(),
@@ -817,7 +818,7 @@ mod tests {
                     8
                 ),
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(20-22)".to_string(),
                     4,
                     "34".to_string(),
                     "3".to_string(),
@@ -980,7 +981,7 @@ mod tests {
             ),
             vec![
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(8-12)".to_string(),
                     4,
                     "true".to_string(),
                     "false".to_string(),
@@ -988,7 +989,7 @@ mod tests {
                     8
                 ),
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(22-27)".to_string(),
                     4,
                     "false".to_string(),
                     "true".to_string(),
@@ -1041,7 +1042,7 @@ mod tests {
             ),
             vec![
                 (
-                    "src/main.rs:3".to_string(),
+                    "src/main.rs:3(8-9)".to_string(),
                     5,
                     "1".to_string(),
                     "2".to_string(),
@@ -1049,7 +1050,7 @@ mod tests {
                     8
                 ),
                 (
-                    "src/main.rs:3".to_string(),
+                    "src/main.rs:3(19-23)".to_string(),
                     5,
                     "true".to_string(),
                     "false".to_string(),
@@ -1222,9 +1223,11 @@ mod tests {
         assert_eq!(first.kind(), "constant-changed");
         assert_eq!(first.replaced_text(), Some(("101", "202")));
         assert_eq!(recorded_detail(first, "position"), 8);
+        assert_eq!(first.scope().as_str(), "src/main.rs:8(8-11)");
         assert_eq!(first.spans(), 2);
         let second = &found[1];
         assert_eq!(second.kind(), "constant-changed");
+        assert_eq!(second.scope().as_str(), "src/main.rs:8(21-22)");
         assert_eq!(second.replaced_text(), Some(("5", "6")));
         assert_eq!(recorded_detail(second, "occurrence"), 0);
         assert_eq!(second.spans(), 1);
@@ -1578,14 +1581,14 @@ mod tests {
             ),
             vec![
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(8-11)".to_string(),
                     4,
                     "foo".to_string(),
                     "fox".to_string(),
                     8
                 ),
                 (
-                    "src/main.rs:4".to_string(),
+                    "src/main.rs:4(21-24)".to_string(),
                     4,
                     "bar".to_string(),
                     "baz".to_string(),

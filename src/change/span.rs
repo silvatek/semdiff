@@ -3,7 +3,9 @@
 //!
 //! Directory, file, and line changes each have their own scope rules. A span
 //! change names one old line, written `path:line`, or a run of old lines,
-//! written `path:start-end`. The path is the file apply edits. An identifier
+//! written `path:start-end`. When that line has more than one change of the
+//! same kind, the scope names the characters, written `path:line(start-end)`.
+//! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, and a whitespace span name one old line. A
 //! rename or an import move of one name across files drops the line numbers
@@ -110,6 +112,18 @@ impl IdentifierRenamed {
     fn merged(span: Scope, oldname: String, newname: String) -> Self {
         Self::recorded(span, None, oldname, newname)
     }
+
+    /// The bytes of this name on `line`, when the name occurs once.
+    fn name_bytes(&self, line: &str) -> Option<(usize, usize)> {
+        let Extent::Lines { span, .. } = &self.extent else {
+            return None;
+        };
+        let ranges = name_ranges(span.path(), line, &self.oldname).ok()?;
+        match ranges.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        }
+    }
 }
 
 impl Change for IdentifierRenamed {
@@ -180,6 +194,11 @@ impl Change for IdentifierRenamed {
         let position = self.position?;
         let end = position.checked_add(self.oldname.len())?;
         Some((position, end))
+    }
+
+    fn limit_to_characters(&mut self, line: &str) {
+        let bytes = self.covered().or_else(|| self.name_bytes(line));
+        tighten_extent(&mut self.extent, line, bytes);
     }
 
     fn spans(&self) -> usize {
@@ -484,6 +503,11 @@ impl Change for ImportMoved {
         Some((position, end))
     }
 
+    fn limit_to_characters(&mut self, line: &str) {
+        let bytes = self.covered();
+        tighten_extent(&mut self.extent, line, bytes);
+    }
+
     fn spans(&self) -> usize {
         self.spans
     }
@@ -760,6 +784,11 @@ impl Change for ConstantChanged {
         Some((self.position, end))
     }
 
+    fn limit_to_characters(&mut self, line: &str) {
+        let bytes = self.covered();
+        tighten_scope(&mut self.span, line, bytes);
+    }
+
     fn old_ranges(
         &self,
         _path: &str,
@@ -950,6 +979,11 @@ impl Change for ExpressionChanged {
     fn covered(&self) -> Option<(usize, usize)> {
         let end = self.position.checked_add(self.old_text.len())?;
         Some((self.position, end))
+    }
+
+    fn limit_to_characters(&mut self, line: &str) {
+        let bytes = self.covered();
+        tighten_scope(&mut self.span, line, bytes);
     }
 
     fn old_ranges(
@@ -1327,6 +1361,123 @@ impl LineEdit for WhitespaceRemoved {
             )
         })?;
         plan.substitute(file, line_no, from, to, String::new())
+    }
+}
+
+/// The line scope tightened to the characters that cover `bytes` of `line`.
+///
+/// `None` means the bytes do not sit on the line, or the scope is not one old line.
+fn character_scope(scope: &Scope, line: &str, bytes: (usize, usize)) -> Option<Scope> {
+    let (start, end) = character_offsets(line, bytes.0, bytes.1)?;
+    scope.at_characters(start, end).ok()
+}
+
+/// Character offsets for a byte range on `line`.
+///
+/// `start` is where the text starts. `end` is the character just past it.
+/// Both count one Rust `char`.
+fn character_offsets(line: &str, byte_start: usize, byte_end: usize) -> Option<(usize, usize)> {
+    if byte_end < byte_start || byte_end > line.len() {
+        return None;
+    }
+    if !line.is_char_boundary(byte_start) || !line.is_char_boundary(byte_end) {
+        return None;
+    }
+    let start = line[..byte_start].chars().count();
+    let end = start + line[byte_start..byte_end].chars().count();
+    Some((start, end))
+}
+
+/// Replaces a one-line scope with the characters that cover `bytes`.
+fn tighten_scope(scope: &mut Scope, line: &str, bytes: Option<(usize, usize)>) {
+    let Some(bytes) = bytes else {
+        return;
+    };
+    let Some(tightened) = character_scope(scope, line, bytes) else {
+        return;
+    };
+    *scope = tightened;
+}
+
+/// Replaces a one-line extent with the characters that cover `bytes`.
+fn tighten_extent(extent: &mut Extent, line: &str, bytes: Option<(usize, usize)>) {
+    let Some(bytes) = bytes else {
+        return;
+    };
+    let tightened = match &*extent {
+        Extent::Lines { span, .. } => character_scope(span, line, bytes),
+        Extent::Directory { .. } => None,
+    };
+    let Some(tightened) = tightened else {
+        return;
+    };
+    if let Extent::Lines { span, .. } = extent {
+        *span = tightened;
+    }
+}
+
+/// Gives each repeated kind on this old line a character scope.
+///
+/// One change of a kind keeps the line. The place recorded on a change is a
+/// byte offset. The scope counts characters of `line`. `line_no` is that old
+/// line, starting at 1.
+pub(crate) fn disambiguate_line(changes: &mut super::ChangeList, line_no: usize, line: &str) {
+    repeated_on_line(changes, None, line_no, line);
+}
+
+/// Gives each repeated kind in one file a character scope.
+///
+/// `lines` are the old lines of `path`, in order. A change for another file
+/// is left as it is. One change of a kind on a line keeps that line.
+pub(crate) fn disambiguate_file(changes: &mut super::ChangeList, path: &str, lines: &[String]) {
+    let mut line_numbers = BTreeSet::new();
+    for index in 0..changes.len() {
+        let scope = changes[index].scope();
+        if scope.path() != path || !scope.is_single() {
+            continue;
+        }
+        let line_no = scope.start();
+        if line_no >= 1 && line_no <= lines.len() {
+            line_numbers.insert(line_no);
+        }
+    }
+    for line_no in line_numbers {
+        repeated_on_line(changes, Some(path), line_no, &lines[line_no - 1]);
+    }
+}
+
+/// Names the characters of each kind that occurs more than once on `line_no`.
+///
+/// `path` limits the changes to one file. Without it, every change on that
+/// line number is included.
+fn repeated_on_line(
+    changes: &mut super::ChangeList,
+    path: Option<&str>,
+    line_no: usize,
+    line: &str,
+) {
+    if line_no == 0 {
+        return;
+    }
+    let mut counts = BTreeMap::new();
+    let mut matched = Vec::new();
+    for index in 0..changes.len() {
+        let change = &changes[index];
+        let scope = change.scope();
+        if path.is_some_and(|path| scope.path() != path) {
+            continue;
+        }
+        if !scope.is_single() || scope.start() != line_no {
+            continue;
+        }
+        let kind = change.kind();
+        *counts.entry(kind).or_insert(0usize) += 1;
+        matched.push((index, kind));
+    }
+    for (index, kind) in matched {
+        if counts.get(kind).copied().unwrap_or(0) > 1 {
+            changes.get_mut(index).limit_to_characters(line);
+        }
     }
 }
 

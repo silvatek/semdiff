@@ -174,13 +174,16 @@ pub(crate) fn write_view(
             return ExitCode::from(1);
         }
     };
-    let changes = match semdif::parse_changes(&document) {
+    let mut changes = match semdif::parse_changes(&document) {
         Ok(changes) => changes,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(1);
         }
     };
+    if let Some(root) = old {
+        semdif::read_span_scopes(fs, Path::new(root), &mut changes);
+    }
     let page = match page(&preamble, &changes, old.map(|root| (fs, Path::new(root)))) {
         Ok(page) => page,
         Err(message) => {

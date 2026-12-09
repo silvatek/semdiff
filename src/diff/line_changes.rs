@@ -7,9 +7,9 @@ use super::span_changes::whitespace::{
 };
 use super::span_changes::{expression_change, find_spans, record, record_line_parts};
 use crate::change::{
-    merge_identifier_spans, merge_import_spans, Change, ChangeList, ConstantChanged,
-    ExpressionChanged, IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, Scope,
-    WhitespaceAdded, WhitespaceRemoved,
+    disambiguate_file, merge_identifier_spans, merge_import_spans, Change, ChangeList,
+    ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
+    LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
 use crate::Strings;
@@ -68,7 +68,10 @@ pub(crate) fn text_line_changes(
 /// For a removed line it is the new line that follows the removal, or one past
 /// the last new line when the removal is at the end. An identifier rename
 /// records its old line in the scope, as `path:line`. A constant change does
-/// the same. Renames of one name in
+/// the same. A line with more than one change of the same kind names the
+/// characters of each, as `path:line(start-end)`. Those numbers count Rust
+/// characters: `start` is where the text starts and `end` is the character
+/// just past it. Renames of one name in
 /// that file become `path:start-end` when every occurrence of the old name
 /// between them is one of those renames, and that run does not record `new`.
 /// Import moves of one import join the same way.
@@ -86,6 +89,7 @@ pub(crate) fn line_changes(file: &Scope, before: &str, after: &str) -> Result<Ch
     changes.sort_by_line();
     merge_identifier_spans(file, &old_lines.lines, &mut changes)?;
     merge_import_spans(file, &old_lines.lines, &mut changes)?;
+    disambiguate_file(&mut changes, file.path(), &old_lines.lines);
     Ok(changes)
 }
 
