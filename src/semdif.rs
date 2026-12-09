@@ -557,7 +557,7 @@ fn scope_for_named_block(scope: &str) -> Result<Scope, String> {
         ScopeKind::Global | ScopeKind::Directory | ScopeKind::File | ScopeKind::Block { .. } => {
             Ok(parsed)
         }
-        ScopeKind::Lines { .. } => Err(format!(
+        ScopeKind::Lines { .. } | ScopeKind::Span { .. } => Err(format!(
             "named-block scope must be a path or a named block, not {parsed}"
         )),
     }
@@ -730,19 +730,31 @@ fn parse_identifier_renamed(
     let oldname = required(&fields, "oldname", "identifier-renamed")?;
     let newname = required(&fields, "newname", "identifier-renamed")?;
     let parsed = Scope::parse(&scope)?;
-    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
-        let new = if parsed.is_single() {
-            Some(required_line(&fields, "new", "identifier-renamed")?)
-        } else {
-            None
-        };
-        changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
-    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
-        changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
-    } else {
-        return Err(format!(
-            "identifier-renamed scope must be a directory or lines, not {parsed}"
-        ));
+    match parsed.kind() {
+        ScopeKind::Span { .. } => {
+            changes.add(IdentifierRenamed::recorded(
+                parsed,
+                Some(required_line(&fields, "new", "identifier-renamed")?),
+                oldname,
+                newname,
+            ));
+        }
+        ScopeKind::Lines { .. } => {
+            let new = if parsed.is_single() {
+                Some(required_line(&fields, "new", "identifier-renamed")?)
+            } else {
+                None
+            };
+            changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
+        }
+        ScopeKind::Global | ScopeKind::Directory => {
+            changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
+        }
+        _ => {
+            return Err(format!(
+                "identifier-renamed scope must be a directory, lines, or a span, not {parsed}"
+            ));
+        }
     }
     Ok(())
 }
@@ -755,19 +767,31 @@ fn parse_import_moved(
     let old_path = required(&fields, "oldPath", "import-moved")?;
     let new_path = required(&fields, "newPath", "import-moved")?;
     let parsed = Scope::parse(&scope)?;
-    if matches!(parsed.kind(), ScopeKind::Lines { .. }) {
-        let new = if parsed.is_single() {
-            Some(required_line(&fields, "new", "import-moved")?)
-        } else {
-            None
-        };
-        changes.add(ImportMoved::recorded(parsed, new, old_path, new_path));
-    } else if matches!(parsed.kind(), ScopeKind::Global | ScopeKind::Directory) {
-        changes.add(ImportMoved::directory(parsed, old_path, new_path));
-    } else {
-        return Err(format!(
-            "import-moved scope must be a directory or lines, not {parsed}"
-        ));
+    match parsed.kind() {
+        ScopeKind::Span { .. } => {
+            changes.add(ImportMoved::recorded(
+                parsed,
+                Some(required_line(&fields, "new", "import-moved")?),
+                old_path,
+                new_path,
+            ));
+        }
+        ScopeKind::Lines { .. } => {
+            let new = if parsed.is_single() {
+                Some(required_line(&fields, "new", "import-moved")?)
+            } else {
+                None
+            };
+            changes.add(ImportMoved::recorded(parsed, new, old_path, new_path));
+        }
+        ScopeKind::Global | ScopeKind::Directory => {
+            changes.add(ImportMoved::directory(parsed, old_path, new_path));
+        }
+        _ => {
+            return Err(format!(
+                "import-moved scope must be a directory, lines, or a span, not {parsed}"
+            ));
+        }
     }
     Ok(())
 }
@@ -777,13 +801,7 @@ fn parse_constant_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let span = Scope::parse(&scope)?;
-    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
-        return Err(format!("constant-changed scope must be lines, not {span}"));
-    }
-    if !span.is_single() {
-        return Err(format!("constant-changed covers one line, not {scope}"));
-    }
+    let span = one_line_or_span(&scope, "constant-changed")?;
     let old_value = required(&fields, "oldvalue", "constant-changed")?;
     let new_value = required(&fields, "newvalue", "constant-changed")?;
     if !constant_pair(span.path(), &old_value, &new_value) {
@@ -808,15 +826,7 @@ fn parse_expression_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let span = Scope::parse(&scope)?;
-    if !matches!(span.kind(), ScopeKind::Lines { .. }) {
-        return Err(format!(
-            "expression-changed scope must be lines, not {span}"
-        ));
-    }
-    if !span.is_single() {
-        return Err(format!("expression-changed covers one line, not {scope}"));
-    }
+    let span = one_line_or_span(&scope, "expression-changed")?;
     let old_text = required(&fields, "oldtext", "expression-changed")?;
     let new_text = required(&fields, "newtext", "expression-changed")?;
     if old_text.is_empty() {
@@ -874,7 +884,22 @@ fn parse_whitespace_removed(
     Ok(())
 }
 
-/// A span scope that names exactly one old line.
+/// One old line, or a span on one old line.
+///
+/// A span is one line. A range of lines is rejected. Any other kind is rejected.
+fn one_line_or_span(scope: &str, kind: &str) -> Result<Scope, String> {
+    let parsed = Scope::parse(scope)?;
+    match parsed.kind() {
+        ScopeKind::Span { .. } => Ok(parsed),
+        ScopeKind::Lines { .. } if parsed.is_single() => Ok(parsed),
+        ScopeKind::Lines { .. } => Err(format!("{kind} covers one line, not {scope}")),
+        _ => Err(format!(
+            "{kind} scope must be a line or a span, not {parsed}"
+        )),
+    }
+}
+
+/// A line scope that names exactly one old line.
 fn one_line(scope: &str, kind: &str) -> Result<Scope, String> {
     let span = Scope::parse(scope)?;
     if !matches!(span.kind(), ScopeKind::Lines { .. }) {
@@ -1215,6 +1240,18 @@ changes:
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(15-16)");
         assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(19-20)");
         assert_eq!(changes[2].scope().as_str(), "src/main.rs:2");
+        assert!(matches!(
+            changes[0].scope().kind(),
+            ScopeKind::Span {
+                line: 1,
+                start: 15,
+                end: 16,
+                ..
+            }
+        ));
+        assert_eq!(changes[0].scope().start(), 1);
+        assert_eq!(changes[0].scope().end(), 1);
+        assert!(matches!(changes[2].scope().kind(), ScopeKind::Lines { .. }));
         let mut details = String::new();
         changes[0].write_details(&mut details);
         assert!(details.contains("occurrence: 1\n"), "{details}");
@@ -1235,6 +1272,8 @@ changes:
         );
         let message = scope_for_named_block("src/main.rs:4").unwrap_err();
         assert!(message.contains("named block"), "{message}");
+        let message = scope_for_named_block("src/main.rs:4(1-2)").unwrap_err();
+        assert!(message.contains("named block"), "{message}");
     }
 
     #[test]
@@ -1251,7 +1290,7 @@ changes:
             Err(message) => message,
             Ok(_) => panic!("a named-block scope was accepted"),
         };
-        assert!(message.contains("directory or lines"), "{message}");
+        assert!(message.contains("directory, lines, or a span"), "{message}");
     }
 
     #[test]
@@ -1587,7 +1626,10 @@ changes:
             Err(message) => message,
             Ok(_) => panic!("a directory scope was accepted"),
         };
-        assert!(message.contains("scope must be lines"), "{message}");
+        assert!(
+            message.contains("scope must be a line or a span"),
+            "{message}"
+        );
 
         let empty = "\
 changes:

@@ -4,7 +4,8 @@
 //! Directory, file, and line changes each have their own scope rules. A span
 //! change names one old line, written `path:line`, or a run of old lines,
 //! written `path:start-end`. When that line has more than one change of the
-//! same kind, the scope names the characters, written `path:line(start-end)`.
+//! same kind, the scope is a span, written `path:line(start-end)`. A span is
+//! one line. It is not a range of lines.
 //! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, and a whitespace span name one old line. A
@@ -1364,12 +1365,12 @@ impl LineEdit for WhitespaceRemoved {
     }
 }
 
-/// The line scope tightened to the characters that cover `bytes` of `line`.
+/// The one-line scope tightened to the span that covers `bytes` of `line`.
 ///
 /// `None` means the bytes do not sit on the line, or the scope is not one old line.
 fn character_scope(scope: &Scope, line: &str, bytes: (usize, usize)) -> Option<Scope> {
     let (start, end) = character_offsets(line, bytes.0, bytes.1)?;
-    scope.at_characters(start, end).ok()
+    scope.at_span(start, end).ok()
 }
 
 /// Character offsets for a byte range on `line`.

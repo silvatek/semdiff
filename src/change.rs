@@ -11,8 +11,8 @@
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
 //! too. Every change names its scope with [`Scope`]. A span is a portion of
-//! one line, so its scope names that line. When the line has more than one
-//! change of the same kind, the scope names the characters of each. A rename
+//! one line. When the line has more than one change of the same kind, the
+//! scope is a span on that one line, written `path:line(start-end)`. A rename
 //! or an import move that covers several files names the directory instead.
 
 mod changelist;
