@@ -699,7 +699,6 @@ fn parse_identifier_renamed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    reject_retired(&fields, "identifier-renamed")?;
     let oldname = required(&fields, "oldname", "identifier-renamed")?;
     let newname = required(&fields, "newname", "identifier-renamed")?;
     let parsed = Scope::parse(&scope)?;
@@ -768,7 +767,6 @@ fn parse_constant_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    reject_retired(&fields, "constant-changed")?;
     let span = one_line_or_span(&scope, "constant-changed")?;
     let old_value = required(&fields, "oldvalue", "constant-changed")?;
     let new_value = required(&fields, "newvalue", "constant-changed")?;
@@ -792,7 +790,6 @@ fn parse_expression_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    reject_retired(&fields, "expression-changed")?;
     let span = one_line_or_span(&scope, "expression-changed")?;
     let old_text = required(&fields, "oldtext", "expression-changed")?;
     let new_text = required(&fields, "newtext", "expression-changed")?;
@@ -1089,19 +1086,6 @@ fn recorded_flag(
     }
 }
 
-/// Rejects `occurrence` and `position` on a record that no longer stores them.
-///
-/// An old semdif that names a copy by those fields cannot be applied: a line
-/// scope would not say which copy, and a span scope already names the characters.
-fn reject_retired(fields: &BTreeMap<String, String>, kind: &str) -> Result<(), String> {
-    for key in ["occurrence", "position"] {
-        if fields.contains_key(key) {
-            return Err(format!("{kind} does not record {key}"));
-        }
-    }
-    Ok(())
-}
-
 /// A 1-based line number recorded for a line change.
 fn required_line(
     fields: &BTreeMap<String, String>,
@@ -1182,7 +1166,7 @@ mod tests {
     };
 
     #[test]
-    fn a_span_scope_round_trips_and_retired_fields_are_rejected() {
+    fn a_span_scope_round_trips_and_old_place_fields_are_ignored() {
         let document = "\
 changes:
   - type: constant-changed
@@ -1226,7 +1210,7 @@ changes:
         assert!(!details.contains("occurrence"), "{details}");
         assert!(!details.contains("position"), "{details}");
 
-        let retired = "\
+        let with_old_fields = "\
 changes:
   - type: constant-changed
     scope: \"src/main.rs:1\"
@@ -1237,14 +1221,13 @@ changes:
       occurrence: 1
       position: 16
 ";
-        let message = match parse_changes(retired) {
-            Err(message) => message,
-            Ok(_) => panic!("occurrence was accepted"),
-        };
-        assert!(
-            message.contains("constant-changed does not record occurrence"),
-            "{message}"
-        );
+        let changes = parse_changes(with_old_fields).expect("old place fields");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
     }
 
     #[test]
@@ -1289,7 +1272,7 @@ changes:
         changes[0].write_details(&mut details);
         assert!(!details.contains("position"), "{details}");
 
-        let retired = "\
+        let with_position = "\
 changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
@@ -1299,14 +1282,12 @@ changes:
       newname: \"bar\"
       position: 0
 ";
-        let message = match parse_changes(retired) {
-            Err(message) => message,
-            Ok(_) => panic!("position was accepted"),
-        };
-        assert!(
-            message.contains("identifier-renamed does not record position"),
-            "{message}"
-        );
+        let changes = parse_changes(with_position).expect("position is ignored");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("position"), "{details}");
 
         let range = "\
 changes:
@@ -1632,7 +1613,7 @@ changes:
         assert!(!details.contains("occurrence"), "{details}");
         assert!(!details.contains("position"), "{details}");
 
-        let retired = "\
+        let with_position = "\
 changes:
   - type: expression-changed
     scope: \"src/main.rs:4\"
@@ -1640,16 +1621,16 @@ changes:
       new: 4
       oldtext: \"None\"
       newtext: \"Ok(None)\"
+      occurrence: 1
       position: 11
 ";
-        let message = match parse_changes(retired) {
-            Err(message) => message,
-            Ok(_) => panic!("position was accepted"),
-        };
-        assert!(
-            message.contains("expression-changed does not record position"),
-            "{message}"
-        );
+        let changes = parse_changes(with_position).expect("old place fields");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:4");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
 
         let range = "\
 changes:
