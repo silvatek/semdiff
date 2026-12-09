@@ -162,7 +162,7 @@ fn flags_a_blank_line_for_a_known_dialect() {
     assert!(
         !follows_with_whitespace(
             &document,
-            "  - type: expression-changed\n    scope: \"src/fill.rs:2\"\n    details:\n      new: 2\n      oldtext: \"    \"\n      newtext: \"    let value = 1;\"\n      occurrence: 1\n"
+            "  - type: expression-changed\n    scope: \"src/fill.rs:2\"\n    details:\n      new: 2\n      oldtext: \"    \"\n      newtext: \"    let value = 1;\"\n"
         ),
         "{document}"
     );
@@ -247,7 +247,7 @@ fn flags_leading_and_trailing_space_from_the_dialect() {
         "  - type: whitespace-added\n    scope: \"src/mixed.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/mixed.rs:3\"\n    details:\n      new: 3\n      oldvalue: \"1\"\n      newvalue: \"2\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/mixed.rs:3\"\n    details:\n      new: 3\n      oldvalue: \"1\"\n      newvalue: \"2\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: whitespace-added\n    scope: \"src/trail.rs:2\"\n    details:\n      new: 2\n      start: 14\n      text: \" \"\n"
@@ -367,9 +367,9 @@ fn flags_a_modification_when_both_lines_are_comments() {
         "  - type: line-modified\n    scope: \"src/edit.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"// keep this note\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/edit.rs:3\"\n    details:\n      new: 3\n      oldtext: \"let\"\n      newtext: \"// let\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"src/edit.rs:3\"\n    details:\n      new: 3\n      oldtext: \"let\"\n      newtext: \"// let\"\n"
     ));
-    assert!(!document.contains("newtext: \"// let\"\n      occurrence: 1\n      isComment:"));
+    assert!(!document.contains("newtext: \"// let\"\n      isComment:"));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/edit.rs:4\"\n    details:\n      new: 4\n      oldname: \"zero\"\n      newname: \"one\"\n"
     ));
@@ -478,7 +478,7 @@ fn added(&self) -> i32 {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/edited.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/edited.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: line-added\n    scope: \"src/edited.rs\"\n    details:\n      old: 4\n      lines: +1\n      new: 4\n      text: \"\"\n      isWhitespace: true\n"

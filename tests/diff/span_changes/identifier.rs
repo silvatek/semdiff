@@ -40,7 +40,7 @@ fn records_an_identifier_rename_when_one_name_changes() {
         "  - type: identifier-renamed\n    scope: \"src/main.rs:2(22-25)\"\n    details:\n      new: 2\n      oldname: \"bar\"\n      newname: \"baz\"\n"
     ));
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/twice.rs:1\"\n    details:\n      new: 1\n      oldtext: \"foo\"\n      newtext: \"bar\"\n      occurrence: 2\n"
+        "  - type: expression-changed\n    scope: \"src/twice.rs:1(4-7)\"\n    details:\n      new: 1\n      oldtext: \"foo\"\n      newtext: \"bar\"\n"
     ));
     assert!(!document.contains("type: identifier-renamed\n    scope: \"src/twice.rs\""));
     assert!(document.contains(

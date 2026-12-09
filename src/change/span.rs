@@ -3,9 +3,10 @@
 //!
 //! Directory, file, and line changes each have their own scope rules. A span
 //! change names one old line, written `path:line`, or a run of old lines,
-//! written `path:start-end`. When that line has more than one change of the
-//! same kind, the scope is a span, written `path:line(start-end)`. A span is
-//! one line. It is not a range of lines.
+//! written `path:start-end`. When a line scope would not say which text
+//! changed, the scope is a span, written `path:line(start-end)`. That includes
+//! more than one change of the same kind, and one change whose text is
+//! repeated. A span is one line. It is not a range of lines.
 //! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, and a whitespace span name one old line. A
@@ -27,11 +28,9 @@ use crate::dialect::dialect_for_path;
 use crate::diff::import_line::{
     import_occurrence, import_range, replace_import, replace_import_every,
 };
-use crate::diff::span_changes::constant::{
-    boolean_range, integer_range, is_integer, replace_boolean, replace_integer,
-};
+use crate::diff::span_changes::constant::{boolean_matches, integer_matches, is_integer};
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
-use crate::diff::span_changes::nth_range;
+use crate::diff::span_changes::text_ranges;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
@@ -158,9 +157,6 @@ impl Change for IdentifierRenamed {
         }
         write_detail(document, "oldname", &self.oldname);
         write_detail(document, "newname", &self.newname);
-        if let Some(position) = self.position {
-            write_plain(document, "position", &position.to_string());
-        }
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -210,6 +206,17 @@ impl Change for IdentifierRenamed {
             Extent::Lines { span, .. } => (span.path(), span.is_single()),
             Extent::Directory { .. } => (path, false),
         };
+        if let Extent::Lines { span, .. } = &self.extent {
+            if let Some(range) = bytes_named(span, line, &self.oldname).map_err(|reason| {
+                format!(
+                    "cannot rename {} on line {line_no} in {}: {reason}",
+                    self.oldname,
+                    span.path()
+                )
+            })? {
+                return Ok(Some(vec![range]));
+            }
+        }
         let ranges = name_ranges(file, line, &self.oldname).map_err(|message| {
             format!(
                 "cannot rename {} on line {line_no} in {file}: {message}",
@@ -318,6 +325,17 @@ impl IdentifierRenamed {
                 file.display(),
                 source_lines.len()
             ));
+        }
+        if let Some((from, to)) = bytes_named(span, &source_lines[start - 1], &self.oldname)
+            .map_err(|reason| {
+                format!(
+                    "cannot rename {} on line {start} in {}: {reason}",
+                    self.oldname,
+                    file.display()
+                )
+            })?
+        {
+            return plan.substitute(file, start, from, to, self.newname.clone());
         }
         if span.is_single() {
             let count = substitute_name(
@@ -514,6 +532,17 @@ impl Change for ImportMoved {
             Extent::Lines { span, .. } => (span.path(), span.is_single()),
             Extent::Directory { .. } => (path, false),
         };
+        if let Extent::Lines { span, .. } = &self.extent {
+            if let Some(range) = bytes_named(span, line, &self.old_path).map_err(|reason| {
+                format!(
+                    "cannot move import {} on line {line_no} in {}: {reason}",
+                    self.old_path,
+                    span.path()
+                )
+            })? {
+                return Ok(Some(vec![range]));
+            }
+        }
         let range = import_range(file, line, &self.old_path).map_err(|message| {
             format!(
                 "cannot move import {} on line {line_no} in {file}: {message}",
@@ -642,6 +671,17 @@ impl ImportMoved {
                 source_lines.len()
             ));
         }
+        if let Some((from, to)) = bytes_named(span, &source_lines[start - 1], &self.old_path)
+            .map_err(|reason| {
+                format!(
+                    "cannot move import {} on line {start} in {}: {reason}",
+                    self.old_path,
+                    file.display()
+                )
+            })?
+        {
+            return plan.substitute(file, start, from, to, self.new_path.clone());
+        }
         if span.is_single() {
             let replaced = match replace_import(
                 span.path(),
@@ -693,44 +733,64 @@ impl ImportMoved {
 
 /// An integer or boolean constant changed on one old line.
 ///
-/// The scope is that line. Apply replaces one integer or one boolean spelling
-/// there. `new` is that line in the new file. `occurrence` is the 1-based
-/// index of that constant among the constants of its kind on the old line.
-/// `position` is the byte offset where that constant starts on the old line.
-/// `spans` is how many spans widened to this constant, including the one kept.
+/// The scope is that line when the value occurs once, and the characters of
+/// the value when a line scope would not say which one changed. Apply replaces
+/// that value. `new` is that line in the new file. `position`, when set, is
+/// the byte offset where the constant starts. It is used while the span is
+/// chosen, and it is not written into the semdif. `spans` is how many spans
+/// widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
     span: Scope,
     new_line: usize,
     old_value: String,
     new_value: String,
-    occurrence: usize,
-    position: usize,
+    position: Option<usize>,
     spans: usize,
 }
 
 impl ConstantChanged {
     /// A change of one integer or boolean constant on the old line named by `span`.
     ///
-    /// `new_line` is that line's number in the new file. `occurrence` selects
-    /// which constant of that kind changed when the line has several.
-    /// `position` is the byte offset where the constant starts on the old line.
-    pub(crate) fn new(
-        span: Scope,
-        new_line: usize,
-        old_value: String,
-        new_value: String,
-        occurrence: usize,
-        position: usize,
-    ) -> Self {
+    /// `new_line` is that line's number in the new file.
+    pub(crate) fn new(span: Scope, new_line: usize, old_value: String, new_value: String) -> Self {
         Self {
             span,
             new_line,
             old_value,
             new_value,
-            occurrence,
-            position,
+            position: None,
             spans: 1,
         }
+    }
+
+    /// The byte offset where this constant starts on the old line.
+    ///
+    /// Classification measures it so the span can be named. A record read from
+    /// a semdif has none: the scope already says where the value is.
+    pub(crate) fn at(mut self, position: usize) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    /// The bytes of this constant on `line`.
+    ///
+    /// A span scope names them. A line scope is the one copy of the value.
+    fn place(&self, line: &str) -> Result<(usize, usize), String> {
+        if let Some(range) = bytes_named(&self.span, line, &self.old_value)? {
+            return Ok(range);
+        }
+        let (kind, found) = if is_integer(&self.old_value) {
+            (
+                "integer",
+                integer_matches(self.span.path(), line, &self.old_value)?,
+            )
+        } else {
+            (
+                "boolean",
+                boolean_matches(self.span.path(), line, &self.old_value)?,
+            )
+        };
+        one_place(&found, &format!("{kind} {}", self.old_value))
     }
 }
 
@@ -768,11 +828,14 @@ impl Change for ConstantChanged {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position, &self.old_value)
+        covered_text(self.position?, &self.old_value)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        limit_placed_scope(&mut self.span, line, self.position, &self.old_value);
+        let Some(position) = self.position else {
+            return;
+        };
+        limit_placed_scope(&mut self.span, line, position, &self.old_value);
     }
 
     fn old_ranges(
@@ -781,12 +844,7 @@ impl Change for ConstantChanged {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let range = if is_integer(&self.old_value) {
-            integer_range(self.span.path(), line, &self.old_value, self.occurrence)
-        } else {
-            boolean_range(self.span.path(), line, &self.old_value, self.occurrence)
-        };
-        let (start, end) = range.map_err(|message| {
+        let (start, end) = self.place(line).map_err(|message| {
             format!(
                 "cannot change {} on line {line_no} in {}: {message}",
                 self.old_value,
@@ -800,8 +858,6 @@ impl Change for ConstantChanged {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldvalue", &self.old_value);
         write_detail(document, "newvalue", &self.new_value);
-        write_plain(document, "occurrence", &self.occurrence.to_string());
-        write_plain(document, "position", &self.position.to_string());
     }
 
     fn spans(&self) -> usize {
@@ -846,38 +902,23 @@ impl LineEdit for ConstantChanged {
                 source_lines.len()
             ));
         }
-        let replaced = if is_integer(&self.old_value) {
-            replace_integer(
-                self.span.path(),
-                &source_lines[line_no - 1],
-                &self.old_value,
-                &self.new_value,
-                self.occurrence,
+        let line = &source_lines[line_no - 1];
+        let (start, end) = self.place(line).map_err(|message| {
+            let kind = if is_integer(&self.old_value) {
+                "integer"
+            } else {
+                "boolean"
+            };
+            format!(
+                "cannot change {kind} {} on line {line_no} in {}: {message}",
+                self.old_value,
+                file.display()
             )
-        } else {
-            replace_boolean(
-                self.span.path(),
-                &source_lines[line_no - 1],
-                &self.old_value,
-                &self.new_value,
-                self.occurrence,
-            )
-        };
-        let replaced = match replaced {
-            Ok(text) => text,
-            Err(message) => {
-                let kind = if is_integer(&self.old_value) {
-                    "integer"
-                } else {
-                    "boolean"
-                };
-                return Err(format!(
-                    "cannot change {kind} {} on line {line_no} in {}: {message}",
-                    self.old_value,
-                    file.display()
-                ));
-            }
-        };
+        })?;
+        let mut replaced = String::new();
+        replaced.push_str(&line[..start]);
+        replaced.push_str(&self.new_value);
+        replaced.push_str(&line[end..]);
         match one_edit(&source_lines[line_no - 1], &replaced) {
             Some((start, end, text)) => plan.substitute(file, line_no, start, end, text),
             None => plan.replace(file, line_no, replaced),
@@ -887,45 +928,55 @@ impl LineEdit for ConstantChanged {
 
 /// An expression on one old line.
 ///
-/// The edit is not a rename, a constant, or an import. Apply replaces one
-/// occurrence of the old text on that line. Several expressions on one line
+/// The edit is not a rename, a constant, or an import. The scope is that line
+/// when the old text occurs once, and the characters of that text when a line
+/// scope would not say which copy changed. Several expressions on one line
 /// are separate records, and each is found on the original line so they can
-/// be applied together. `position` is the byte offset where the old text
-/// starts on that line. `spans` counts the spans that widened to this
-/// expression, including the one kept.
+/// be applied together. `position`, when set, is the byte offset where the
+/// old text starts. It is used while the span is chosen, and it is not written
+/// into the semdif. `spans` counts the spans that widened to this expression,
+/// including the one kept.
 pub(crate) struct ExpressionChanged {
     span: Scope,
     new_line: usize,
     old_text: String,
     new_text: String,
-    occurrence: usize,
-    position: usize,
+    position: Option<usize>,
     spans: usize,
 }
 
 impl ExpressionChanged {
     /// A change of one expression on the old line named by `span`.
     ///
-    /// `new_line` is that line's number in the new file. `occurrence` selects
-    /// which copy of `old_text` changed when the line has several.
-    /// `position` is the byte offset where the old text starts on that line.
-    pub(crate) fn new(
-        span: Scope,
-        new_line: usize,
-        old_text: String,
-        new_text: String,
-        occurrence: usize,
-        position: usize,
-    ) -> Self {
+    /// `new_line` is that line's number in the new file.
+    pub(crate) fn new(span: Scope, new_line: usize, old_text: String, new_text: String) -> Self {
         Self {
             span,
             new_line,
             old_text,
             new_text,
-            occurrence,
-            position,
+            position: None,
             spans: 1,
         }
+    }
+
+    /// The byte offset where this expression starts on the old line.
+    ///
+    /// Classification measures it so the span can be named. A record read from
+    /// a semdif has none: the scope already says where the text is.
+    pub(crate) fn at(mut self, position: usize) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    /// The bytes of this expression on `line`.
+    ///
+    /// A span scope names them. A line scope is the one copy of the old text.
+    fn place(&self, line: &str) -> Result<(usize, usize), String> {
+        if let Some(range) = bytes_named(&self.span, line, &self.old_text)? {
+            return Ok(range);
+        }
+        one_place(&text_ranges(line, &self.old_text), &self.old_text)
     }
 }
 
@@ -963,11 +1014,14 @@ impl Change for ExpressionChanged {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position, &self.old_text)
+        covered_text(self.position?, &self.old_text)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        limit_placed_scope(&mut self.span, line, self.position, &self.old_text);
+        let Some(position) = self.position else {
+            return;
+        };
+        limit_placed_scope(&mut self.span, line, position, &self.old_text);
     }
 
     fn old_ranges(
@@ -976,13 +1030,12 @@ impl Change for ExpressionChanged {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let Some((start, end)) = nth_range(line, &self.old_text, self.occurrence) else {
-            return Err(format!(
-                "cannot change expression on line {line_no} in {}: {} does not occur",
-                self.span.path(),
-                self.old_text
-            ));
-        };
+        let (start, end) = self.place(line).map_err(|message| {
+            format!(
+                "cannot change expression on line {line_no} in {}: {message}",
+                self.span.path()
+            )
+        })?;
         Ok(Some(vec![(start, end)]))
     }
 
@@ -990,8 +1043,6 @@ impl Change for ExpressionChanged {
         write_plain(document, "new", &self.new_line.to_string());
         write_detail(document, "oldtext", &self.old_text);
         write_detail(document, "newtext", &self.new_text);
-        write_plain(document, "occurrence", &self.occurrence.to_string());
-        write_plain(document, "position", &self.position.to_string());
     }
 
     fn spans(&self) -> usize {
@@ -1036,15 +1087,12 @@ impl LineEdit for ExpressionChanged {
                 source_lines.len()
             ));
         }
-        let Some((start, end)) =
-            nth_range(&source_lines[line_no - 1], &self.old_text, self.occurrence)
-        else {
-            return Err(format!(
-                "cannot change expression on line {line_no} in {}: {} does not occur",
-                file.display(),
-                self.old_text
-            ));
-        };
+        let (start, end) = self.place(&source_lines[line_no - 1]).map_err(|message| {
+            format!(
+                "cannot change expression on line {line_no} in {}: {message}",
+                file.display()
+            )
+        })?;
         plan.substitute(file, line_no, start, end, self.new_text.clone())
     }
 }
@@ -1413,11 +1461,12 @@ fn tighten_scope(scope: &mut Scope, line: &str, bytes: Option<(usize, usize)>) {
     *scope = tightened;
 }
 
-/// Gives each repeated kind on this old line a character scope.
+/// Gives each ambiguous change on this old line a character scope.
 ///
-/// One change of a kind keeps the line. The place recorded on a change is a
-/// byte offset. The scope counts characters of `line`. `line_no` is that old
-/// line, starting at 1.
+/// One change whose text occurs once keeps the line. A repeated kind, or one
+/// change whose text is repeated, names the characters. The place recorded on
+/// a change is a byte offset. The scope counts characters of `line`. `line_no`
+/// is that old line, starting at 1.
 pub(crate) fn disambiguate_line(changes: &mut super::ChangeList, line_no: usize, line: &str) {
     repeated_on_line(changes, None, line_no, line);
 }
@@ -1443,10 +1492,11 @@ pub(crate) fn disambiguate_file(changes: &mut super::ChangeList, path: &str, lin
     }
 }
 
-/// Names the characters of each kind that occurs more than once on `line_no`.
+/// Names the characters of each change a line scope would not locate.
 ///
-/// `path` limits the changes to one file. Without it, every change on that
-/// line number is included.
+/// That is more than one change of a kind, or one change whose text occurs
+/// again on the line. `path` limits the changes to one file. Without it, every
+/// change on that line number is included.
 fn repeated_on_line(
     changes: &mut super::ChangeList,
     path: Option<&str>,
@@ -1472,9 +1522,57 @@ fn repeated_on_line(
         matched.push((index, kind));
     }
     for (index, kind) in matched {
-        if counts.get(kind).copied().unwrap_or(0) > 1 {
+        let repeated = text_is_repeated(&changes[index], line);
+        if counts.get(kind).copied().unwrap_or(0) > 1 || repeated {
             changes.get_mut(index).limit_to_characters(line);
         }
+    }
+}
+
+/// Whether `change`'s old text occurs more than once on `line`.
+///
+/// A line scope cannot choose among those copies. A kind this does not place
+/// is left to the count of that kind.
+fn text_is_repeated(change: &dyn Change, line: &str) -> bool {
+    let Some((old, _)) = change.replaced_text() else {
+        return false;
+    };
+    let path = change.scope().path();
+    match change.kind() {
+        "constant-changed" if is_integer(old) => {
+            integer_matches(path, line, old).is_ok_and(|found| found.len() > 1)
+        }
+        "constant-changed" => boolean_matches(path, line, old).is_ok_and(|found| found.len() > 1),
+        "expression-changed" => text_ranges(line, old).len() > 1,
+        "identifier-renamed" => occurrence_count(path, line, old).unwrap_or(0) > 1,
+        _ => false,
+    }
+}
+
+/// The bytes a character scope names, when they are `text`.
+///
+/// `None` means the scope does not name characters. Offsets past `line`, or
+/// characters that are not `text`, are an error.
+fn bytes_named(scope: &Scope, line: &str, text: &str) -> Result<Option<(usize, usize)>, String> {
+    let Some((start, end)) = scope.character_range() else {
+        return Ok(None);
+    };
+    let from = character_index(line, start).ok_or("the position is outside the line")?;
+    let to = character_index(line, end).ok_or("the position is outside the line")?;
+    if line.get(from..to) != Some(text) {
+        return Err(format!("{text} does not occur"));
+    }
+    Ok(Some((from, to)))
+}
+
+/// The one place named by `label`.
+///
+/// None is missing. More than one means a line scope cannot choose.
+fn one_place(found: &[(usize, usize)], label: &str) -> Result<(usize, usize), String> {
+    match found {
+        [place] => Ok(*place),
+        [] => Err(format!("{label} does not occur")),
+        _ => Err(format!("{label} occurs more than once")),
     }
 }
 
@@ -2155,16 +2253,12 @@ mod tests {
             1,
             "1".to_string(),
             "2".to_string(),
-            1,
-            0,
         )));
         assert!(Change::is_semantic(&ExpressionChanged::new(
             line.clone(),
             1,
             "a + b".to_string(),
             "a - b".to_string(),
-            1,
-            0,
         )));
         assert!(Change::is_semantic(&WhitespaceAdded::new(
             line.clone(),

@@ -40,7 +40,7 @@ fn classifies_the_java_sample() {
         "  - type: line-added\n    scope: \"src/Main.java\"\n    details:\n      old: 78\n      lines: +1\n      new: 78\n      text: \"\"\n      isWhitespace: true\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: constant-changed\n    scope: \"src/Main.java:106\"\n    details:\n      new: 107\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/Main.java:106\"\n    details:\n      new: 107\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: named-block-added\n    scope: \"src/Main.java[Main]\"\n    details:\n      old: 79\n      lines: +3\n      new: 80\n      text: \"    static int shifted(int n) {\\n        return n + 1;\\n    }\"\n      category: \"method\"\n      name: \"shifted\"\n"
@@ -82,7 +82,7 @@ fn classifies_the_java_sample() {
         "  - type: import-moved\n    scope: \"src/Main.java:121\"\n    details:\n      new: 146\n      oldPath: \"old.pkg.Item\"\n      newPath: \"new.place.Item\"\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: expression-changed\n    scope: \"src/Main.java:125\"\n    details:\n      new: 150\n      oldtext: \";\"\n      newtext: \".trim();\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"src/Main.java:125\"\n    details:\n      new: 150\n      oldtext: \";\"\n      newtext: \".trim();\"\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: named-block-added\n    scope: \"src/Main.java[Main]\"\n    details:\n      old: 128\n      lines: +4\n      new: 153\n      text: \"    @wrap(item)\\n    static int wrapped() {\\n        return 7;\\n    }\"\n      category: \"method\"\n      name: \"wrapped\"\n"

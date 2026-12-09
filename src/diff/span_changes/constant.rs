@@ -25,6 +25,7 @@ use crate::dialect::{dialect_for_path, Dialect};
 pub(crate) struct IntegerConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) occurrence: usize,
     /// The byte offset where this integer starts on the old line.
     pub(crate) position: usize,
@@ -76,8 +77,8 @@ pub(crate) fn integer_constant(
 ///
 /// `occurrence` is the 1-based index among maximal digit sequences. The text
 /// of that integer, including a unary minus when the dialect counts it, has
-/// to be `old_value`. A missing sequence is an error, so apply does not write
-/// a different edit.
+/// to be `old_value`. A missing sequence is an error.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replace_integer(
     path: &str,
     line: &str,
@@ -99,6 +100,7 @@ pub(crate) fn replace_integer(
 /// of that integer, including a unary minus when the dialect counts it, has
 /// to be `old_value`. The range is the whole constant, including digits that
 /// the old and new values share.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn integer_range(
     path: &str,
     line: &str,
@@ -125,6 +127,32 @@ pub(crate) fn integer_range(
     Ok((start, run.end))
 }
 
+/// Every integer on `line` whose text is `old_value`.
+///
+/// The range is the whole constant, including a unary minus when that minus
+/// belongs to the number. A file with no dialect is an error.
+pub(crate) fn integer_matches(
+    path: &str,
+    line: &str,
+    old_value: &str,
+) -> Result<Vec<(usize, usize)>, String> {
+    let Some(dialect) = dialect_for_path(path) else {
+        return Err(format!("{path} has no dialect"));
+    };
+    let mut found = Vec::new();
+    for run in digit_runs(dialect, line) {
+        let start = if continues_identifier(dialect, line, run.digits) {
+            run.digits
+        } else {
+            run.signed
+        };
+        if &line[start..run.end] == old_value {
+            found.push((start, run.end));
+        }
+    }
+    Ok(found)
+}
+
 /// Whether `text` is an integer constant, optionally signed.
 ///
 /// A sign is one leading `-`. Spaces or tabs may sit between that minus and
@@ -146,6 +174,7 @@ pub(crate) fn is_integer(text: &str) -> bool {
 pub(crate) struct BooleanConstant {
     pub(crate) old_value: String,
     pub(crate) new_value: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) occurrence: usize,
     /// The byte offset where this value starts on the old line.
     pub(crate) position: usize,
@@ -188,8 +217,8 @@ pub(crate) fn boolean_constant(
 /// Replaces one boolean constant on `line`.
 ///
 /// `occurrence` is the 1-based index among the dialect's boolean values.
-/// The text of that value has to be `old_value`. A missing value is an
-/// error, so apply does not write a different edit.
+/// The text of that value has to be `old_value`. A missing value is an error.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn replace_boolean(
     path: &str,
     line: &str,
@@ -210,6 +239,7 @@ pub(crate) fn replace_boolean(
 /// `occurrence` is the 1-based index among the dialect's boolean values.
 /// The text of that value has to be `old_value`. The range is the whole
 /// value, including letters that the old and new values share.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn boolean_range(
     path: &str,
     line: &str,
@@ -229,6 +259,24 @@ pub(crate) fn boolean_range(
         return Err(format!("boolean {old_value} does not occur"));
     }
     Ok((start, end))
+}
+
+/// Every boolean value on `line` whose text is `old_value`.
+///
+/// A file with no dialect is an error. A dialect that lists no booleans
+/// reports none.
+pub(crate) fn boolean_matches(
+    path: &str,
+    line: &str,
+    old_value: &str,
+) -> Result<Vec<(usize, usize)>, String> {
+    let Some(dialect) = dialect_for_path(path) else {
+        return Err(format!("{path} has no dialect"));
+    };
+    Ok(boolean_tokens(dialect, line)
+        .into_iter()
+        .filter(|(start, end)| &line[*start..*end] == old_value)
+        .collect())
 }
 
 /// Whether `text` is a boolean value for the file at `path`.

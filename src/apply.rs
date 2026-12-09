@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use crate::change::{Change, ChangeList, LinePlan};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
 use crate::filesystem::{path_inside, FileSystem};
-use crate::semdif::{parse_changes, read_document, read_span_scopes};
+use crate::semdif::{parse_changes, read_document};
 
 /// Edits `source` so it gains the changes recorded in `semdif`.
 ///
@@ -43,8 +43,7 @@ pub(crate) fn apply_document(
     source: &Path,
     ignore_hash: bool,
 ) -> Result<(), String> {
-    let mut changes = parse_changes(document)?;
-    read_span_scopes(fs, source, &mut changes);
+    let changes = parse_changes(document)?;
     let mut applied_content = BTreeSet::new();
     for change in &changes {
         if let Some(content) = change.content() {

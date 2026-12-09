@@ -93,16 +93,12 @@ pub(crate) fn record(
         Some(Classification::Constant {
             old_value,
             new_value,
-            occurrence,
+            ..
         }) => {
-            changes.add(ConstantChanged::new(
-                lines_of(file, old, old)?,
-                new,
-                old_value,
-                new_value,
-                occurrence,
-                span.original_start,
-            ));
+            changes.add(
+                ConstantChanged::new(lines_of(file, old, old)?, new, old_value, new_value)
+                    .at(span.original_start),
+            );
             Ok(true)
         }
         Some(Classification::Rename { oldname, newname }) => {
@@ -630,6 +626,7 @@ enum LinePart {
     Constant {
         old_value: String,
         new_value: String,
+        #[cfg_attr(not(test), allow(dead_code))]
         occurrence: usize,
         position: usize,
     },
@@ -639,6 +636,7 @@ enum LinePart {
     Expression {
         old_text: String,
         new_text: String,
+        #[cfg_attr(not(test), allow(dead_code))]
         occurrence: usize,
         position: usize,
     },
@@ -656,14 +654,12 @@ struct Slot {
     kept: Option<LinePart>,
 }
 
-/// The old text, the new text, and which copy of the old text on the line changed.
+/// The old text, the new text, and where that text starts on the old line.
 ///
-/// `occurrence` counts non-overlapping copies of the old text, starting at 1.
-/// `position` is the byte offset where the old text starts on the old line.
+/// `position` is the byte offset of the old text.
 pub(crate) struct ExpressionChange {
     pub(crate) old_text: String,
     pub(crate) new_text: String,
-    pub(crate) occurrence: usize,
     pub(crate) position: usize,
 }
 
@@ -677,8 +673,8 @@ pub(crate) fn expression_change(
     let [LinePart::Expression {
         old_text,
         new_text,
-        occurrence,
         position,
+        ..
     }] = parts.as_slice()
     else {
         return None;
@@ -686,7 +682,6 @@ pub(crate) fn expression_change(
     Some(ExpressionChange {
         old_text: old_text.clone(),
         new_text: new_text.clone(),
-        occurrence: *occurrence,
         position: *position,
     })
 }
@@ -750,22 +745,18 @@ fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
         LinePart::Constant {
             old_value,
             new_value,
-            occurrence,
             position,
+            ..
         } => {
-            changes.add(ConstantChanged::new(
-                span, new, old_value, new_value, occurrence, position,
-            ));
+            changes.add(ConstantChanged::new(span, new, old_value, new_value).at(position));
         }
         LinePart::Expression {
             old_text,
             new_text,
-            occurrence,
             position,
+            ..
         } => {
-            changes.add(ExpressionChanged::new(
-                span, new, old_text, new_text, occurrence, position,
-            ));
+            changes.add(ExpressionChanged::new(span, new, old_text, new_text).at(position));
         }
     }
 }
@@ -1041,14 +1032,22 @@ fn text_occurrence(line: &str, text: &str, start: usize) -> Option<usize> {
 
 /// The byte range of the `occurrence`th non-overlapping copy of `text`.
 ///
-/// `occurrence` is 1-based. Apply and classification share this search, so
-/// the copy that was recorded is the copy that is replaced.
+/// `occurrence` is 1-based. Zero has no copy.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn nth_range(line: &str, text: &str, occurrence: usize) -> Option<(usize, usize)> {
-    if occurrence == 0 {
-        return None;
-    }
-    let start = *occurrence_starts(line, text).get(occurrence - 1)?;
-    Some((start, start + text.len()))
+    text_ranges(line, text)
+        .get(occurrence.wrapping_sub(1))
+        .copied()
+}
+
+/// Every non-overlapping copy of `text` on `line`.
+///
+/// The end is the byte just past that copy. An empty `text` has no copies.
+pub(crate) fn text_ranges(line: &str, text: &str) -> Vec<(usize, usize)> {
+    occurrence_starts(line, text)
+        .into_iter()
+        .map(|start| (start, start + text.len()))
+        .collect()
 }
 
 /// The start of each non-overlapping copy of `text`.

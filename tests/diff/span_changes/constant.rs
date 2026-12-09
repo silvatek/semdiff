@@ -14,10 +14,10 @@ fn records_an_integer_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n      occurrence: 1\n      position: 12\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"42\"\n"
     ));
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldtext: \"1\"\n      newtext: \"2\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldtext: \"1\"\n      newtext: \"2\"\n"
     ));
     assert!(document.contains(
         "  - type: line-modified\n    scope: \"src/main.rs\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"    // 2\"\n      isComment: true\n"
@@ -49,13 +49,13 @@ fn records_a_boolean_constant_change() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n      occurrence: 1\n      position: 12\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"true\"\n      newvalue: \"false\"\n"
     ));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/main.rs:3-4\"\n    details:\n      oldname: \"true\"\n      newname: \"false\"\n"
     ));
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"calc.py:1\"\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n      occurrence: 1\n      position: 7\n"
+        "  - type: constant-changed\n    scope: \"calc.py:1\"\n    details:\n      new: 1\n      oldvalue: \"True\"\n      newvalue: \"False\"\n"
     ));
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/main.c:1\"\n    details:\n      new: 1\n      oldname: \"true\"\n      newname: \"false\"\n"
@@ -68,7 +68,7 @@ fn records_a_boolean_constant_change() {
 }
 
 #[test]
-fn repeated_constants_name_their_characters_and_keep_position() {
+fn repeated_constants_name_their_characters() {
     let tree = Tree::new();
     let before = "fn main() {\n    let café = 1 + 2;\n    let n = 1 + x;\n    let only = 7;\n}\n";
     let after = "fn main() {\n    let café = 3 + 4;\n    let n = 2 + y;\n    let only = 8;\n}\n";
@@ -80,13 +80,13 @@ fn repeated_constants_name_their_characters_and_keep_position() {
 
     assert!(
         document.contains(
-            "  - type: constant-changed\n    scope: \"src/main.rs:2(15-16)\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n      occurrence: 1\n      position: 16\n"
+            "  - type: constant-changed\n    scope: \"src/main.rs:2(15-16)\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "  - type: constant-changed\n    scope: \"src/main.rs:2(19-20)\"\n    details:\n      new: 2\n      oldvalue: \"2\"\n      newvalue: \"4\"\n      occurrence: 2\n      position: 20\n"
+            "  - type: constant-changed\n    scope: \"src/main.rs:2(19-20)\"\n    details:\n      new: 2\n      oldvalue: \"2\"\n      newvalue: \"4\"\n"
         ),
         "{document}"
     );

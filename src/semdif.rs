@@ -7,10 +7,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    disambiguate_file, Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted,
-    ExpressionChanged, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed,
-    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, NamedBlockAdded,
-    NamedBlockRemoved, Scope, ScopeKind, WhitespaceAdded, WhitespaceRemoved,
+    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
+    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
+    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
+    WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -453,34 +453,6 @@ pub(crate) fn parse_changes(document: &str) -> Result<ChangeList, String> {
     Ok(found)
 }
 
-/// Turns recorded byte positions into character scopes when a line is ambiguous.
-///
-/// `occurrence` and `position` stay on the record. One change of a kind keeps
-/// the line. A file that cannot be read is left unchanged. `root` is the old
-/// source the semdif was read against.
-pub(crate) fn read_span_scopes(fs: &dyn FileSystem, root: &Path, changes: &mut ChangeList) {
-    let mut files = BTreeSet::new();
-    for change in &*changes {
-        let scope = change.scope();
-        if scope.is_single() && scope.start() > 0 {
-            files.insert(scope.path().to_string());
-        }
-    }
-    for path in files {
-        let Ok(full) = crate::filesystem::path_inside(root, &path) else {
-            continue;
-        };
-        let Ok(bytes) = fs.read(&full) else {
-            continue;
-        };
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        let lines = crate::diff::split_text(text).lines;
-        disambiguate_file(changes, &path, &lines);
-    }
-}
-
 /// Fields of one change record, gathered before its kind is known.
 struct PartialChange {
     scope: String,
@@ -732,16 +704,13 @@ fn parse_identifier_renamed(
     let parsed = Scope::parse(&scope)?;
     match parsed.kind() {
         ScopeKind::Span { .. } | ScopeKind::Lines { .. } => {
-            let (new, position) = if parsed.is_single() {
-                (
-                    Some(required_line(&fields, "new", "identifier-renamed")?),
-                    Some(required_offset(&fields, "position", "identifier-renamed")?),
-                )
+            let new = if parsed.is_single() {
+                Some(required_line(&fields, "new", "identifier-renamed")?)
             } else {
-                (None, None)
+                None
             };
             changes.add(IdentifierRenamed::recorded(
-                parsed, new, oldname, newname, position,
+                parsed, new, oldname, newname, None,
             ));
         }
         ScopeKind::Global | ScopeKind::Directory => {
@@ -812,8 +781,6 @@ fn parse_constant_changed(
         required_line(&fields, "new", "constant-changed")?,
         old_value,
         new_value,
-        required_line(&fields, "occurrence", "constant-changed")?,
-        required_offset(&fields, "position", "constant-changed")?,
     ));
     Ok(())
 }
@@ -837,8 +804,6 @@ fn parse_expression_changed(
         required_line(&fields, "new", "expression-changed")?,
         old_text,
         new_text,
-        required_line(&fields, "occurrence", "expression-changed")?,
-        required_offset(&fields, "position", "expression-changed")?,
     ));
     Ok(())
 }
@@ -1196,44 +1161,34 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 #[cfg(test)]
 mod tests {
     use super::{header_document, parse_changes, parse_preamble, scope_for_named_block};
-    use crate::change::{disambiguate_file, Scope, ScopeKind};
+    use crate::change::{
+        disambiguate_file, ChangeList, ConstantChanged, IdentifierRenamed, Scope, ScopeKind,
+    };
 
     #[test]
-    fn reading_turns_occurrence_and_position_into_a_character_scope() {
+    fn a_span_scope_round_trips_and_old_place_fields_are_ignored() {
         let document = "\
 changes:
   - type: constant-changed
-    scope: \"src/main.rs:1\"
+    scope: \"src/main.rs:1(15-16)\"
     details:
       new: 1
       oldvalue: \"1\"
       newvalue: \"3\"
-      occurrence: 1
-      position: 16
   - type: constant-changed
-    scope: \"src/main.rs:1\"
+    scope: \"src/main.rs:1(19-20)\"
     details:
       new: 1
       oldvalue: \"2\"
       newvalue: \"4\"
-      occurrence: 2
-      position: 20
   - type: constant-changed
     scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"7\"
       newvalue: \"8\"
-      occurrence: 1
-      position: 15
 ";
-        let mut changes = parse_changes(document).expect("constants");
-        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
-        let lines = vec![
-            "    let café = 1 + 2;".to_string(),
-            "    let only = 7;".to_string(),
-        ];
-        disambiguate_file(&mut changes, "src/main.rs", &lines);
+        let changes = parse_changes(document).expect("constants");
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(15-16)");
         assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(19-20)");
         assert_eq!(changes[2].scope().as_str(), "src/main.rs:2");
@@ -1249,17 +1204,60 @@ changes:
         assert_eq!(changes[0].scope().start(), 1);
         assert_eq!(changes[0].scope().end(), 1);
         assert!(matches!(changes[2].scope().kind(), ScopeKind::Lines { .. }));
+        assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         changes[0].write_details(&mut details);
-        assert!(details.contains("occurrence: 1\n"), "{details}");
-        assert!(details.contains("position: 16\n"), "{details}");
-        changes[1].write_details(&mut details);
-        assert!(details.contains("position: 20\n"), "{details}");
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
+
+        let with_old_fields = "\
+changes:
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"1\"
+      newvalue: \"3\"
+      occurrence: 1
+      position: 16
+";
+        let changes = parse_changes(with_old_fields).expect("old place fields");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
     }
 
     #[test]
-    fn a_one_line_rename_stores_where_it_starts() {
-        let missing = "\
+    fn repeated_constants_name_characters_from_where_they_start() {
+        let line = Scope::line("src/main.rs", 1);
+        let mut changes = ChangeList::new();
+        changes.add(ConstantChanged::new(line.clone(), 1, "1".to_string(), "3".to_string()).at(16));
+        changes.add(ConstantChanged::new(line.clone(), 1, "2".to_string(), "4".to_string()).at(20));
+        changes.add(
+            ConstantChanged::new(
+                Scope::line("src/main.rs", 2),
+                2,
+                "7".to_string(),
+                "8".to_string(),
+            )
+            .at(15),
+        );
+        let lines = vec![
+            "    let café = 1 + 2;".to_string(),
+            "    let only = 7;".to_string(),
+        ];
+        disambiguate_file(&mut changes, "src/main.rs", &lines);
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(15-16)");
+        assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(19-20)");
+        assert_eq!(changes[2].scope().as_str(), "src/main.rs:2");
+    }
+
+    #[test]
+    fn a_one_line_rename_needs_no_position() {
+        let document = "\
 changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
@@ -1268,11 +1266,28 @@ changes:
       oldname: \"foo\"
       newname: \"bar\"
 ";
-        let message = match parse_changes(missing) {
-            Err(message) => message,
-            Ok(_) => panic!("a one-line rename without a position was accepted"),
-        };
-        assert!(message.contains("missing position"), "{message}");
+        let changes = parse_changes(document).expect("rename");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("position"), "{details}");
+
+        let with_position = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"foo\"
+      newname: \"bar\"
+      position: 0
+";
+        let changes = parse_changes(with_position).expect("position is ignored");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("position"), "{details}");
 
         let range = "\
 changes:
@@ -1282,27 +1297,25 @@ changes:
       oldname: \"foo\"
       newname: \"bar\"
 ";
-        let changes = parse_changes(range).expect("a run of lines has no position");
+        let changes = parse_changes(range).expect("a run of lines");
         assert_eq!(changes[0].covered(), None);
 
-        let repeated = "\
-changes:
-  - type: identifier-renamed
-    scope: \"src/main.rs:1\"
-    details:
-      new: 1
-      oldname: \"foo\"
-      newname: \"bar\"
-      position: 0
-  - type: identifier-renamed
-    scope: \"src/main.rs:1\"
-    details:
-      new: 1
-      oldname: \"foo\"
-      newname: \"baz\"
-      position: 4
-";
-        let mut changes = parse_changes(repeated).expect("renames");
+        let line = Scope::line("src/main.rs", 1);
+        let mut changes = ChangeList::new();
+        changes.add(IdentifierRenamed::new(
+            line.clone(),
+            1,
+            "foo".to_string(),
+            "bar".to_string(),
+            0,
+        ));
+        changes.add(IdentifierRenamed::new(
+            line,
+            1,
+            "foo".to_string(),
+            "baz".to_string(),
+            4,
+        ));
         disambiguate_file(&mut changes, "src/main.rs", &["foo foo".to_string()]);
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(0-3)");
         assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(4-7)");
@@ -1464,17 +1477,16 @@ changes:
       new: 2
       oldvalue: \"1\"
       newvalue: \"42\"
-      occurrence: 1
-      position: 8
 ";
         let changes = parse_changes(document).expect("constant");
         assert_eq!(changes[0].kind(), "constant-changed");
+        assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         changes[0].write_details(&mut details);
         assert!(details.contains("oldvalue: \"1\"\n"), "{details}");
         assert!(details.contains("newvalue: \"42\"\n"), "{details}");
-        assert!(details.contains("occurrence: 1\n"), "{details}");
-        assert!(details.contains("position: 8\n"), "{details}");
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
 
         let invalid = "\
 changes:
@@ -1484,7 +1496,6 @@ changes:
       new: 2
       oldvalue: \"1a\"
       newvalue: \"42\"
-      occurrence: 1
 ";
         let message = match parse_changes(invalid) {
             Err(message) => message,
@@ -1500,8 +1511,6 @@ changes:
       new: 2
       oldvalue: \"-1\"
       newvalue: \"-2\"
-      occurrence: 1
-      position: 8
 ";
         let changes = parse_changes(negative).expect("negative integer");
         let mut details = String::new();
@@ -1516,7 +1525,6 @@ changes:
       new: 2
       oldvalue: \"--1\"
       newvalue: \"2\"
-      occurrence: 1
 ";
         let message = match parse_changes(operator) {
             Err(message) => message,
@@ -1532,8 +1540,6 @@ changes:
       new: 2
       oldvalue: \"true\"
       newvalue: \"false\"
-      occurrence: 1
-      position: 4
 ";
         let changes = parse_changes(boolean).expect("boolean");
         let mut details = String::new();
@@ -1549,8 +1555,6 @@ changes:
       new: 1
       oldvalue: \"True\"
       newvalue: \"False\"
-      occurrence: 1
-      position: 4
 ";
         parse_changes(python).expect("python boolean");
 
@@ -1562,7 +1566,6 @@ changes:
       new: 2
       oldvalue: \"true\"
       newvalue: \"false\"
-      occurrence: 1
 ";
         let message = match parse_changes(c_name) {
             Err(message) => message,
@@ -1578,7 +1581,6 @@ changes:
       new: 2
       oldvalue: \"True\"
       newvalue: \"False\"
-      occurrence: 1
 ";
         let message = match parse_changes(rust_python) {
             Err(message) => message,
@@ -1597,12 +1599,10 @@ changes:
       new: 4
       oldtext: \"return None;\"
       newtext: \"return Ok(None);\"
-      occurrence: 1
-      position: 11
 ";
         let changes = parse_changes(document).expect("expression");
         assert_eq!(changes[0].kind(), "expression-changed");
-        assert_eq!(changes[0].covered(), Some((11, 23)));
+        assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         changes[0].write_details(&mut details);
         assert!(details.contains("oldtext: \"return None;\"\n"), "{details}");
@@ -1610,10 +1610,10 @@ changes:
             details.contains("newtext: \"return Ok(None);\"\n"),
             "{details}"
         );
-        assert!(details.contains("occurrence: 1\n"), "{details}");
-        assert!(details.contains("position: 11\n"), "{details}");
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
 
-        let missing = "\
+        let with_position = "\
 changes:
   - type: expression-changed
     scope: \"src/main.rs:4\"
@@ -1622,29 +1622,15 @@ changes:
       oldtext: \"None\"
       newtext: \"Ok(None)\"
       occurrence: 1
+      position: 11
 ";
-        let message = match parse_changes(missing) {
-            Err(message) => message,
-            Ok(_) => panic!("a missing position was accepted"),
-        };
-        assert!(message.contains("missing position"), "{message}");
-
-        let invalid = "\
-changes:
-  - type: expression-changed
-    scope: \"src/main.rs:4\"
-    details:
-      new: 4
-      oldtext: \"None\"
-      newtext: \"Ok(None)\"
-      occurrence: 1
-      position: start
-";
-        let message = match parse_changes(invalid) {
-            Err(message) => message,
-            Ok(_) => panic!("an invalid position was accepted"),
-        };
-        assert!(message.contains("invalid position start"), "{message}");
+        let changes = parse_changes(with_position).expect("old place fields");
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:4");
+        assert_eq!(changes[0].covered(), None);
+        let mut details = String::new();
+        changes[0].write_details(&mut details);
+        assert!(!details.contains("occurrence"), "{details}");
+        assert!(!details.contains("position"), "{details}");
 
         let range = "\
 changes:
@@ -1654,7 +1640,6 @@ changes:
       new: 1
       oldtext: \"None\"
       newtext: \"Ok(None)\"
-      occurrence: 1
 ";
         let message = match parse_changes(range) {
             Err(message) => message,
@@ -1670,7 +1655,6 @@ changes:
       new: 1
       oldtext: \"None\"
       newtext: \"Ok(None)\"
-      occurrence: 1
 ";
         let message = match parse_changes(directory) {
             Err(message) => message,
@@ -1689,7 +1673,6 @@ changes:
       new: 1
       oldtext: \"\"
       newtext: \"Ok(\"
-      occurrence: 1
 ";
         let message = match parse_changes(empty) {
             Err(message) => message,
