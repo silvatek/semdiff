@@ -9,10 +9,13 @@
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters};
 
 /// The old and new spelling of one renamed identifier.
+///
+/// `position` is the byte offset where the old name starts on the old line.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Rename {
     pub(crate) oldname: String,
     pub(crate) newname: String,
+    pub(crate) position: usize,
 }
 
 /// The identifier rename on this line, when the whole edit is that one name.
@@ -28,7 +31,11 @@ pub(crate) fn identifier_rename(path: &str, old_line: &str, new_line: &str) -> O
     let super::Classification::Rename { oldname, newname } = super::classify(path, span)? else {
         return None;
     };
-    Some(Rename { oldname, newname })
+    Some(Rename {
+        oldname,
+        newname,
+        position: span.original_start,
+    })
 }
 
 /// Replaces the one occurrence of `oldname` on this line.

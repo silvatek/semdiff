@@ -111,6 +111,7 @@ pub(crate) fn record(
                 new,
                 oldname,
                 newname,
+                span.original_start,
             ));
             Ok(true)
         }
@@ -616,7 +617,13 @@ fn integer_atom<'a>(line: &'a str, token: &IntegerToken) -> Atom<'a> {
 #[derive(Clone, Debug)]
 enum LinePart {
     /// One identifier whose old name occurs once.
-    Rename { oldname: String, newname: String },
+    ///
+    /// `position` is the byte offset where that name starts on the old line.
+    Rename {
+        oldname: String,
+        newname: String,
+        position: usize,
+    },
     /// One integer or boolean spelling.
     ///
     /// `position` is the byte offset where that constant starts on the old line.
@@ -731,8 +738,14 @@ fn line_parts(path: &str, old_line: &str, new_line: &str) -> Option<Vec<LinePart
 /// Adds one span record at `new` on `span`.
 fn add_part(changes: &mut ChangeList, span: Scope, new: usize, part: LinePart) {
     match part {
-        LinePart::Rename { oldname, newname } => {
-            changes.add(IdentifierRenamed::new(span, new, oldname, newname));
+        LinePart::Rename {
+            oldname,
+            newname,
+            position,
+        } => {
+            changes.add(IdentifierRenamed::new(
+                span, new, oldname, newname, position,
+            ));
         }
         LinePart::Constant {
             old_value,
@@ -799,7 +812,11 @@ fn slots_between(
 /// `position` is the byte offset where that span starts on the old line.
 fn kept_part(classification: Classification, position: usize) -> LinePart {
     match classification {
-        Classification::Rename { oldname, newname } => LinePart::Rename { oldname, newname },
+        Classification::Rename { oldname, newname } => LinePart::Rename {
+            oldname,
+            newname,
+            position,
+        },
         Classification::Constant {
             old_value,
             new_value,
@@ -2347,13 +2364,20 @@ mod tests {
                 [
                     LinePart::Rename {
                         oldname: path,
-                        newname: file
+                        newname: file,
+                        position: path_at,
                     },
                     LinePart::Rename {
                         oldname: method,
-                        newname: clone
+                        newname: clone,
+                        position: method_at,
                     }
-                ] if path == "path" && file == "file" && method == "to_string" && clone == "clone"
+                ] if path == "path"
+                    && file == "file"
+                    && method == "to_string"
+                    && clone == "clone"
+                    && *path_at == 0
+                    && *method_at == 5
             ),
             "{parts:?}"
         );
@@ -2371,7 +2395,11 @@ mod tests {
                     occurrence,
                     position: _,
                 } => (old_text.as_str(), new_text.clone(), *occurrence),
-                LinePart::Rename { oldname, newname } => (oldname.as_str(), newname.clone(), 1),
+                LinePart::Rename {
+                    oldname,
+                    newname,
+                    position: _,
+                } => (oldname.as_str(), newname.clone(), 1),
                 LinePart::Constant {
                     old_value,
                     new_value,

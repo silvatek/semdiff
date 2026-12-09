@@ -20,9 +20,23 @@ pub(crate) enum ScopeKind {
     File,
     /// A change inside a named block. `name` is that block.
     Block { file: String, name: String },
-    /// Old lines of one file. `start` and `end` are 1-based lines in the old file.
+    /// Old lines of one file.
+    ///
+    /// `start` and `end` are 1-based lines. One line has the same start and end.
     Lines {
         file: String,
+        start: usize,
+        end: usize,
+    },
+    /// Characters on one old line.
+    ///
+    /// `line` is that 1-based line. `start` is where the text starts and
+    /// `end` is the character just past it. Both count one Rust `char`. A
+    /// span is one line, not a range of lines. It is used when the line
+    /// alone does not say which change.
+    Span {
+        file: String,
+        line: usize,
         start: usize,
         end: usize,
     },
@@ -91,6 +105,22 @@ impl Scope {
         }
     }
 
+    /// The characters from `start` up to `end` on the old `line` of `path`.
+    ///
+    /// `start` is where the text starts. `end` is the character just past the
+    /// text. Both count one Rust `char`, not a byte. The scope is one line.
+    pub(crate) fn span(path: &str, line: usize, start: usize, end: usize) -> Self {
+        Scope {
+            scope_str: format!("{path}:{line}({start}-{end})"),
+            kind: ScopeKind::Span {
+                file: path.to_string(),
+                line,
+                start,
+                end,
+            },
+        }
+    }
+
     /// The semdif text for this scope.
     pub(crate) fn as_str(&self) -> &str {
         &self.scope_str
@@ -104,7 +134,9 @@ impl Scope {
     /// The path this scope names.
     pub(crate) fn path(&self) -> &str {
         match &self.kind {
-            ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => file,
+            ScopeKind::Block { file, .. }
+            | ScopeKind::Lines { file, .. }
+            | ScopeKind::Span { file, .. } => file,
             ScopeKind::Global | ScopeKind::Directory | ScopeKind::File => &self.scope_str,
         }
     }
@@ -129,31 +161,49 @@ impl Scope {
         }
     }
 
-    /// The first old line, when this scope names lines.
+    /// The first old line this scope names.
     ///
-    /// A scope with no lines reports 0.
+    /// A span names one line, so this is that line. A scope with no line reports 0.
     pub(crate) fn start(&self) -> usize {
         match &self.kind {
             ScopeKind::Lines { start, .. } => *start,
+            ScopeKind::Span { line, .. } => *line,
             _ => 0,
         }
     }
 
-    /// The last old line, when this scope names lines.
+    /// The last old line this scope names.
     ///
-    /// A scope with no lines reports 0. A single line has the same start and end.
+    /// A span names one line, so this is that line, not a range. A scope with
+    /// no line reports 0. A single line has the same start and end.
     pub(crate) fn end(&self) -> usize {
         match &self.kind {
             ScopeKind::Lines { end, .. } => *end,
+            ScopeKind::Span { line, .. } => *line,
             _ => 0,
         }
     }
 
     /// Whether this scope names exactly one old line.
+    ///
+    /// A span does. A line scope does when its start and end are that line.
     pub(crate) fn is_single(&self) -> bool {
         match &self.kind {
             ScopeKind::Lines { start, end, .. } => start == end,
+            ScopeKind::Span { .. } => true,
             _ => false,
+        }
+    }
+
+    /// The characters this span names.
+    ///
+    /// `start` is where the text starts. `end` is the character just past the
+    /// text. A line scope has none.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn character_range(&self) -> Option<(usize, usize)> {
+        match &self.kind {
+            ScopeKind::Span { start, end, .. } => Some((*start, *end)),
+            _ => None,
         }
     }
 
@@ -178,6 +228,24 @@ impl Scope {
         }
     }
 
+    /// This one old line tightened to a span from `start` up to `end`.
+    ///
+    /// `start` is where the text starts. `end` is the character just past the
+    /// text. Both count one Rust `char`. A scope that is not one old line is
+    /// returned unchanged as the error.
+    pub(crate) fn at_span(&self, start: usize, end: usize) -> Result<Scope, &Scope> {
+        match &self.kind {
+            ScopeKind::Lines {
+                start: line,
+                end: line_end,
+                ..
+            } if line == line_end && end >= start => {
+                Ok(Scope::span(self.path(), *line, start, end))
+            }
+            _ => Err(self),
+        }
+    }
+
     /// The compare error when `operation` cannot tighten this scope.
     ///
     /// The message names that operation, the scope text, and its [`ScopeKind`].
@@ -188,15 +256,20 @@ impl Scope {
             ScopeKind::File => "file",
             ScopeKind::Block { .. } => "named block",
             ScopeKind::Lines { .. } => "line span",
+            ScopeKind::Span { .. } => "span",
         };
         format!("cannot {operation}: scope {self} is a {kind}")
     }
 
     /// The scope written as `text`.
     ///
-    /// A line span is old lines. A bracketed name is a named block. Any other
-    /// path is a directory, and `.` is the whole tree. An empty path is an error.
+    /// A span is the characters on one old line. A line scope is old lines.
+    /// A bracketed name is a named block. Any other path is a directory, and
+    /// `.` is the whole tree. An empty path is an error.
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
+        if is_span(text) {
+            return parse_span(text);
+        }
         if is_lines(text) {
             return parse_lines(text);
         }
@@ -212,6 +285,7 @@ impl Scope {
         match &self.kind {
             ScopeKind::Global => Scope::global(),
             ScopeKind::Directory | ScopeKind::File => containing_directory(&self.scope_str),
+            ScopeKind::Span { file, line, .. } => Scope::line(file, *line),
             ScopeKind::Block { file, .. } | ScopeKind::Lines { file, .. } => Scope::file(file),
         }
     }
@@ -298,6 +372,63 @@ pub(crate) fn parse_directory(scope: &str) -> Result<Scope, String> {
     Ok(Scope::directory(scope))
 }
 
+/// Whether `scope` is written as characters on one old line.
+///
+/// A line of zero, or a range whose end comes first, still has this form.
+/// [`parse_span`] rejects that text. A range of lines does not have this form.
+fn is_span(scope: &str) -> bool {
+    let Some((_, rest)) = scope.rsplit_once(':') else {
+        return false;
+    };
+    let Some((line, range)) = rest.split_once('(') else {
+        return false;
+    };
+    let Some(range) = range.strip_suffix(')') else {
+        return false;
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return false;
+    };
+    is_digits(line) && is_digits(start) && is_digits(end)
+}
+
+/// Characters on one old line.
+///
+/// The line is 1-based. `start` and `end` count Rust characters, and the end
+/// is not before the start. `start` may be 0. The scope is not a range of lines.
+fn parse_span(scope: &str) -> Result<Scope, String> {
+    let Some((path, rest)) = scope.rsplit_once(':') else {
+        return Err(span_scope_error(scope));
+    };
+    if path.is_empty() {
+        return Err(span_scope_error(scope));
+    }
+    let Some((line, range)) = rest.split_once('(') else {
+        return Err(span_scope_error(scope));
+    };
+    let Some(range) = range.strip_suffix(')') else {
+        return Err(span_scope_error(scope));
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return Err(span_scope_error(scope));
+    };
+    let line = line_number(line).ok_or_else(|| span_scope_error(scope))?;
+    let start = character_offset(start).ok_or_else(|| span_scope_error(scope))?;
+    let end = character_offset(end).ok_or_else(|| span_scope_error(scope))?;
+    if end < start {
+        return Err(span_scope_error(scope));
+    }
+    Ok(Scope::span(path, line, start, end))
+}
+
+fn character_offset(text: &str) -> Option<usize> {
+    text.parse::<usize>().ok()
+}
+
+fn span_scope_error(scope: &str) -> String {
+    format!("span scope must be path:line(start-end), not {scope}")
+}
+
 fn parse_line_span(lines: &str) -> Option<(usize, usize)> {
     let (start, end) = if let Some((start, end)) = lines.split_once('-') {
         (line_number(start)?, line_number(end)?)
@@ -337,7 +468,7 @@ fn is_digits(text: &str) -> bool {
 }
 
 fn lines_scope_error(scope: &str) -> String {
-    format!("span scope must be path:line or path:start-end, not {scope}")
+    format!("line scope must be path:line or path:start-end, not {scope}")
 }
 
 #[cfg(test)]
@@ -442,8 +573,54 @@ mod tests {
         ));
         assert_eq!(Scope::parse("src").unwrap(), Scope::directory("src"));
         assert_eq!(Scope::parse(".").unwrap(), Scope::global());
+        assert!(matches!(
+            Scope::parse("src/main.rs:2(4-19)").unwrap().kind(),
+            ScopeKind::Span {
+                line: 2,
+                start: 4,
+                end: 19,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Scope::parse("src/main.rs:2-4").unwrap().kind(),
+            ScopeKind::Lines { .. }
+        ));
         assert!(Scope::parse("src/main.rs:0").is_err());
         assert!(Scope::parse("").is_err());
+    }
+
+    #[test]
+    fn a_character_scope_names_the_characters_on_one_old_line() {
+        let scope = Scope::parse("src/main.rs:2(4-19)").unwrap();
+        assert_eq!(scope, Scope::span("src/main.rs", 2, 4, 19));
+        assert_eq!(scope.path(), "src/main.rs");
+        assert_eq!(scope.start(), 2);
+        assert_eq!(scope.end(), 2);
+        assert!(scope.is_single());
+        assert_eq!(scope.character_range(), Some((4, 19)));
+        assert_eq!(scope.parent(), Scope::line("src/main.rs", 2));
+        assert!(matches!(scope.kind(), ScopeKind::Span { .. }));
+
+        let at_start = Scope::parse("src/main.rs:2(0-3)").unwrap();
+        assert_eq!(at_start.character_range(), Some((0, 3)));
+        let empty = Scope::parse("weird:name.rs:2(4-4)").unwrap();
+        assert_eq!(empty.path(), "weird:name.rs");
+        assert_eq!(empty.character_range(), Some((4, 4)));
+        assert_eq!(
+            Scope::parse("src/main.rs:2(04-019)").unwrap().as_str(),
+            "src/main.rs:2(4-19)"
+        );
+
+        assert!(Scope::parse("src/main.rs:0(1-2)").is_err());
+        assert!(Scope::parse("src/main.rs:2(5-4)").is_err());
+        assert!(Scope::parse(":2(1-2)").is_err());
+        assert!(!is_lines("src/main.rs:2(4-19)"));
+        assert_eq!(
+            Scope::parse("src/main.rs:2").unwrap().character_range(),
+            None
+        );
+        assert_eq!(Scope::line("src/main.rs", 2).as_str(), "src/main.rs:2");
     }
 
     #[test]
@@ -482,9 +659,25 @@ mod tests {
         assert_eq!(named.at_block("Other"), Err(&named));
         let line = Scope::line("src/main.rs", 4);
         assert_eq!(line.at_lines(4, 6), Err(&line));
+        let characters = line.at_span(4, 19).expect("one line tightens to a span");
+        assert_eq!(characters, Scope::span("src/main.rs", 4, 4, 19));
+        assert_eq!(characters.as_str(), "src/main.rs:4(4-19)");
+        assert_eq!(characters.character_range(), Some((4, 19)));
+        assert_eq!(characters.start(), 4);
+        assert_eq!(characters.end(), 4);
+        assert!(characters.is_single());
+        assert_eq!(characters.parent(), line);
+        assert_eq!(characters.at_span(1, 2), Err(&characters));
+        assert_eq!(file.at_span(4, 19), Err(&file));
+        assert_eq!(lines.at_span(0, 2), Err(&lines));
+        assert_eq!(line.at_span(5, 4), Err(&line));
         assert_eq!(
             Scope::directory("src").tighten_error("tighten to a named block"),
             "cannot tighten to a named block: scope src is a directory"
+        );
+        assert_eq!(
+            characters.tighten_error("tighten to old lines"),
+            "cannot tighten to old lines: scope src/main.rs:4(4-19) is a span"
         );
         assert_eq!(
             Scope::global().tighten_error("tighten to old lines"),
