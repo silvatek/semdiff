@@ -26,8 +26,7 @@ use super::{find_changed_spans, Edge, Span, WidenContext};
 /// The changes for the changed spans on one line.
 ///
 /// `scope` names that line in the old file. `new_line_number` is that line in
-/// the new file. The list is empty when the two texts are the same. Each span
-/// is marked when either side lies inside a string or a comment. A span that
+/// the new file. The list is empty when the two texts are the same. A span that
 /// widens to a change already kept is counted on that change. Spans that do
 /// not all classify, and changes that cover the same bytes, are one modified
 /// line.
@@ -40,12 +39,7 @@ pub(crate) fn classify_spans(
     if original_text == new_text {
         return ChangeList::new();
     }
-    let mut spans = find_changed_spans(original_text, new_text);
-    if let Some(dialect) = scope.dialect() {
-        for span in &mut spans {
-            mark_string_and_comment(dialect, span);
-        }
-    }
+    let spans = find_spans(original_text, new_text, scope);
     let mut changes = ChangeList::new();
     for span in &spans {
         if let Some(change) = classify_span(span, scope, new_line_number) {
@@ -62,6 +56,20 @@ pub(crate) fn classify_spans(
     } else {
         modified_line(original_text, new_text, scope, new_line_number)
     }
+}
+
+/// The changed spans on one line.
+///
+/// Each span is marked when either side lies inside a string or a comment.
+/// A file with no dialect leaves those marks unset.
+fn find_spans<'a>(original_text: &'a str, new_text: &'a str, scope: &Scope) -> Vec<Span<'a>> {
+    let mut spans = find_changed_spans(original_text, new_text);
+    if let Some(dialect) = scope.dialect() {
+        for span in &mut spans {
+            mark_string_and_comment(dialect, span);
+        }
+    }
+    spans
 }
 
 /// Whether every changed span was classified.
