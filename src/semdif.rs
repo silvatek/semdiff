@@ -731,21 +731,18 @@ fn parse_identifier_renamed(
     let newname = required(&fields, "newname", "identifier-renamed")?;
     let parsed = Scope::parse(&scope)?;
     match parsed.kind() {
-        ScopeKind::Span { .. } => {
-            changes.add(IdentifierRenamed::recorded(
-                parsed,
-                Some(required_line(&fields, "new", "identifier-renamed")?),
-                oldname,
-                newname,
-            ));
-        }
-        ScopeKind::Lines { .. } => {
-            let new = if parsed.is_single() {
-                Some(required_line(&fields, "new", "identifier-renamed")?)
+        ScopeKind::Span { .. } | ScopeKind::Lines { .. } => {
+            let (new, position) = if parsed.is_single() {
+                (
+                    Some(required_line(&fields, "new", "identifier-renamed")?),
+                    Some(required_offset(&fields, "position", "identifier-renamed")?),
+                )
             } else {
-                None
+                (None, None)
             };
-            changes.add(IdentifierRenamed::recorded(parsed, new, oldname, newname));
+            changes.add(IdentifierRenamed::recorded(
+                parsed, new, oldname, newname, position,
+            ));
         }
         ScopeKind::Global | ScopeKind::Directory => {
             changes.add(IdentifierRenamed::directory(parsed, oldname, newname));
@@ -1258,6 +1255,59 @@ changes:
         assert!(details.contains("position: 16\n"), "{details}");
         changes[1].write_details(&mut details);
         assert!(details.contains("position: 20\n"), "{details}");
+    }
+
+    #[test]
+    fn a_one_line_rename_stores_where_it_starts() {
+        let missing = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"foo\"
+      newname: \"bar\"
+";
+        let message = match parse_changes(missing) {
+            Err(message) => message,
+            Ok(_) => panic!("a one-line rename without a position was accepted"),
+        };
+        assert!(message.contains("missing position"), "{message}");
+
+        let range = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1-2\"
+    details:
+      oldname: \"foo\"
+      newname: \"bar\"
+";
+        let changes = parse_changes(range).expect("a run of lines has no position");
+        assert_eq!(changes[0].covered(), None);
+
+        let repeated = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"foo\"
+      newname: \"bar\"
+      position: 0
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"foo\"
+      newname: \"baz\"
+      position: 4
+";
+        let mut changes = parse_changes(repeated).expect("renames");
+        disambiguate_file(&mut changes, "src/main.rs", &["foo foo".to_string()]);
+        assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(0-3)");
+        assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(4-7)");
+        assert_eq!(changes[0].covered(), Some((0, 3)));
+        assert_eq!(changes[1].covered(), Some((4, 7)));
     }
 
     #[test]

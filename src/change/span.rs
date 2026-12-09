@@ -53,9 +53,9 @@ enum Extent {
 /// is one line. A merged run does not record `new`, because the lines do not
 /// share one new line number. A directory scope names the directory that
 /// covers every file in the rename, and apply replaces the name in each of
-/// those files. `position`, when set, is the byte offset where the span
-/// starts on the old line. `spans` counts the spans that widened to this
-/// rename, including the one kept.
+/// those files. `position`, when set, is the byte offset where the old name
+/// starts on that one old line. A directory and a run of lines have none.
+/// `spans` counts the spans that widened to this rename, including the one kept.
 pub(crate) struct IdentifierRenamed {
     extent: Extent,
     oldname: String,
@@ -67,33 +67,35 @@ pub(crate) struct IdentifierRenamed {
 impl IdentifierRenamed {
     /// A rename of one identifier on the old line named by `span`.
     ///
-    /// `new` is that line's number in the new file.
-    pub(crate) fn new(span: Scope, new: usize, oldname: String, newname: String) -> Self {
-        Self::recorded(span, Some(new), oldname, newname)
+    /// `new` is that line's number in the new file. `position` is the byte
+    /// offset where the old name starts on that line.
+    pub(crate) fn new(
+        span: Scope,
+        new: usize,
+        oldname: String,
+        newname: String,
+        position: usize,
+    ) -> Self {
+        Self::recorded(span, Some(new), oldname, newname, Some(position))
     }
 
     /// A rename read from a semdif record.
     ///
-    /// `new` is present for one line and absent for a run.
+    /// `new` and `position` are present for one line and absent for a run.
     pub(crate) fn recorded(
         span: Scope,
         new: Option<usize>,
         oldname: String,
         newname: String,
+        position: Option<usize>,
     ) -> Self {
         Self {
             extent: Extent::Lines { span, new },
             oldname,
             newname,
-            position: None,
+            position,
             spans: 1,
         }
-    }
-
-    /// The byte offset where this span starts on the old line.
-    pub(crate) fn starting_at(mut self, position: usize) -> Self {
-        self.position = Some(position);
-        self
     }
 
     /// A rename of one name in every file under `scope`.
@@ -111,19 +113,7 @@ impl IdentifierRenamed {
     }
 
     fn merged(span: Scope, oldname: String, newname: String) -> Self {
-        Self::recorded(span, None, oldname, newname)
-    }
-
-    /// The bytes of this name on `line`, when the name occurs once.
-    fn name_bytes(&self, line: &str) -> Option<(usize, usize)> {
-        let Extent::Lines { span, .. } = &self.extent else {
-            return None;
-        };
-        let ranges = name_ranges(span.path(), line, &self.oldname).ok()?;
-        match ranges.as_slice() {
-            [one] => Some(*one),
-            _ => None,
-        }
+        Self::recorded(span, None, oldname, newname, None)
     }
 }
 
@@ -168,6 +158,9 @@ impl Change for IdentifierRenamed {
         }
         write_detail(document, "oldname", &self.oldname);
         write_detail(document, "newname", &self.newname);
+        if let Some(position) = self.position {
+            write_plain(document, "position", &position.to_string());
+        }
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -192,14 +185,11 @@ impl Change for IdentifierRenamed {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        let position = self.position?;
-        let end = position.checked_add(self.oldname.len())?;
-        Some((position, end))
+        covered_text(self.position?, &self.oldname)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        let bytes = self.covered().or_else(|| self.name_bytes(line));
-        tighten_extent(&mut self.extent, line, bytes);
+        limit_placed_extent(&mut self.extent, line, self.position, &self.oldname);
     }
 
     fn spans(&self) -> usize {
@@ -499,14 +489,11 @@ impl Change for ImportMoved {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        let position = self.position?;
-        let end = position.checked_add(self.old_path.len())?;
-        Some((position, end))
+        covered_text(self.position?, &self.old_path)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        let bytes = self.covered();
-        tighten_extent(&mut self.extent, line, bytes);
+        limit_placed_extent(&mut self.extent, line, self.position, &self.old_path);
     }
 
     fn spans(&self) -> usize {
@@ -781,13 +768,11 @@ impl Change for ConstantChanged {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        let end = self.position.checked_add(self.old_value.len())?;
-        Some((self.position, end))
+        covered_text(self.position, &self.old_value)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        let bytes = self.covered();
-        tighten_scope(&mut self.span, line, bytes);
+        limit_placed_scope(&mut self.span, line, self.position, &self.old_value);
     }
 
     fn old_ranges(
@@ -978,13 +963,11 @@ impl Change for ExpressionChanged {
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        let end = self.position.checked_add(self.old_text.len())?;
-        Some((self.position, end))
+        covered_text(self.position, &self.old_text)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        let bytes = self.covered();
-        tighten_scope(&mut self.span, line, bytes);
+        limit_placed_scope(&mut self.span, line, self.position, &self.old_text);
     }
 
     fn old_ranges(
@@ -1389,6 +1372,36 @@ fn character_offsets(line: &str, byte_start: usize, byte_end: usize) -> Option<(
     Some((start, end))
 }
 
+/// The bytes covered by `old_text` at `position`.
+///
+/// `position` is a byte offset. The end is the byte just past `old_text`.
+fn covered_text(position: usize, old_text: &str) -> Option<(usize, usize)> {
+    let end = position.checked_add(old_text.len())?;
+    Some((position, end))
+}
+
+/// Tightens one old line to the characters of `old_text` at `position`.
+///
+/// `position` is a byte offset on `line`. The scope stays as it is when it is
+/// not one old line, or when those bytes do not sit on `line`.
+fn limit_placed_scope(scope: &mut Scope, line: &str, position: usize, old_text: &str) {
+    tighten_scope(scope, line, covered_text(position, old_text));
+}
+
+/// Tightens a one-line extent to the characters of `old_text` at `position`.
+///
+/// A directory has no line, so it stays as it is. No `position` means the
+/// change does not record where it starts.
+fn limit_placed_extent(extent: &mut Extent, line: &str, position: Option<usize>, old_text: &str) {
+    let Some(position) = position else {
+        return;
+    };
+    let Extent::Lines { span, .. } = extent else {
+        return;
+    };
+    limit_placed_scope(span, line, position, old_text);
+}
+
 /// Replaces a one-line scope with the characters that cover `bytes`.
 fn tighten_scope(scope: &mut Scope, line: &str, bytes: Option<(usize, usize)>) {
     let Some(bytes) = bytes else {
@@ -1398,23 +1411,6 @@ fn tighten_scope(scope: &mut Scope, line: &str, bytes: Option<(usize, usize)>) {
         return;
     };
     *scope = tightened;
-}
-
-/// Replaces a one-line extent with the characters that cover `bytes`.
-fn tighten_extent(extent: &mut Extent, line: &str, bytes: Option<(usize, usize)>) {
-    let Some(bytes) = bytes else {
-        return;
-    };
-    let tightened = match &*extent {
-        Extent::Lines { span, .. } => character_scope(span, line, bytes),
-        Extent::Directory { .. } => None,
-    };
-    let Some(tightened) = tightened else {
-        return;
-    };
-    if let Extent::Lines { span, .. } = extent {
-        *span = tightened;
-    }
 }
 
 /// Gives each repeated kind on this old line a character scope.
@@ -2118,6 +2114,7 @@ mod tests {
             line,
             oldname.to_string(),
             newname.to_string(),
+            0,
         )
     }
 

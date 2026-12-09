@@ -297,15 +297,13 @@ fn try_identifier(
     if original_name == updated_name {
         return None;
     }
-    Some(Box::new(
-        IdentifierRenamed::new(
-            scope.clone(),
-            new_line_number,
-            original_name.to_string(),
-            updated_name.to_string(),
-        )
-        .starting_at(widened.original_start),
-    ))
+    Some(Box::new(IdentifierRenamed::new(
+        scope.clone(),
+        new_line_number,
+        original_name.to_string(),
+        updated_name.to_string(),
+        widened.original_start,
+    )))
 }
 
 /// An expression replacing an expression on one span.
@@ -1824,7 +1822,7 @@ mod tests {
         change.write_details(&mut details);
         assert_eq!(
             details,
-            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n"
+            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n      position: 10\n"
         );
     }
 
@@ -1848,7 +1846,7 @@ mod tests {
         change.write_details(&mut details);
         assert_eq!(
             details,
-            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n"
+            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n      position: 8\n"
         );
     }
 

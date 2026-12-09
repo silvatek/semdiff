@@ -426,6 +426,7 @@ fn identifier_rename(
         new,
         rename.oldname,
         rename.newname,
+        rename.position,
     ))))
 }
 

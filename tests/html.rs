@@ -407,6 +407,7 @@ changes:
       new: 1
       oldname: \"alpha\"
       newname: \"beta\"
+      position: 0
   - type: line-removed
     scope: \"note.txt\"
     details:
@@ -1611,6 +1612,7 @@ changes:
       new: 4
       oldname: \"alpha\"
       newname: \"beta\"
+      position: 0
 ",
     )
     .unwrap();
@@ -1679,6 +1681,7 @@ changes:
       new: 1
       oldname: \"alpha\"
       newname: \"beta\"
+      position: 8
   - type: constant-changed
     scope: \"src/main.rs:1\"
     details:
