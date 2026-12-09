@@ -1788,10 +1788,6 @@ mod tests {
             whole_line("src/main.rs", 3, 4, "let n = ;", "let n = 12;"),
             ("src/main.rs".into(), 3, 4, "let n = 12;".into())
         );
-        assert_eq!(
-            whole_line("src/main.rs", 8, 9, "return item", "return item + \"!\""),
-            ("src/main.rs".into(), 8, 9, "return item + \"!\"".into())
-        );
     }
 
     #[test]
@@ -1973,6 +1969,34 @@ mod tests {
                 "x2foo".to_string(),
                 "2foo".to_string(),
                 8,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression("src/main.rs", line, new_line, "foo + bar", "foo    - bar",),
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "foo + bar".to_string(),
+                "foo    - bar".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                new_line,
+                "return item",
+                "return item + \"!\"",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                new_line,
+                "item".to_string(),
+                "item + \"!\"".to_string(),
+                7,
                 1,
             )
         );

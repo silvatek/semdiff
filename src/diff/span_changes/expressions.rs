@@ -4,8 +4,9 @@
 //! Each side stops when it is a name or a call. A character that still belongs
 //! to the name at either end stays on that side. An operator in the seed joins
 //! the expression beside it. The blanks between that operator and the
-//! expression stay in the span. A quoted string stays in the expression, quotes
-//! included, and so does every character between those quotes. `:` is one of
+//! expression stay in the span, including a blank already in the seed. A quoted
+//! string stays in the expression, quotes included, and so does every character
+//! between those quotes. `:` is one of
 //! the characters the dialect allows.
 
 use super::{widen, Acceptor, Edge, Span, WidenContext};
@@ -14,10 +15,11 @@ use crate::dialect::{Dialect, IdentifierCharacters, StringDelimiter};
 /// Both sides of one expression, grown until each is a name or a call.
 ///
 /// The seed passes when every character is one the dialect allows in an
-/// expression. Growth stops at a finished name or call, unless the character
-/// still belongs to the name at that edge. An operator in the seed keeps the
-/// expression beside it. A quoted string stays in, including the characters
-/// between the quotes. `None` means the seed does not pass.
+/// expression, or a blank beside the one operator in the seed. Growth stops
+/// at a finished name or call, unless the character still belongs to the name
+/// at that edge. An operator in the seed keeps the expression beside it. A
+/// quoted string stays in, including the characters between the quotes.
+/// `None` means the seed does not pass.
 #[cfg_attr(not(test), allow(dead_code))]
 fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> {
     widen(span, expression_acceptor(dialect))
@@ -26,11 +28,12 @@ fn widen_expression<'a>(span: &Span<'a>, dialect: &Dialect) -> Option<Span<'a>> 
 /// The character rule for one expression.
 ///
 /// A character already in the seed passes when the dialect allows it in an
-/// expression. A character outside the seed extends the span the same way,
-/// and stops at a finished name or call unless it still belongs to the name
-/// at that edge. When the seed holds one operator, the character is judged
-/// on the expression beside that operator. A character in a quoted string
-/// belongs to the expression, quotes included.
+/// expression, or when it is a blank beside the one operator in the seed. A
+/// character outside the seed extends the span the same way, and stops at a
+/// finished name or call unless it still belongs to the name at that edge.
+/// When the seed holds one operator, the character is judged on the
+/// expression beside that operator. A character in a quoted string belongs
+/// to the expression, quotes included.
 pub(in crate::diff::span_changes) fn expression_acceptor<'a>(
     dialect: &'a Dialect,
 ) -> impl Acceptor + 'a {
@@ -39,7 +42,8 @@ pub(in crate::diff::span_changes) fn expression_acceptor<'a>(
             return true;
         }
         if in_the_seed(character, context) {
-            return dialect.expression_characters.contains(character);
+            return dialect.expression_characters.contains(character)
+                || blank_beside_operator(character, context, dialect);
         }
         if let Some(operator) = operator_in_seed(context, dialect) {
             return beside_operator(character, context, operator, dialect);
@@ -81,6 +85,30 @@ fn operator_in_seed(context: &WidenContext, dialect: &Dialect) -> Option<std::op
         offset = end;
     }
     found
+}
+
+/// Whether `character` is a blank in the seed beside its one operator.
+///
+/// Those blanks belong to the expression. A seed with no operator, or with
+/// two, has no such blank.
+fn blank_beside_operator(character: char, context: &WidenContext, dialect: &Dialect) -> bool {
+    if !super::whitespace::is_ascii_blank(character) {
+        return false;
+    }
+    let Some(operator) = operator_in_seed(context, dialect) else {
+        return false;
+    };
+    let Some(at) = character_index(character, context) else {
+        return false;
+    };
+    let between = if at < operator.start {
+        at + character.len_utf8()..operator.start
+    } else if at >= operator.end {
+        operator.end..at
+    } else {
+        return false;
+    };
+    super::whitespace::only_ascii_blank(&context.line[between])
 }
 
 /// Whether `character` belongs to the expression beside `operator`.
@@ -485,6 +513,27 @@ mod tests {
                 "longer",
             ),
             (&RUST, "foo + bar", "foo - bar", "foo + bar", "foo - bar"),
+            (
+                &RUST,
+                "foo + bar",
+                "foo    - bar",
+                "foo + bar",
+                "foo    - bar",
+            ),
+            (
+                &RUST,
+                "foo    - bar",
+                "foo + bar",
+                "foo    - bar",
+                "foo + bar",
+            ),
+            (
+                &RUST,
+                "return item",
+                "return item + \"!\"",
+                "item",
+                "item + \"!\"",
+            ),
             (&RUST, "foo * bar", "foo + bar", "foo * bar", "foo + bar"),
             (&RUST, "foo+bar", "foo-bar", "foo+bar", "foo-bar"),
             (
