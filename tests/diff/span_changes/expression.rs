@@ -70,10 +70,10 @@ fn records_an_expression_for_each_dialect() {
         "{document}"
     );
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/call.rs:2(10-11)\"\n    details:\n      new: 2\n      oldtext: \" \"\n      newtext: \" Ok(\"\n      occurrence: 5\n      position: 10\n"
+        "  - type: expression-changed\n    scope: \"src/call.rs:2(10-11)\"\n    details:\n      new: 2\n      oldtext: \" \"\n      newtext: \" Ok(\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/call.rs:2(15-16)\"\n    details:\n      new: 2\n      oldtext: \";\"\n      newtext: \");\"\n      occurrence: 1\n      position: 15\n"
+        "  - type: expression-changed\n    scope: \"src/call.rs:2(15-16)\"\n    details:\n      new: 2\n      oldtext: \";\"\n      newtext: \");\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: identifier-renamed\n    scope: \"src/names.rs:2(4-8)\"\n    details:\n      new: 2\n      oldname: \"path\"\n      newname: \"file\"\n"

@@ -21,7 +21,6 @@ changes:
       new: 1
       oldname: \"foo\"
       newname: \"bar\"
-      position: 0
 ",
         )
         .unwrap_err();

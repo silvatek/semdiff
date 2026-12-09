@@ -20,7 +20,7 @@ fn records_named_blocks_in_the_samples() {
     .unwrap();
 
     assert!(rust.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:111\"\n    details:\n      new: 112\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:111\"\n    details:\n      new: 112\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{rust}");
     assert!(rust.contains(
         "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 78\n      lines: +3\n      new: 79\n      text: \"fn shifted(n: u32) -> u64 {\\n    n + 1\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
@@ -32,7 +32,7 @@ fn records_named_blocks_in_the_samples() {
         "  - type: named-block-added\n    scope: \"src/main.rs[Count]\"\n    details:\n      old: 87\n      lines: +3\n      new: 94\n      text: \"    fn step(&self) -> u32 {\\n        self.by\\n    }\"\n      category: \"method\"\n      name: \"step\"\n"
     ), "{rust}");
     assert!(python.contains(
-        "  - type: constant-changed\n    scope: \"src/main.py:97\"\n    details:\n      new: 98\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.py:97\"\n    details:\n      new: 98\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{python}");
     assert!(python.contains(
         "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 75\n      lines: +2\n      new: 76\n      text: \"def shifted(n):\\n    return n + 1\"\n      category: \"function\"\n      name: \"shifted\"\n"

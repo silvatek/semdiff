@@ -68,8 +68,9 @@ pub(crate) fn text_line_changes(
 /// For a removed line it is the new line that follows the removal, or one past
 /// the last new line when the removal is at the end. An identifier rename
 /// records its old line in the scope, as `path:line`. A constant change does
-/// the same. A line with more than one change of the same kind names the
-/// characters of each, as `path:line(start-end)`. Those numbers count Rust
+/// the same. A line scope that would not say which text changed names the
+/// characters, as `path:line(start-end)`. That is more than one change of the
+/// same kind, or one change whose text is repeated. Those numbers count Rust
 /// characters: `start` is where the text starts and `end` is the character
 /// just past it. Renames of one name in
 /// that file become `path:start-end` when every occurrence of the old name
@@ -447,7 +448,6 @@ fn integer_constant_changed(
         new,
         constant.old_value,
         constant.new_value,
-        constant.occurrence,
         constant.position,
     )?))
 }
@@ -469,7 +469,6 @@ fn boolean_constant_changed(
         new,
         constant.old_value,
         constant.new_value,
-        constant.occurrence,
         constant.position,
     )?))
 }
@@ -483,15 +482,14 @@ fn constant_record(
     new: usize,
     old_value: String,
     new_value: String,
-    occurrence: usize,
     position: usize,
 ) -> Result<Box<dyn Change>, String> {
     let span = file
         .at_lines(old, old)
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Box::new(ConstantChanged::new(
-        span, new, old_value, new_value, occurrence, position,
-    )))
+    Ok(Box::new(
+        ConstantChanged::new(span, new, old_value, new_value).at(position),
+    ))
 }
 
 /// The import move for one paired line, when replacing the import path is the whole edit.
@@ -530,14 +528,9 @@ fn expression_changed(
     let span = file
         .at_lines(old, old)
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Some(Box::new(ExpressionChanged::new(
-        span,
-        new,
-        edit.old_text,
-        edit.new_text,
-        edit.occurrence,
-        edit.position,
-    ))))
+    Ok(Some(Box::new(
+        ExpressionChanged::new(span, new, edit.old_text, edit.new_text).at(edit.position),
+    )))
 }
 
 /// Whether this paired line stays a line modification.

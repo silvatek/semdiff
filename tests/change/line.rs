@@ -242,7 +242,7 @@ fn a_comment_does_not_merge_with_an_adjacent_code_edit() {
         "  - type: identifier-renamed\n    scope: \"src/merge.rs:3\"\n    details:\n      new: 5\n      oldname: \"value\"\n      newname: \"total\"\n"
     ));
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/merge.rs:3\"\n    details:\n      new: 5\n      oldvalue: \"1\"\n      newvalue: \"2\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/merge.rs:3\"\n    details:\n      new: 5\n      oldvalue: \"1\"\n      newvalue: \"2\"\n"
     ));
     assert!(!document.contains("oldname: \"value\"\n      newname: \"total\"\n      isComment:"));
     assert!(document.contains(

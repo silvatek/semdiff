@@ -40,7 +40,7 @@ fn classifies_the_go_sample() {
         "  - type: line-added\n    scope: \"src/main.go\"\n    details:\n      old: 81\n      lines: +1\n      new: 81\n      text: \"\"\n      isWhitespace: true\n"
     ), "{go}");
     assert!(go.contains(
-        "  - type: constant-changed\n    scope: \"src/main.go:111\"\n    details:\n      new: 112\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.go:111\"\n    details:\n      new: 112\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{go}");
     assert!(go.contains(
         "  - type: named-block-added\n    scope: \"src/main.go\"\n    details:\n      old: 82\n      lines: +3\n      new: 83\n      text: \"func shifted(n int) int {\\n    return n + 1\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
@@ -79,7 +79,7 @@ fn classifies_the_go_sample() {
         "  - type: import-moved\n    scope: \"src/main.go:126\"\n    details:\n      new: 145\n      oldPath: \"old/pkg/item\"\n      newPath: \"new/place/item\"\n"
     ), "{go}");
     assert!(go.contains(
-        "  - type: expression-changed\n    scope: \"src/main.go:130\"\n    details:\n      new: 149\n      oldtext: \"item\"\n      newtext: \"item + \\\"!\\\"\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"src/main.go:130\"\n    details:\n      new: 149\n      oldtext: \"item\"\n      newtext: \"item + \\\"!\\\"\"\n"
     ), "{go}");
     assert!(!go.contains("name: \"Inner\""), "{go}");
 }

@@ -40,7 +40,7 @@ fn classifies_the_javascript_sample() {
         "  - type: line-added\n    scope: \"src/main.js\"\n    details:\n      old: 72\n      lines: +1\n      new: 72\n      text: \"\"\n      isWhitespace: true\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: constant-changed\n    scope: \"src/main.js:100\"\n    details:\n      new: 101\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.js:100\"\n    details:\n      new: 101\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{javascript}");
     assert!(javascript.contains(
         "  - type: named-block-added\n    scope: \"src/main.js\"\n    details:\n      old: 73\n      lines: +3\n      new: 74\n      text: \"function shifted(n) {\\n    return n + 1;\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"

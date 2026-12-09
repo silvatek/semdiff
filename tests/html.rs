@@ -407,7 +407,6 @@ changes:
       new: 1
       oldname: \"alpha\"
       newname: \"beta\"
-      position: 0
   - type: line-removed
     scope: \"note.txt\"
     details:
@@ -453,16 +452,12 @@ changes:
       new: 2
       oldvalue: \"1\"
       newvalue: \"42\"
-      occurrence: 1
-      position: 0
   - type: expression-changed
     scope: \"note.txt:3\"
     details:
       new: 3
       oldtext: \"x & y\"
       newtext: \"x + y\"
-      occurrence: 1
-      position: 0
   - type: identifier-renamed
     scope: \".\"
     details:
@@ -1306,16 +1301,12 @@ changes:
       new: 1
       oldvalue: \"true\"
       newvalue: \"false\"
-      occurrence: 1
-      position: 12
   - type: constant-changed
     scope: \"src/main.rs:2\"
     details:
       new: 2
       oldvalue: \"10\"
       newvalue: \"20\"
-      occurrence: 1
-      position: 21
 ",
     )
     .unwrap();
@@ -1371,8 +1362,6 @@ changes:
       new: 1
       oldtext: \" = \\\"src/main.rs\\\".to_string();\"
       newtext: \" = Scope::file(\\\"src/main.rs\\\");\"
-      occurrence: 1
-      position: 12
 ",
     )
     .unwrap();
@@ -1612,7 +1601,6 @@ changes:
       new: 4
       oldname: \"alpha\"
       newname: \"beta\"
-      position: 0
 ",
     )
     .unwrap();
@@ -1681,23 +1669,18 @@ changes:
       new: 1
       oldname: \"alpha\"
       newname: \"beta\"
-      position: 8
   - type: constant-changed
     scope: \"src/main.rs:1\"
     details:
       new: 1
       oldvalue: \"1\"
       newvalue: \"42\"
-      occurrence: 1
-      position: 16
   - type: expression-changed
     scope: \"src/main.rs:1\"
     details:
       new: 1
       oldtext: \"let\"
       newtext: \"let mut\"
-      occurrence: 1
-      position: 4
 ";
 
 #[test]

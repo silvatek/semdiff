@@ -234,8 +234,8 @@ fn is_the_import_path(dialect: &Dialect, line: &str, start: usize, path: &str) -
 
 /// An integer replacing an integer on one span.
 ///
-/// `None` means this span is not that integer. The constant records the
-/// span's position, so the occurrence count stays at 0.
+/// `None` means this span is not that integer. The constant records where the
+/// span starts so a repeated value can name its characters.
 fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let widened = super::widen(span, |character, context| {
         is_integer_character(context.line, character, &context.span, context.edge)
@@ -245,14 +245,15 @@ fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
     if !super::constant::is_integer(original_value) || !super::constant::is_integer(updated_value) {
         return None;
     }
-    Some(Box::new(ConstantChanged::new(
-        scope.clone(),
-        new_line_number,
-        original_value.to_string(),
-        updated_value.to_string(),
-        0,
-        widened.original_start,
-    )))
+    Some(Box::new(
+        ConstantChanged::new(
+            scope.clone(),
+            new_line_number,
+            original_value.to_string(),
+            updated_value.to_string(),
+        )
+        .at(widened.original_start),
+    ))
 }
 
 /// A boolean constant replacing a boolean constant on one span.
@@ -271,14 +272,15 @@ fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
     if !keywords.contains(&updated) {
         return None;
     }
-    Some(Box::new(ConstantChanged::new(
-        scope.clone(),
-        new_line_number,
-        original.to_string(),
-        updated.to_string(),
-        0,
-        widened.original_start,
-    )))
+    Some(Box::new(
+        ConstantChanged::new(
+            scope.clone(),
+            new_line_number,
+            original.to_string(),
+            updated.to_string(),
+        )
+        .at(widened.original_start),
+    ))
 }
 
 /// A renamed identifier on one span.
@@ -311,7 +313,7 @@ fn try_identifier(
 /// The acceptor is built with the dialect, then the span widens through it.
 /// The record keeps the widened text. `None` means the span does not widen,
 /// or both sides are the same text. The record stores where the old text
-/// starts, so the occurrence count stays at 0.
+/// starts so a repeated copy can name its characters.
 fn try_expression(
     span: &Span<'_>,
     scope: &Scope,
@@ -324,14 +326,15 @@ fn try_expression(
     if original_text == updated_text {
         return None;
     }
-    Some(Box::new(ExpressionChanged::new(
-        scope.clone(),
-        new_line_number,
-        original_text.to_string(),
-        updated_text.to_string(),
-        0,
-        widened.original_start,
-    )))
+    Some(Box::new(
+        ExpressionChanged::new(
+            scope.clone(),
+            new_line_number,
+            original_text.to_string(),
+            updated_text.to_string(),
+        )
+        .at(widened.original_start),
+    ))
 }
 
 /// A kept change of the same kind at the same place.
@@ -409,44 +412,32 @@ fn is_identifier_character(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::classify_spans;
-    use crate::change::{Change, Scope};
+    use crate::change::Scope;
 
-    /// The file line, the new line number, the two values, the occurrence, and where the span starts.
+    /// The file line, the new line number, the two values, and where the span starts.
     fn constant_changes(
         path: &str,
         old: usize,
         new_line: usize,
         old_text: &str,
         new_text: &str,
-    ) -> Vec<(String, usize, String, String, usize, usize)> {
+    ) -> Vec<(String, usize, String, String, usize)> {
         let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "constant-changed");
             let (old_value, new_value) = change.replaced_text().expect("constant text");
             let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (start, _) = change.covered().expect("place");
             values.push((
                 change.scope().as_str().to_string(),
                 new_line_no,
                 old_value.to_string(),
                 new_value.to_string(),
-                recorded_detail(change, "occurrence"),
-                recorded_detail(change, "position"),
+                start,
             ));
         }
         values
-    }
-
-    fn recorded_detail(change: &dyn Change, name: &str) -> usize {
-        let mut details = String::new();
-        change.write_details(&mut details);
-        let prefix = format!("{name}: ");
-        details
-            .lines()
-            .find_map(|line| line.trim().strip_prefix(&prefix))
-            .unwrap_or_else(|| panic!("{name}"))
-            .parse()
-            .unwrap_or_else(|_| panic!("{name} number"))
     }
 
     #[test]
@@ -458,7 +449,6 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                0,
                 8
             )]
         );
@@ -469,7 +459,6 @@ mod tests {
                 8,
                 "9".to_string(),
                 "10".to_string(),
-                0,
                 8
             )]
         );
@@ -480,7 +469,6 @@ mod tests {
                 4,
                 "10".to_string(),
                 "9".to_string(),
-                0,
                 8
             )]
         );
@@ -491,7 +479,6 @@ mod tests {
                 6,
                 "-9".to_string(),
                 "-10".to_string(),
-                0,
                 8
             )]
         );
@@ -502,7 +489,6 @@ mod tests {
                 9,
                 "-12".to_string(),
                 "-3".to_string(),
-                0,
                 8
             )]
         );
@@ -513,7 +499,6 @@ mod tests {
                 3,
                 "12".to_string(),
                 "13".to_string(),
-                0,
                 10
             )]
         );
@@ -524,7 +509,6 @@ mod tests {
                 12,
                 "12".to_string(),
                 "13".to_string(),
-                0,
                 10
             )]
         );
@@ -535,7 +519,6 @@ mod tests {
                 2,
                 "9".to_string(),
                 "10".to_string(),
-                0,
                 13
             )]
         );
@@ -552,7 +535,6 @@ mod tests {
                 10,
                 "12".to_string(),
                 "13".to_string(),
-                0,
                 19
             )]
         );
@@ -570,7 +552,6 @@ mod tests {
                     4,
                     "12".to_string(),
                     "13".to_string(),
-                    0,
                     8
                 ),
                 (
@@ -578,7 +559,6 @@ mod tests {
                     4,
                     "34".to_string(),
                     "35".to_string(),
-                    0,
                     20
                 )
             ]
@@ -590,7 +570,6 @@ mod tests {
                 3,
                 "1".to_string(),
                 "2".to_string(),
-                0,
                 8
             )]
         );
@@ -607,7 +586,6 @@ mod tests {
                 4,
                 "1".to_string(),
                 "2".to_string(),
-                0,
                 16
             )]
         );
@@ -624,7 +602,6 @@ mod tests {
                 6,
                 "9".to_string(),
                 "10".to_string(),
-                0,
                 21
             )]
         );
@@ -639,7 +616,6 @@ mod tests {
                 3,
                 "12".to_string(),
                 "1".to_string(),
-                0,
                 8
             )]
         );
@@ -650,7 +626,6 @@ mod tests {
                 4,
                 "1".to_string(),
                 "12".to_string(),
-                0,
                 8
             )]
         );
@@ -661,7 +636,6 @@ mod tests {
                 6,
                 "12".to_string(),
                 "2".to_string(),
-                0,
                 8
             )]
         );
@@ -672,7 +646,6 @@ mod tests {
                 7,
                 "2".to_string(),
                 "12".to_string(),
-                0,
                 8
             )]
         );
@@ -683,7 +656,6 @@ mod tests {
                 9,
                 "100".to_string(),
                 "10".to_string(),
-                0,
                 8
             )]
         );
@@ -694,7 +666,6 @@ mod tests {
                 1,
                 "10".to_string(),
                 "100".to_string(),
-                0,
                 8
             )]
         );
@@ -705,7 +676,6 @@ mod tests {
                 4,
                 "-12".to_string(),
                 "-1".to_string(),
-                0,
                 8
             )]
         );
@@ -716,7 +686,6 @@ mod tests {
                 6,
                 "-1".to_string(),
                 "-12".to_string(),
-                0,
                 8
             )]
         );
@@ -727,7 +696,6 @@ mod tests {
                 10,
                 "-12".to_string(),
                 "-2".to_string(),
-                0,
                 8
             )]
         );
@@ -738,7 +706,6 @@ mod tests {
                 2,
                 "-2".to_string(),
                 "-12".to_string(),
-                0,
                 8
             )]
         );
@@ -749,7 +716,6 @@ mod tests {
                 5,
                 "12".to_string(),
                 "-12".to_string(),
-                0,
                 8
             )]
         );
@@ -760,7 +726,6 @@ mod tests {
                 8,
                 "-12".to_string(),
                 "12".to_string(),
-                0,
                 8
             )]
         );
@@ -777,7 +742,6 @@ mod tests {
                 3,
                 "12".to_string(),
                 "1".to_string(),
-                0,
                 8
             )]
         );
@@ -794,7 +758,6 @@ mod tests {
                 7,
                 "12".to_string(),
                 "1".to_string(),
-                0,
                 19
             )]
         );
@@ -812,7 +775,6 @@ mod tests {
                     4,
                     "12".to_string(),
                     "1".to_string(),
-                    0,
                     8
                 ),
                 (
@@ -820,7 +782,6 @@ mod tests {
                     4,
                     "34".to_string(),
                     "3".to_string(),
-                    0,
                     20
                 )
             ]
@@ -860,7 +821,6 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 8
             )]
         );
@@ -871,7 +831,6 @@ mod tests {
                 8,
                 "false".to_string(),
                 "true".to_string(),
-                0,
                 8
             )]
         );
@@ -882,7 +841,6 @@ mod tests {
                 4,
                 "True".to_string(),
                 "False".to_string(),
-                0,
                 4
             )]
         );
@@ -893,7 +851,6 @@ mod tests {
                 7,
                 "False".to_string(),
                 "True".to_string(),
-                0,
                 4
             )]
         );
@@ -904,7 +861,6 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 10
             )]
         );
@@ -915,7 +871,6 @@ mod tests {
                 3,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 6
             )]
         );
@@ -926,7 +881,6 @@ mod tests {
                 1,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 0
             )]
         );
@@ -937,7 +891,6 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 9
             )]
         );
@@ -948,7 +901,6 @@ mod tests {
                 9,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 10
             )]
         );
@@ -961,11 +913,10 @@ mod tests {
                 "let a = true; let b = false;"
             ),
             vec![(
-                "src/main.rs:6".to_string(),
+                "src/main.rs:6(22-26)".to_string(),
                 10,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 22
             )]
         );
@@ -983,7 +934,6 @@ mod tests {
                     4,
                     "true".to_string(),
                     "false".to_string(),
-                    0,
                     8
                 ),
                 (
@@ -991,7 +941,6 @@ mod tests {
                     4,
                     "false".to_string(),
                     "true".to_string(),
-                    0,
                     22
                 )
             ]
@@ -1005,11 +954,10 @@ mod tests {
                 "let s = \"true\"; let n = false;"
             ),
             vec![(
-                "src/main.rs:2".to_string(),
+                "src/main.rs:2(24-28)".to_string(),
                 2,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 24
             )]
         );
@@ -1022,11 +970,10 @@ mod tests {
                 "/* true */ let n = false;"
             ),
             vec![(
-                "src/main.rs:8".to_string(),
+                "src/main.rs:8(19-23)".to_string(),
                 8,
                 "true".to_string(),
                 "false".to_string(),
-                0,
                 19
             )]
         );
@@ -1044,7 +991,6 @@ mod tests {
                     5,
                     "1".to_string(),
                     "2".to_string(),
-                    0,
                     8
                 ),
                 (
@@ -1052,7 +998,6 @@ mod tests {
                     5,
                     "true".to_string(),
                     "false".to_string(),
-                    0,
                     19
                 )
             ]
@@ -1220,14 +1165,14 @@ mod tests {
         let first = &found[0];
         assert_eq!(first.kind(), "constant-changed");
         assert_eq!(first.replaced_text(), Some(("101", "202")));
-        assert_eq!(recorded_detail(first, "position"), 8);
+        assert_eq!(first.covered(), Some((8, 11)));
         assert_eq!(first.scope().as_str(), "src/main.rs:8(8-11)");
         assert_eq!(first.spans(), 2);
         let second = &found[1];
         assert_eq!(second.kind(), "constant-changed");
         assert_eq!(second.scope().as_str(), "src/main.rs:8(21-22)");
         assert_eq!(second.replaced_text(), Some(("5", "6")));
-        assert_eq!(recorded_detail(second, "occurrence"), 0);
+        assert_eq!(second.covered(), Some((21, 22)));
         assert_eq!(second.spans(), 1);
     }
 
@@ -1245,8 +1190,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:2");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("12", "13")));
-        assert_eq!(recorded_detail(change, "occurrence"), 0);
-        assert_eq!(recorded_detail(change, "position"), 8);
+        assert_eq!(change.covered(), Some((8, 10)));
         assert_eq!(change.spans(), 1);
     }
 
@@ -1283,8 +1227,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:8");
         assert_eq!(change.line_edit().expect("line").position(), (8, 9));
         assert_eq!(change.replaced_text(), Some(("101", "202")));
-        assert_eq!(recorded_detail(change, "occurrence"), 0);
-        assert_eq!(recorded_detail(change, "position"), 8);
+        assert_eq!(change.covered(), Some((8, 11)));
         assert_eq!(change.spans(), 2);
         let mut details = String::new();
         change.write_details(&mut details);
@@ -1305,8 +1248,7 @@ mod tests {
         assert_eq!(change.scope().as_str(), "src/main.rs:2");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("true", "false")));
-        assert_eq!(recorded_detail(change, "occurrence"), 0);
-        assert_eq!(recorded_detail(change, "position"), 8);
+        assert_eq!(change.covered(), Some((8, 12)));
         assert_eq!(change.spans(), 1);
         let mut details = String::new();
         change.write_details(&mut details);
@@ -1424,7 +1366,7 @@ mod tests {
         assert_eq!(
             identifier_changes("src/main.rs", 1, 1, "let foo = foo;", "let foo = bar;"),
             vec![(
-                "src/main.rs:1".to_string(),
+                "src/main.rs:1(10-13)".to_string(),
                 1,
                 "foo".to_string(),
                 "bar".to_string(),
@@ -1434,7 +1376,7 @@ mod tests {
         assert_eq!(
             identifier_changes("src/main.rs", 4, 4, "foo(foo)", "foo(bar)"),
             vec![(
-                "src/main.rs:4".to_string(),
+                "src/main.rs:4(4-7)".to_string(),
                 4,
                 "foo".to_string(),
                 "bar".to_string(),
@@ -1813,7 +1755,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         let change = &found[0];
         assert_eq!(change.kind(), "identifier-renamed");
-        assert_eq!(change.scope().as_str(), "src/main.rs:2");
+        assert_eq!(change.scope().as_str(), "src/main.rs:2(10-13)");
         assert_eq!(change.line_edit().expect("line").position(), (2, 3));
         assert_eq!(change.replaced_text(), Some(("foo", "bar")));
         assert_eq!(change.covered(), Some((10, 13)));
@@ -1822,7 +1764,7 @@ mod tests {
         change.write_details(&mut details);
         assert_eq!(
             details,
-            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n      position: 10\n"
+            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n"
         );
     }
 
@@ -1846,7 +1788,7 @@ mod tests {
         change.write_details(&mut details);
         assert_eq!(
             details,
-            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n      position: 8\n"
+            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n"
         );
     }
 
@@ -1861,14 +1803,14 @@ mod tests {
         assert!(found.is_empty());
     }
 
-    /// One expression record: scope, new line, the two sides, occurrence, position, and spans.
+    /// One expression record: scope, new line, the two sides, where the text starts, and spans.
     fn listed_expression(
         path: &str,
         line: usize,
         new_line: usize,
         original_line: &str,
         updated_line: &str,
-    ) -> (String, usize, String, String, usize, usize, usize) {
+    ) -> (String, usize, String, String, usize, usize) {
         let found = classify_spans(
             original_line,
             updated_line,
@@ -1880,16 +1822,18 @@ mod tests {
         assert_eq!(change.kind(), "expression-changed", "{original_line}");
         let (original_text, updated_text) = change.replaced_text().expect("expression");
         let (_, new_line_no) = change.line_edit().expect("line").position();
+        let (start, _) = change.covered().expect("place");
         let mut details = String::new();
         change.write_details(&mut details);
         assert!(!details.contains("spans"), "{original_line}");
+        assert!(!details.contains("occurrence"), "{original_line}");
+        assert!(!details.contains("position"), "{original_line}");
         (
             change.scope().as_str().to_string(),
             new_line_no,
             original_text.to_string(),
             updated_text.to_string(),
-            recorded_detail(change, "occurrence"),
-            recorded_detail(change, "position"),
+            start,
             change.spans(),
         )
     }
@@ -1911,7 +1855,6 @@ mod tests {
                 new_line,
                 "item".to_string(),
                 "item.trim()".to_string(),
-                0,
                 7,
                 1,
             )
@@ -1930,7 +1873,6 @@ mod tests {
                 "\"src/main.rs\".to_string()".to_string(),
                 "Scope::file(\"src/main.rs\")".to_string(),
                 0,
-                0,
                 2,
             )
         );
@@ -1947,7 +1889,6 @@ mod tests {
                 new_line,
                 "x2foo".to_string(),
                 "2foo".to_string(),
-                0,
                 8,
                 1,
             )

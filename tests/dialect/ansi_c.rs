@@ -40,7 +40,7 @@ fn classifies_the_c_sample() {
         "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 81\n      lines: +1\n      new: 81\n      text: \"\"\n      isWhitespace: true\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: constant-changed\n    scope: \"src/main.c:96\"\n    details:\n      new: 97\n      oldvalue: \"10\"\n      newvalue: \"20\"\n      occurrence: 1\n"
+        "  - type: constant-changed\n    scope: \"src/main.c:96\"\n    details:\n      new: 97\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
     ), "{c}");
     assert!(c.contains(
         "  - type: named-block-added\n    scope: \"src/main.c\"\n    details:\n      old: 82\n      lines: +3\n      new: 83\n      text: \"int shifted(int n) {\\n    return n + 1;\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"

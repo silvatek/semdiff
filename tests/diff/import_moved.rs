@@ -80,7 +80,7 @@ import old.pkg
         "  - type: identifier-renamed\n    scope: \"src/lib.rs:6\"\n    details:\n      new: 6\n      oldname: \"keep\"\n      newname: \"changed\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/lib.rs:8\"\n    details:\n      new: 8\n      oldtext: \" old\"\n      newtext: \"  new\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"src/lib.rs:8\"\n    details:\n      new: 8\n      oldtext: \" old\"\n      newtext: \"  new\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: import-moved\n    scope: \"src/lib.rs:4\""),
@@ -104,7 +104,7 @@ import old.pkg
         "  - type: identifier-renamed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldname: \"from\"\n      newname: \"import\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldtext: \" import name\"\n      newtext: \"\"\n      occurrence: 1\n"
+        "  - type: expression-changed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldtext: \" import name\"\n      newtext: \"\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: import-moved\n    scope: \"src/app.js:1\"\n    details:\n      new: 1\n      oldPath: \"./old/path.js\"\n      newPath: \"./new/place.js\"\n"
