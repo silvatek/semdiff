@@ -2,9 +2,12 @@
 //!
 //! Each changed span is classified on its own. A blank run is read first.
 //! An import path is read before the other kinds, so a name inside that path
-//! is the path. A span inside a string or a comment does not classify. A span
-//! that widens to the same kind of change at the same place as one already
-//! kept is counted on that change.
+//! is the path. A span inside a string or a comment is still passed on. A
+//! blank run, a constant, a name, and an expression are not those spans. An
+//! import returns none for a comment, and for a string when the dialect does
+//! not write the path in one. A quoted or bracketed path is still a different
+//! form. A span that widens to the same kind of change at
+//! the same place as one already kept is counted on that change.
 //! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
 //! modification.
@@ -23,10 +26,11 @@ use super::{find_changed_spans, Edge, Span, WidenContext};
 /// The changes for the changed spans on one line.
 ///
 /// `scope` names that line in the old file. `new_line_number` is that line in
-/// the new file. The list is empty when the two texts are the same. A span
-/// that widens to a change already kept is counted on that change. Spans
-/// that do not all classify, and changes that cover the same bytes, are one
-/// modified line.
+/// the new file. The list is empty when the two texts are the same. Each span
+/// is marked when either side lies inside a string or a comment. A span that
+/// widens to a change already kept is counted on that change. Spans that do
+/// not all classify, and changes that cover the same bytes, are one modified
+/// line.
 pub(crate) fn classify_spans(
     original_text: &str,
     new_text: &str,
@@ -36,7 +40,12 @@ pub(crate) fn classify_spans(
     if original_text == new_text {
         return ChangeList::new();
     }
-    let spans = find_changed_spans(original_text, new_text);
+    let mut spans = find_changed_spans(original_text, new_text);
+    if let Some(dialect) = scope.dialect() {
+        for span in &mut spans {
+            mark_string_and_comment(dialect, span);
+        }
+    }
     let mut changes = ChangeList::new();
     for span in &spans {
         if let Some(change) = classify_span(span, scope, new_line_number) {
@@ -90,20 +99,16 @@ fn modified_line(
 
 /// The change for one changed span.
 ///
-/// A span with no dialect does not classify. A span inside a string or a
-/// comment does not classify. A blank run is tried first. An import path is
-/// tried before the remaining kinds, so a name inside that path is the path.
-/// Otherwise each kind is tried in order. `None` means the span is not that
-/// kind. A span that matches none of them does not classify.
+/// A span with no dialect does not classify. A blank run is tried first. An
+/// import path is tried before the remaining kinds, so a name inside that
+/// path is the path. Otherwise each kind is tried in order. `None` means the
+/// span is not that kind. A span that matches none of them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
-    let Some(dialect) = scope.dialect() else {
-        return None;
-    };
-    if span_inside_string_or_comment(dialect, span) {
+    if scope.dialect().is_none() {
         return None;
     }
     let classifiers = [
@@ -122,31 +127,32 @@ fn classify_span(
     None
 }
 
-/// Whether either side of `span` lies inside a string or a comment.
-fn span_inside_string_or_comment(dialect: &Dialect, span: &Span<'_>) -> bool {
-    if inside_string_or_comment(
+/// Sets whether either side of `span` lies inside a string or a comment.
+///
+/// An empty side is neither. The flags stay set when one side is inside and
+/// the other is not, so an insertion into a string is still inside one.
+fn mark_string_and_comment(dialect: &Dialect, span: &mut Span<'_>) {
+    let original_end = span.range().end;
+    span.in_string = super::span_in_string(
         dialect,
         span.original_line,
         span.original_start,
-        span.range().end,
-    ) {
-        return true;
-    }
-    let Some(text) = span.updated_text else {
-        return false;
-    };
-    inside_string_or_comment(
+        original_end,
+    );
+    span.in_comment = super::span_in_comment(
         dialect,
-        span.updated_line,
-        span.updated_start,
-        span.updated_start + text.len(),
-    )
-}
-
-/// Whether `line[start..end]` lies inside a string or a comment.
-fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: usize) -> bool {
-    super::span_in_string(dialect, line, start, end)
-        || super::span_in_comment(dialect, line, start, end)
+        span.original_line,
+        span.original_start,
+        original_end,
+    );
+    let Some(text) = span.updated_text else {
+        return;
+    };
+    let updated_end = span.updated_start + text.len();
+    span.in_string = span.in_string
+        || super::span_in_string(dialect, span.updated_line, span.updated_start, updated_end);
+    span.in_comment = span.in_comment
+        || super::span_in_comment(dialect, span.updated_line, span.updated_start, updated_end);
 }
 
 /// Spaces or tabs inserted or deleted on one span.
@@ -154,12 +160,16 @@ fn inside_string_or_comment(dialect: &Dialect, line: &str, start: usize, end: us
 /// One side is empty. The other side is a run of spaces and tabs. The run
 /// does not grow: a blank that is the same on both lines is not part of the
 /// change. A replacement, including spaces exchanged for tabs, is not this
-/// change. `None` means the span is not that run.
+/// change. A span inside a string or a comment is not this change. `None`
+/// means the span is not that run.
 fn try_whitespace(
     span: &Span<'_>,
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
+    if span.in_string || span.in_comment {
+        return None;
+    }
     let original = span.original_text?;
     let updated = span.updated_text?;
     let start = characters_before(span.original_line, span.original_start)?;
@@ -245,10 +255,19 @@ fn characters_before(line: &str, at: usize) -> Option<usize> {
 /// An import path that moved on one span.
 ///
 /// The span widens to the import path on each line, and the paths differ. A
-/// changed name inside that path widens with it. `None` means this span is
-/// not that path. The record stores where the path starts on the old line.
+/// changed name inside that path widens with it. A span inside a comment is
+/// not this change. A span inside a string is not this change when the
+/// dialect writes the path outside a string. A quoted or bracketed path is
+/// still a different form. `None` means this span is not that path. The
+/// record stores where the path starts on the old line.
 fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
+    if span.in_comment {
+        return None;
+    }
+    if span.in_string && !import_path_can_be_in_a_string(dialect) {
+        return None;
+    }
     if !path_on_the_open_line(dialect) {
         return None;
     }
@@ -298,6 +317,18 @@ fn path_on_the_open_line(dialect: &Dialect) -> bool {
     )
 }
 
+/// Whether this dialect can write its import path inside a string.
+///
+/// A quoted Go or C path, and the string after JavaScript `from`, sit inside
+/// a string. The path after a keyword and a Python module do not. An
+/// angle-bracket path is not a string.
+fn import_path_can_be_in_a_string(dialect: &Dialect) -> bool {
+    matches!(
+        dialect.import_path,
+        ImportPath::Delimited | ImportPath::AfterFrom
+    )
+}
+
 /// Whether `character` sits inside the import path on this line.
 fn is_import_path_character(
     dialect: &Dialect,
@@ -329,9 +360,13 @@ fn is_the_import_path(dialect: &Dialect, line: &str, start: usize, path: &str) -
 
 /// An integer replacing an integer on one span.
 ///
-/// `None` means this span is not that integer. The constant records where the
-/// span starts so a repeated value can name its characters.
+/// A span inside a string or a comment is not this change. `None` means this
+/// span is not that integer. The constant records where the span starts so a
+/// repeated value can name its characters.
 fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    if span.in_string || span.in_comment {
+        return None;
+    }
     let widened = super::widen(span, |character, context| {
         is_integer_character(context.line, character, &context.span, context.edge)
     })?;
@@ -353,9 +388,12 @@ fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
 
 /// A boolean constant replacing a boolean constant on one span.
 ///
-/// `None` means this span is not that boolean. A boolean is a whole name the
-/// dialect lists.
+/// A span inside a string or a comment is not this change. `None` means this
+/// span is not that boolean. A boolean is a whole name the dialect lists.
 fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    if span.in_string || span.in_comment {
+        return None;
+    }
     let dialect = scope.dialect()?;
     let widened = super::widen(span, super::name_acceptor(&dialect.identifier_characters))?;
     let original = widened.original_text?;
@@ -380,13 +418,17 @@ fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
 
 /// A renamed identifier on one span.
 ///
-/// The span widens to a whole name on each side, and the names differ.
-/// `None` means this span is not that identifier.
+/// The span widens to a whole name on each side, and the names differ. A span
+/// inside a string or a comment is not this change. `None` means this span is
+/// not that identifier.
 fn try_identifier(
     span: &Span<'_>,
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
+    if span.in_string || span.in_comment {
+        return None;
+    }
     let characters = &scope.dialect()?.identifier_characters;
     let widened = super::widen(span, super::name_acceptor(characters))?;
     let original_name = widened.original_text?;
@@ -406,14 +448,18 @@ fn try_identifier(
 /// An expression replacing an expression on one span.
 ///
 /// The acceptor is built with the dialect, then the span widens through it.
-/// The record keeps the widened text. `None` means the span does not widen,
-/// or both sides are the same text. The record stores where the old text
-/// starts so a repeated copy can name its characters.
+/// The record keeps the widened text. A span inside a string or a comment is
+/// not this change. `None` means the span does not widen, or both sides are
+/// the same text. The record stores where the old text starts so a repeated
+/// copy can name its characters.
 fn try_expression(
     span: &Span<'_>,
     scope: &Scope,
     new_line_number: usize,
 ) -> Option<Box<dyn Change>> {
+    if span.in_string || span.in_comment {
+        return None;
+    }
     let dialect = scope.dialect()?;
     let widened = super::widen(span, super::expressions::expression_acceptor(dialect))?;
     let original_text = widened.original_text?;
@@ -2287,6 +2333,36 @@ mod tests {
         assert_eq!(found[0].replaced_text(), Some(("old", "new")));
         assert_eq!(found[1].kind(), "identifier-renamed");
         assert_eq!(found[1].replaced_text(), Some(("a", "b")));
+    }
+
+    #[test]
+    fn an_import_written_inside_a_string_stays_out() {
+        let found = classify_spans(
+            "use \"old::path\";",
+            "use \"new::path\";",
+            &Scope::line("src/main.rs", 2),
+            2,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+
+        let found = classify_spans(
+            "import \"old.pkg\";",
+            "import \"new.pkg\";",
+            &Scope::line("src/Main.java", 3),
+            3,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+
+        let found = classify_spans(
+            "import \"old.pkg\"",
+            "import \"new.pkg\"",
+            &Scope::line("pkg/app.py", 4),
+            4,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
     }
 
     #[test]
