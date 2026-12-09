@@ -131,6 +131,16 @@ import old.pkg.Item;
         return 9;
     }
 
-    // One copy of a repeated name changes in v2.
-    foo(foo)
+    static int foo(int n) {
+        return n;
+    }
+
+    static int bar(int n) {
+        return n;
+    }
+
+    static void repeated() {
+        // One copy of a repeated name changes in v2.
+        foo(foo(0));
+    }
 }

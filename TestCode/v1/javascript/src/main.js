@@ -123,5 +123,13 @@ function kept() {
 @retired
 function retired() { return 9; }
 
+function foo(value) {
+    return value;
+}
+
+function bar(value) {
+    return value;
+}
+
 // One copy of a repeated name changes in v2.
-foo(foo)
+foo(foo);

@@ -149,5 +149,11 @@ class Holder:
 async def fetched():
     return 7
 
+def foo(value):
+    return value
+
+def bar(value):
+    return value
+
 # One copy of a repeated name changes in v2.
 foo(bar)

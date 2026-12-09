@@ -142,5 +142,13 @@ function kept() {
 function wrapped() { return 7; }
 // A decorator and a function are removed in v2.
 
+function foo(value) {
+    return value;
+}
+
+function bar(value) {
+    return value;
+}
+
 // One copy of a repeated name changes in v2.
-foo(bar)
+foo(bar);

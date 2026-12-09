@@ -121,5 +121,15 @@ struct Plain { int plain; }
 // A function with a trailing semicolon is added below in v2.
 int closed(void) { return 1; };
 
-// One copy of a repeated name changes in v2.
-foo(bar)
+int foo(int n) {
+    return n;
+}
+
+int bar(int n) {
+    return n;
+}
+
+void repeated(void) {
+    // One copy of a repeated name changes in v2.
+    foo(bar(0));
+}

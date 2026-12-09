@@ -134,5 +134,15 @@ fn kept() {
 #[ignore]
 fn retired() {}
 
-// One copy of a repeated name changes in v2.
-foo(foo)
+fn foo(n: u32) -> u32 {
+    n
+}
+
+fn bar(n: u32) -> u32 {
+    n
+}
+
+fn repeated() {
+    // One copy of a repeated name changes in v2.
+    foo(foo(0));
+}
