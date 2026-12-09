@@ -130,4 +130,7 @@ import old.pkg.Item;
     static int retired() {
         return 9;
     }
+
+    // One copy of a repeated name changes in v2.
+    foo(foo)
 }

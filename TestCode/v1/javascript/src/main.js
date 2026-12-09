@@ -122,3 +122,6 @@ function kept() {
 // A decorator and a function are removed in v2.
 @retired
 function retired() { return 9; }
+
+// One copy of a repeated name changes in v2.
+foo(foo)

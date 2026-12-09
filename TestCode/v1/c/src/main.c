@@ -109,3 +109,6 @@ int gapped(int n) {
 extern struct Away { int away; };
 // A structure without a trailing semicolon is added below in v2.
 // A function with a trailing semicolon is added below in v2.
+
+// One copy of a repeated name changes in v2.
+foo(foo)

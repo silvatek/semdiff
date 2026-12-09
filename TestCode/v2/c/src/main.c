@@ -120,3 +120,6 @@ static struct Held { int held; };
 struct Plain { int plain; }
 // A function with a trailing semicolon is added below in v2.
 int closed(void) { return 1; };
+
+// One copy of a repeated name changes in v2.
+foo(bar)

@@ -133,3 +133,6 @@ fn kept() {
 // An attribute and a function are removed in v2.
 #[ignore]
 fn retired() {}
+
+// One copy of a repeated name changes in v2.
+foo(foo)

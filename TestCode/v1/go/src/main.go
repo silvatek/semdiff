@@ -129,3 +129,6 @@ import "old/pkg/item"
 func keptText(item string) string {
     return item
 }
+
+// One copy of a repeated name changes in v2.
+foo(foo)

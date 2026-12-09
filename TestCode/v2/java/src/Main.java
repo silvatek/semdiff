@@ -155,4 +155,7 @@ import new.place.Item;
         return 7;
     }
     // An annotation and a method are removed in v2.
+
+    // One copy of a repeated name changes in v2.
+    foo(bar)
 }

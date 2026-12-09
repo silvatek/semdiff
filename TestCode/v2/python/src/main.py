@@ -148,3 +148,6 @@ class Holder:
 @wrap(item)
 async def fetched():
     return 7
+
+# One copy of a repeated name changes in v2.
+foo(bar)
