@@ -130,4 +130,17 @@ import old.pkg.Item;
     static int retired() {
         return 9;
     }
+
+    static int foo(int n) {
+        return n;
+    }
+
+    static int bar(int n) {
+        return n;
+    }
+
+    static void repeated() {
+        // One copy of a repeated name changes in v2.
+        foo(foo(0));
+    }
 }

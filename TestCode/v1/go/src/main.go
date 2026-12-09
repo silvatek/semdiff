@@ -129,3 +129,18 @@ import "old/pkg/item"
 func keptText(item string) string {
     return item
 }
+
+type caller func(caller) int
+
+func foo(value caller) int {
+    return 0
+}
+
+func bar(value caller) int {
+    return 0
+}
+
+func repeated() {
+    // One copy of a repeated name changes in v2.
+    foo(foo)
+}

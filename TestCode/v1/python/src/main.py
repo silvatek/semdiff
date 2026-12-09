@@ -126,3 +126,12 @@ async def paused():
 class Holder:
     kept = 1
 # A decorator and an async function are added below in v2.
+
+def foo(value):
+    return value
+
+def bar(value):
+    return value
+
+# One copy of a repeated name changes in v2.
+foo(foo)

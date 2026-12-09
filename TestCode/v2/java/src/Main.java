@@ -155,4 +155,17 @@ import new.place.Item;
         return 7;
     }
     // An annotation and a method are removed in v2.
+
+    static int foo(int n) {
+        return n;
+    }
+
+    static int bar(int n) {
+        return n;
+    }
+
+    static void repeated() {
+        // One copy of a repeated name changes in v2.
+        foo(bar(0));
+    }
 }

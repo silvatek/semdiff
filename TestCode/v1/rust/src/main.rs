@@ -133,3 +133,16 @@ fn kept() {
 // An attribute and a function are removed in v2.
 #[ignore]
 fn retired() {}
+
+fn foo(n: u32) -> u32 {
+    n
+}
+
+fn bar(n: u32) -> u32 {
+    n
+}
+
+fn repeated() {
+    // One copy of a repeated name changes in v2.
+    foo(foo(0));
+}
