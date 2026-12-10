@@ -10,7 +10,7 @@ use crate::change::{
     Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
     FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
     LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
-    WhitespaceAdded, WhitespaceRemoved,
+    WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -506,6 +506,7 @@ impl PartialChange {
             ("import-moved", parse_import_moved),
             ("constant-changed", parse_constant_changed),
             ("expression-changed", parse_expression_changed),
+            ("word-changed", parse_word_changed),
             ("whitespace-added", parse_whitespace_added),
             ("whitespace-removed", parse_whitespace_removed),
             ("directory-added", parse_directory_added),
@@ -804,6 +805,31 @@ fn parse_expression_changed(
         required_line(&fields, "new", "expression-changed")?,
         old_text,
         new_text,
+    ));
+    Ok(())
+}
+
+fn parse_word_changed(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let span = one_line_or_span(&scope, "word-changed")?;
+    let original_text = required(&fields, "originaltext", "word-changed")?;
+    let updated_text = required(&fields, "updatedtext", "word-changed")?;
+    if original_text.is_empty() || updated_text.is_empty() {
+        return Err("word-changed is missing a word".to_string());
+    }
+    if original_text == updated_text {
+        return Err("word-changed has the same text".to_string());
+    }
+    changes.add(WordChanged::new(
+        span,
+        required_line(&fields, "new", "word-changed")?,
+        original_text,
+        updated_text,
+        recorded_flag(&fields, "word-changed", "inString")?,
+        recorded_flag(&fields, "word-changed", "inComment")?,
     ));
     Ok(())
 }

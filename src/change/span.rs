@@ -9,7 +9,9 @@
 //! repeated. A span is one line. It is not a range of lines.
 //! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
-//! constant, an expression, and a whitespace span name one old line. A
+//! constant, an expression, a word, and a whitespace span name one old line.
+//! A word change records one word that cannot be an identifier, and whether
+//! that word sits in a string or a comment. A
 //! rename or an import move of one name across files drops the line numbers
 //! and names the directory that covers those files. A whitespace addition
 //! records the inserted spaces and tabs. A whitespace removal records how
@@ -1097,6 +1099,195 @@ impl LineEdit for ExpressionChanged {
     }
 }
 
+/// One word on one old line that cannot be an identifier.
+///
+/// The scope is that line when the original word occurs once, and the
+/// characters of that word when a line scope would not say which copy changed.
+/// `updated_line` is that line in the new file. `in_string` and `in_comment`
+/// say whether either side of the word sits in a string or a comment. They
+/// stay set when one side is inside and the other is not. `position`, when
+/// set, is the byte offset where the original word starts. It is used while
+/// the span is chosen, and it is not written into the semdif. `spans` counts
+/// the spans that widened to this word, including the one kept.
+pub(crate) struct WordChanged {
+    span: Scope,
+    updated_line: usize,
+    original_text: String,
+    updated_text: String,
+    in_string: bool,
+    in_comment: bool,
+    position: Option<usize>,
+    spans: usize,
+}
+
+impl WordChanged {
+    /// A change of one word on the old line named by `span`.
+    ///
+    /// `updated_line` is that line's number in the new file. `in_string` and
+    /// `in_comment` are the flags of the widened word.
+    pub(crate) fn new(
+        span: Scope,
+        updated_line: usize,
+        original_text: String,
+        updated_text: String,
+        in_string: bool,
+        in_comment: bool,
+    ) -> Self {
+        Self {
+            span,
+            updated_line,
+            original_text,
+            updated_text,
+            in_string,
+            in_comment,
+            position: None,
+            spans: 1,
+        }
+    }
+
+    /// The byte offset where this word starts on the old line.
+    ///
+    /// Classification measures it so the span can be named. A record read from
+    /// a semdif has none: the scope already says where the text is.
+    pub(crate) fn at(mut self, position: usize) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    /// The bytes of this word on `line`.
+    ///
+    /// A span scope names them. A line scope is the one copy of the original word.
+    fn place(&self, line: &str) -> Result<(usize, usize), String> {
+        if let Some(range) = bytes_named(&self.span, line, &self.original_text)? {
+            return Ok(range);
+        }
+        one_place(&text_ranges(line, &self.original_text), &self.original_text)
+    }
+}
+
+impl Change for WordChanged {
+    fn kind(&self) -> &'static str {
+        "word-changed"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        Some((&self.original_text, &self.updated_text))
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        covered_text(self.position?, &self.original_text)
+    }
+
+    fn limit_to_characters(&mut self, line: &str) {
+        let Some(position) = self.position else {
+            return;
+        };
+        limit_placed_scope(&mut self.span, line, position, &self.original_text);
+    }
+
+    fn old_ranges(
+        &self,
+        _path: &str,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let (start, end) = self.place(line).map_err(|message| {
+            format!(
+                "cannot change the word on line {line_no} in {}: {message}",
+                self.span.path()
+            )
+        })?;
+        Ok(Some(vec![(start, end)]))
+    }
+
+    fn write_details(&self, document: &mut String) {
+        write_plain(document, "new", &self.updated_line.to_string());
+        write_detail(document, "originaltext", &self.original_text);
+        write_detail(document, "updatedtext", &self.updated_text);
+        if self.in_string {
+            write_plain(document, "inString", "true");
+        }
+        if self.in_comment {
+            write_plain(document, "inComment", "true");
+        }
+    }
+
+    fn spans(&self) -> usize {
+        self.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.spans += 1;
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.span.path() == path
+    }
+}
+
+impl Content for WordChanged {
+    fn file(&self) -> &str {
+        self.span.path()
+    }
+}
+
+impl LineEdit for WordChanged {
+    fn position(&self) -> (usize, usize) {
+        (self.span.start(), self.updated_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        let line_no = self.span.start();
+        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                file.display(),
+                source_lines.len()
+            ));
+        }
+        let (start, end) = self.place(&source_lines[line_no - 1]).map_err(|message| {
+            format!(
+                "cannot change the word on line {line_no} in {}: {message}",
+                file.display()
+            )
+        })?;
+        plan.substitute(file, line_no, start, end, self.updated_text.clone())
+    }
+}
+
 /// The old line and the character where a whitespace span starts.
 ///
 /// `whitespace-added` and `whitespace-removed` share this. A conversion
@@ -1542,7 +1733,7 @@ fn text_is_repeated(change: &dyn Change, line: &str) -> bool {
             integer_matches(path, line, old).is_ok_and(|found| found.len() > 1)
         }
         "constant-changed" => boolean_matches(path, line, old).is_ok_and(|found| found.len() > 1),
-        "expression-changed" => text_ranges(line, old).len() > 1,
+        "expression-changed" | "word-changed" => text_ranges(line, old).len() > 1,
         "identifier-renamed" => occurrence_count(path, line, old).unwrap_or(0) > 1,
         _ => false,
     }

@@ -5,7 +5,9 @@
 //! is the path. A span inside a string or a comment is still passed on. A
 //! blank run, a constant, a name, and an expression are not those spans. An
 //! import returns none for a comment, and for a string when the dialect does
-//! not write the path in one. A span that widens to the same kind of change at
+//! not write the path in one. A word that cannot be an identifier widens
+//! through the characters of one word. A word inside a string or a comment is
+//! that kind of word. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
 //! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
@@ -15,7 +17,7 @@
 
 use crate::change::{
     disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved,
+    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -108,8 +110,10 @@ fn modified_line(
 ///
 /// A span with no dialect does not classify. A blank run is tried first. An
 /// import path is tried before the remaining kinds, so a name inside that
-/// path is the path. Otherwise each kind is tried in order. `None` means the
-/// span is not that kind. A span that matches none of them does not classify.
+/// path is the path. A word is tried after a name, so a name the dialect
+/// accepts stays a rename, and a name inside a string or a comment is the
+/// word. Otherwise each kind is tried in order. `None` means the span is not
+/// that kind. A span that matches none of them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
@@ -124,6 +128,7 @@ fn classify_span(
         try_integer,
         try_boolean,
         try_identifier,
+        try_word,
         try_expression,
     ];
     for change in classifiers {
@@ -437,6 +442,121 @@ fn try_identifier(
         updated_name.to_string(),
         widened.original_start,
     )))
+}
+
+/// One word replaced on a span, when that word cannot be an identifier.
+///
+/// The span widens through the characters of one word. A word inside a string
+/// or a comment cannot be an identifier, and neither can a word the dialect
+/// does not accept as a name. `None` means this span is not that word. The
+/// record stores the widened text and whether the word sits in a string or a
+/// comment.
+fn try_word(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    let dialect = scope.dialect()?;
+    let mut widened = super::widen(span, is_word_character)?;
+    mark_string_and_comment(dialect, &mut widened);
+    let original_text = widened.original_text?;
+    let updated_text = widened.updated_text?;
+    if original_text == updated_text || !is_one_word(original_text) || !is_one_word(updated_text) {
+        return None;
+    }
+    if word_can_be_an_identifier(dialect, &widened, original_text, updated_text) {
+        return None;
+    }
+    Some(Box::new(
+        WordChanged::new(
+            scope.clone(),
+            new_line_number,
+            original_text.to_string(),
+            updated_text.to_string(),
+            widened.in_string,
+            widened.in_comment,
+        )
+        .at(widened.original_start),
+    ))
+}
+
+/// Whether `character` can sit in one word.
+///
+/// A letter, a digit, a hyphen, or an underscore is part of a word. An
+/// apostrophe is part of a word when a word character sits on each side of
+/// it, so a quote that wraps the word stays a delimiter.
+fn is_word_character(character: char, context: &WidenContext<'_>) -> bool {
+    if is_word_body(character) {
+        return true;
+    }
+    character == '\'' && apostrophe_joins_word(context)
+}
+
+/// A letter, a digit, a hyphen, or an underscore.
+fn is_word_body(character: char) -> bool {
+    character.is_ascii_alphabetic()
+        || character.is_ascii_digit()
+        || character == '_'
+        || character == '-'
+}
+
+/// Whether the apostrophe at this edge has a word character on each side.
+fn apostrophe_joins_word(context: &WidenContext<'_>) -> bool {
+    let Some((toward, away)) = apostrophe_neighbors(context) else {
+        return false;
+    };
+    is_word_body(toward) && is_word_body(away)
+}
+
+/// The character already in the word, then the character beyond the apostrophe.
+fn apostrophe_neighbors(context: &WidenContext<'_>) -> Option<(char, char)> {
+    let mark = '\''.len_utf8();
+    match context.edge {
+        super::Edge::Start => {
+            let at = context.span.start.checked_sub(mark)?;
+            Some((
+                context.line[context.span.start..].chars().next()?,
+                context.line[..at].chars().next_back()?,
+            ))
+        }
+        super::Edge::End => {
+            let after = context.span.end.checked_add(mark)?;
+            Some((
+                context.line[..context.span.end].chars().next_back()?,
+                context.line.get(after..)?.chars().next()?,
+            ))
+        }
+    }
+}
+
+/// Whether `text` is one word.
+///
+/// Every character belongs to a word, and at least one is a letter or a digit.
+fn is_one_word(text: &str) -> bool {
+    let mut has_letter_or_digit = false;
+    for character in text.chars() {
+        let apostrophe = character == '\'';
+        if !is_word_body(character) && !apostrophe {
+            return false;
+        }
+        if character.is_ascii_alphabetic() || character.is_ascii_digit() {
+            has_letter_or_digit = true;
+        }
+    }
+    has_letter_or_digit
+}
+
+/// Whether both sides are names the dialect accepts, outside a string and a comment.
+///
+/// A word inside either of those cannot be an identifier. A hyphen or an
+/// apostrophe keeps the word from being a name.
+fn word_can_be_an_identifier(
+    dialect: &Dialect,
+    span: &Span<'_>,
+    original_text: &str,
+    updated_text: &str,
+) -> bool {
+    if span.in_string || span.in_comment {
+        return false;
+    }
+    super::is_one_identifier(dialect, original_text)
+        && super::is_one_identifier(dialect, updated_text)
 }
 
 /// An expression replacing an expression on one span.
@@ -947,6 +1067,34 @@ mod tests {
         )
     }
 
+    /// The kind, scope, and the two texts of each change on one line.
+    fn word_changes(
+        path: &str,
+        old: usize,
+        new_line: usize,
+        original_line: &str,
+        updated_line: &str,
+    ) -> Vec<(String, String, String, String)> {
+        let found = classify_spans(
+            original_line,
+            updated_line,
+            &Scope::line(path, old),
+            new_line,
+        );
+        (&found)
+            .into_iter()
+            .map(|change| {
+                let (original_text, updated_text) = change.replaced_text().unwrap_or(("", ""));
+                (
+                    change.kind().to_string(),
+                    change.scope().as_str().to_string(),
+                    original_text.to_string(),
+                    updated_text.to_string(),
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn booleans_widen_to_a_constant() {
         assert_eq!(
@@ -1158,71 +1306,12 @@ mod tests {
             ("src/main.rs".into(), 3, 4, "let n = bar - 1;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
-            ("src/main.rs".into(), 8, 8, "let s = \"10\";".into())
-        );
-        assert_eq!(
-            whole_line("calc.py", 9, 9, "s = '''1'''", "s = '''2'''"),
-            ("calc.py".into(), 9, 9, "s = '''2'''".into())
-        );
-        assert_eq!(
-            whole_line("src/main.js", 10, 10, "const s = '12';", "const s = '13';"),
-            ("src/main.js".into(), 10, 10, "const s = '13';".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 11, 11, "/* 12 */", "/* 13 */"),
-            ("src/main.rs".into(), 11, 11, "/* 13 */".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                4,
-                4,
-                "let s = \"true\";",
-                "let s = \"false\";"
-            ),
-            ("src/main.rs".into(), 4, 4, "let s = \"false\";".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.js",
-                5,
-                5,
-                "const s = 'true';",
-                "const s = 'false';"
-            ),
-            ("src/main.js".into(), 5, 5, "const s = 'false';".into())
-        );
-        assert_eq!(
-            whole_line("calc.py", 6, 6, "s = '''True'''", "s = '''False'''"),
-            ("calc.py".into(), 6, 6, "s = '''False'''".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 7, 7, "/* true */", "/* false */"),
-            ("src/main.rs".into(), 7, 7, "/* false */".into())
-        );
-        assert_eq!(
             whole_line("notes.txt", 1, 1, "n = true", "n = false"),
             ("notes.txt".into(), 1, 1, "n = false".into())
         );
         assert_eq!(
             whole_line("notes.txt", 2, 3, "n = 12", "n = 13"),
             ("notes.txt".into(), 2, 3, "n = 13".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                4,
-                4,
-                "let s = \"true\"; let n = true;",
-                "let s = \"false\"; let n = false;"
-            ),
-            (
-                "src/main.rs".into(),
-                4,
-                4,
-                "let s = \"false\"; let n = false;".into()
-            )
         );
         assert_eq!(
             whole_line("src/main.rs", 6, 6, "let n = ;", "let n = true;"),
@@ -1235,45 +1324,47 @@ mod tests {
     }
 
     #[test]
-    fn a_span_inside_a_line_comment_is_modified() {
-        let found = classify_spans("// 9", "// 10", &Scope::line("src/main.rs", 5), 6);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (5, 6));
-        assert_eq!(edit.text(), Some("// 10"));
-        assert!(edit.is_comment());
-
-        let found = classify_spans("# 1", "# 2", &Scope::line("calc.py", 7), 7);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.text(), Some("# 2"));
-        assert!(edit.is_comment());
+    fn a_span_inside_a_line_comment_is_a_word() {
+        assert_eq!(
+            word_changes("src/main.rs", 5, 6, "// 9", "// 10"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:5".into(),
+                "9".into(),
+                "10".into()
+            )]
+        );
+        assert_eq!(
+            word_changes("calc.py", 7, 7, "# 1", "# 2"),
+            vec![(
+                "word-changed".into(),
+                "calc.py:7".into(),
+                "1".into(),
+                "2".into()
+            )]
+        );
     }
 
     #[test]
-    fn a_boolean_inside_a_line_comment_is_modified() {
-        let found = classify_spans("// true", "// false", &Scope::line("src/main.rs", 3), 4);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        assert_eq!(change.scope().as_str(), "src/main.rs");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert_eq!(edit.text(), Some("// false"));
-        assert!(edit.is_comment());
-        assert!(!edit.is_whitespace());
-
-        let found = classify_spans("# True", "# False", &Scope::line("calc.py", 2), 2);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.text(), Some("# False"));
-        assert!(edit.is_comment());
+    fn a_boolean_inside_a_line_comment_is_a_word() {
+        assert_eq!(
+            word_changes("src/main.rs", 3, 4, "// true", "// false"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:3".into(),
+                "true".into(),
+                "false".into()
+            )]
+        );
+        assert_eq!(
+            word_changes("calc.py", 2, 2, "# True", "# False"),
+            vec![(
+                "word-changed".into(),
+                "calc.py:2".into(),
+                "True".into(),
+                "False".into()
+            )]
+        );
     }
 
     #[test]
@@ -1790,32 +1881,230 @@ mod tests {
     }
 
     #[test]
-    fn an_identifier_inside_a_string_or_comment_is_modified() {
-        let found = classify_spans("// foo", "// bar", &Scope::line("src/main.rs", 3), 4);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        assert_eq!(change.scope().as_str(), "src/main.rs");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert_eq!(edit.text(), Some("// bar"));
-        assert!(edit.is_comment());
-        assert!(!edit.is_whitespace());
+    fn an_identifier_inside_a_string_or_comment_is_a_word() {
+        assert_eq!(
+            word_changes("src/main.rs", 3, 4, "// foo", "// bar"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:3".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        assert_eq!(
+            word_changes("src/main.rs", 5, 5, "let s = \"foo\";", "let s = \"bar\";"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:5".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+    }
 
-        let found = classify_spans(
+    #[test]
+    fn a_word_that_cannot_be_an_identifier_is_a_word() {
+        let comment = classify_spans("// foo", "// bar", &Scope::line("src/main.rs", 3), 4);
+        assert_eq!(comment.len(), 1);
+        assert_eq!(comment[0].kind(), "word-changed");
+        assert_eq!(comment[0].replaced_text(), Some(("foo", "bar")));
+        assert_eq!(comment[0].scope().as_str(), "src/main.rs:3");
+        assert!(comment[0].is_semantic());
+        let mut details = String::new();
+        comment[0].write_details(&mut details);
+        assert_eq!(
+            details,
+            "      new: 4\n      originaltext: \"foo\"\n      updatedtext: \"bar\"\n      inComment: true\n"
+        );
+
+        assert_eq!(
+            word_changes("src/main.rs", 5, 5, "let s = \"foo\";", "let s = \"bar\";"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:5".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        let string = classify_spans(
             "let s = \"foo\";",
             "let s = \"bar\";",
             &Scope::line("src/main.rs", 5),
             5,
         );
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (5, 5));
-        assert_eq!(edit.text(), Some("let s = \"bar\";"));
-        assert!(!edit.is_comment());
-        assert!(!edit.is_whitespace());
+        let mut details = String::new();
+        string[0].write_details(&mut details);
+        assert!(details.contains("inString: true\n"), "{details}");
+        assert!(!details.contains("inComment"), "{details}");
+
+        assert_eq!(
+            word_changes("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:8".into(),
+                "9".into(),
+                "10".into()
+            )]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                2,
+                2,
+                "let s = \"foo-bar\";",
+                "let s = \"foo-baz\";"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:2".into(),
+                "foo-bar".into(),
+                "foo-baz".into()
+            )]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                2,
+                3,
+                "let s = \"don't\";",
+                "let s = \"won't\";"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:2".into(),
+                "don't".into(),
+                "won't".into()
+            )]
+        );
+        assert_eq!(
+            word_changes("src/main.js", 10, 10, "const s = '12';", "const s = '13';"),
+            vec![(
+                "word-changed".into(),
+                "src/main.js:10".into(),
+                "12".into(),
+                "13".into()
+            )]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                6,
+                6,
+                "let s = \"foo\" + \"foo\";",
+                "let s = \"bar\" + \"foo\";"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:6(9-12)".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                7,
+                8,
+                "let foo = \"foo\";",
+                "let bar = \"bar\";"
+            ),
+            vec![
+                (
+                    "identifier-renamed".into(),
+                    "src/main.rs:7(4-7)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+                (
+                    "word-changed".into(),
+                    "src/main.rs:7(11-14)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                1,
+                2,
+                "let foo = 1; // foo",
+                "let bar = 1; // bar"
+            ),
+            vec![
+                (
+                    "identifier-renamed".into(),
+                    "src/main.rs:1(4-7)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+                (
+                    "word-changed".into(),
+                    "src/main.rs:1(16-19)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            word_changes("src/main.rs", 4, 9, "let n = x2foo;", "let n = 2foo;"),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:4".into(),
+                "x2foo".into(),
+                "2foo".into()
+            )]
+        );
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                4,
+                4,
+                "let s = \"true\"; let n = true;",
+                "let s = \"false\"; let n = false;"
+            ),
+            vec![
+                (
+                    "word-changed".into(),
+                    "src/main.rs:4(9-13)".into(),
+                    "true".into(),
+                    "false".into()
+                ),
+                (
+                    "constant-changed".into(),
+                    "src/main.rs:4(24-28)".into(),
+                    "true".into(),
+                    "false".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_that_is_not_one_word_stays_out() {
+        let dropped_quotes = word_changes("src/main.rs", 2, 2, "let s = \"foo\";", "let s = foo;");
+        assert!(dropped_quotes
+            .iter()
+            .all(|(kind, _, _, _)| kind != "word-changed"));
+
+        let dropped_marker = word_changes("src/main.rs", 3, 3, "// foo", "foo");
+        assert!(dropped_marker
+            .iter()
+            .all(|(kind, _, _, _)| kind != "word-changed"));
+
+        let two_words = word_changes(
+            "src/main.rs",
+            4,
+            4,
+            "let s = \"hello world\";",
+            "let s = \"hello there\";",
+        );
+        assert!(two_words.iter().any(|(kind, _, original, updated)| {
+            kind == "word-changed" && original == "world" && updated == "there"
+        }));
+        assert!(two_words
+            .iter()
+            .all(|(_, _, original, _)| original != "hello world"));
     }
 
     #[test]
@@ -1993,23 +2282,6 @@ mod tests {
                 "Scope::file(\"src/main.rs\")".to_string(),
                 0,
                 2,
-            )
-        );
-        assert_eq!(
-            listed_expression(
-                "src/main.rs",
-                line,
-                new_line,
-                "let n = x2foo;",
-                "let n = 2foo;"
-            ),
-            (
-                "src/main.rs:4".to_string(),
-                new_line,
-                "x2foo".to_string(),
-                "2foo".to_string(),
-                8,
-                1,
             )
         );
         assert_eq!(
@@ -2478,25 +2750,45 @@ mod tests {
     }
 
     #[test]
-    fn a_string_that_is_not_the_import_path_stays_out() {
-        let found = classify_spans(
-            "fmt.Println(\"old\")",
-            "fmt.Println(\"new\")",
-            &Scope::line("src/main.go", 4),
-            4,
+    fn a_quoted_word_that_is_not_an_import_is_a_word() {
+        assert_eq!(
+            word_changes(
+                "src/main.go",
+                4,
+                4,
+                "fmt.Println(\"old\")",
+                "fmt.Println(\"new\")"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/main.go:4".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "export { read } from \"./old/path.js\";",
-            "export { read } from \"./new/place.js\";",
-            &Scope::line("src/app.js", 5),
-            5,
+        assert_eq!(
+            word_changes(
+                "src/app.js",
+                5,
+                5,
+                "export { read } from \"./old/path.js\";",
+                "export { read } from \"./new/place.js\";"
+            ),
+            vec![
+                (
+                    "word-changed".into(),
+                    "src/app.js:5(24-27)".into(),
+                    "old".into(),
+                    "new".into()
+                ),
+                (
+                    "word-changed".into(),
+                    "src/app.js:5(28-32)".into(),
+                    "path".into(),
+                    "place".into()
+                ),
+            ]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
         let found = classify_spans(
             "#include \"old.h\"",
             "#include <old.h>",
@@ -2508,48 +2800,79 @@ mod tests {
     }
 
     #[test]
-    fn an_import_written_inside_a_string_stays_out() {
-        let found = classify_spans(
-            "use \"old::path\";",
-            "use \"new::path\";",
-            &Scope::line("src/main.rs", 2),
-            2,
+    fn a_quoted_import_the_dialect_does_not_read_is_a_word() {
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                2,
+                2,
+                "use \"old::path\";",
+                "use \"new::path\";"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/main.rs:2".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "import \"old.pkg\";",
-            "import \"new.pkg\";",
-            &Scope::line("src/Main.java", 3),
-            3,
+        assert_eq!(
+            word_changes(
+                "src/Main.java",
+                3,
+                3,
+                "import \"old.pkg\";",
+                "import \"new.pkg\";"
+            ),
+            vec![(
+                "word-changed".into(),
+                "src/Main.java:3".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "import \"old.pkg\"",
-            "import \"new.pkg\"",
-            &Scope::line("pkg/app.py", 4),
-            4,
+        assert_eq!(
+            word_changes(
+                "pkg/app.py",
+                4,
+                4,
+                "import \"old.pkg\"",
+                "import \"new.pkg\""
+            ),
+            vec![(
+                "word-changed".into(),
+                "pkg/app.py:4".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
     }
 
     #[test]
-    fn an_import_in_a_comment_is_modified() {
-        let found = classify_spans(
-            "// use old::path::Item;",
-            "// use new::place::Item;",
-            &Scope::line("src/main.rs", 3),
-            4,
+    fn an_import_in_a_comment_is_a_word() {
+        assert_eq!(
+            word_changes(
+                "src/main.rs",
+                3,
+                4,
+                "// use old::path::Item;",
+                "// use new::place::Item;"
+            ),
+            vec![
+                (
+                    "word-changed".into(),
+                    "src/main.rs:3(7-10)".into(),
+                    "old".into(),
+                    "new".into()
+                ),
+                (
+                    "word-changed".into(),
+                    "src/main.rs:3(12-16)".into(),
+                    "path".into(),
+                    "place".into()
+                ),
+            ]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-        let edit = found[0].line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert!(edit.is_comment());
     }
 
     #[test]
