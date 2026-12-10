@@ -200,9 +200,7 @@ Supported change types
     An expression on one line changed
 
   - WordChanged
-    A word on one line changed, where that word cannot be an identifier.
-    A word with the same old text and new text is included when identifier
-    renames of that name are merged.
+    A word on one line changed, where that word cannot be an identifier
 
   - ImportMoved
     An import of code from somewhere else changed
