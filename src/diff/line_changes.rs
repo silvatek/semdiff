@@ -85,8 +85,10 @@ pub(crate) fn text_line_changes(
 /// characters: `start` is where the text starts and `end` is the character
 /// just past it. Renames of one name in
 /// that file become `path:start-end` when every occurrence of the old name
-/// between them is one of those renames, and that run does not record `new`.
-/// Import moves of one import join the same way.
+/// between them is one of those renames. A word change whose original text
+/// and updated text are that old name and new name counts as one of them.
+/// The merged run does not record `new`. A word with no rename of that text
+/// stays a word change. Import moves of one import join the same way.
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
 /// file from the old positions, so that order is for reading.
@@ -649,8 +651,74 @@ pub(crate) fn margin_whitespace(path: &str, old_line: &str, new_line: &str) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{blank_line, full_line_comment, introduces_line_comment, margin_whitespace};
+    use std::path::Path;
+
+    use super::{
+        blank_line, full_line_comment, introduces_line_comment, line_changes, margin_whitespace,
+    };
+    use crate::change::{ChangeList, Scope};
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
+    use crate::filesystem::{FileSystem, MemoryFileSystem};
+
+    /// The file after the change list is applied to `old`.
+    fn applied(path: &str, old: &str, changes: &ChangeList) -> String {
+        let fs = MemoryFileSystem::new();
+        let file = Path::new(path);
+        if let Some(parent) = file.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs.create_dir(parent).unwrap();
+            }
+        }
+        fs.write(file, old.as_bytes()).unwrap();
+        let document = crate::semdif::document(changes);
+        crate::apply::apply_document(&fs, &document, Path::new("."), false).expect("apply");
+        String::from_utf8(fs.read(file).unwrap()).expect("utf-8")
+    }
+
+    fn has_kind(changes: &ChangeList, kind: &str) -> bool {
+        (0..changes.len()).any(|index| changes[index].kind() == kind)
+    }
+
+    /// A comment word of the rename's text is included in the rename, and apply
+    /// changes that comment.
+    #[test]
+    fn a_comment_word_of_the_same_text_joins_the_renames_and_applies() {
+        let old = "fn foo() {}\n// foo\nfn foo() {}\n";
+        let new = "fn bar() {}\n// bar\nfn bar() {}\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "identifier-renamed");
+        assert_eq!(changes[0].scope(), "src/main.rs:1-3");
+        assert_eq!(applied("src/main.rs", old, &changes), new);
+    }
+
+    /// A comment word of different text stays a word change. Apply changes both.
+    #[test]
+    fn a_comment_word_of_different_text_stays_and_applies() {
+        let old = "fn foo() {}\n// keep\nfn foo() {}\n";
+        let new = "fn bar() {}\n// kept\nfn bar() {}\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+
+        assert_eq!(changes.len(), 2);
+        assert!(has_kind(&changes, "identifier-renamed"));
+        assert!(has_kind(&changes, "word-changed"));
+        assert_eq!(changes[0].scope(), "src/main.rs:1-3");
+        assert_eq!(applied("src/main.rs", old, &changes), new);
+    }
+
+    /// The name and the same word on one line stay two changes. Apply changes both.
+    #[test]
+    fn a_string_beside_its_rename_stays_a_word_and_applies() {
+        let old = "let foo = \"foo\";\n";
+        let new = "let bar = \"bar\";\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+
+        assert_eq!(changes.len(), 2);
+        assert!(has_kind(&changes, "identifier-renamed"));
+        assert!(has_kind(&changes, "word-changed"));
+        assert_eq!(applied("src/main.rs", old, &changes), new);
+    }
 
     #[test]
     fn a_line_comment_is_the_first_non_whitespace() {

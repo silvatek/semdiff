@@ -11,7 +11,9 @@
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, a word, and a whitespace span name one old line.
 //! A word change records one word that cannot be an identifier, and whether
-//! that word sits in a string or a comment. A
+//! that word sits in a string or a comment. A word whose original text and
+//! updated text are a rename's old name and new name joins that rename when
+//! the renames are merged. A word with no such rename stays a word change. A
 //! rename or an import move of one name across files drops the line numbers
 //! and names the directory that covers those files. A whitespace addition
 //! records the inserted spaces and tabs. A whitespace removal records how
@@ -1198,6 +1200,10 @@ impl Change for WordChanged {
         Some((&self.original_text, &self.updated_text))
     }
 
+    fn word_change(&self) -> Option<(&str, &str)> {
+        Some((&self.original_text, &self.updated_text))
+    }
+
     fn covered(&self) -> Option<(usize, usize)> {
         covered_text(self.position?, &self.original_text)
     }
@@ -1879,11 +1885,13 @@ fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
 
 /// Merges identifier renames of one name in one file.
 ///
-/// Every rename with the same old name and new name is a candidate. Finding
-/// those candidates does not require the lines to be adjacent. A candidate
-/// merges with the next candidate of that name when every occurrence of the
-/// old name between them is already one of those renames. The merged scope is
-/// `file` tightened to the lines the run covers.
+/// Every rename with the same old name and new name is a candidate. A word
+/// change whose original text and updated text are that old name and new name
+/// is a candidate too. Finding those candidates does not require the lines to
+/// be adjacent. A candidate merges with the next candidate of that name when
+/// every occurrence of the old name between them is already one of those
+/// candidates. The merged scope is `file` tightened to the lines the run
+/// covers. A run that holds no rename stays as separate word changes.
 pub(crate) fn merge_identifier_spans(
     file: &Scope,
     old_lines: &[String],
@@ -1893,18 +1901,46 @@ pub(crate) fn merge_identifier_spans(
         file,
         old_lines,
         changes,
-        |change| {
-            let rename = change.identifier_rename()?;
-            Some(MoveKey {
-                oldname: rename.oldname.to_string(),
-                newname: rename.newname.to_string(),
-                start: rename.start,
-                end: rename.end,
-            })
-        },
+        identifier_line_move,
         occurrence_count,
         |span, oldname, newname| Box::new(IdentifierRenamed::merged(span, oldname, newname)),
     )
+}
+
+/// One identifier rename, or a word change of that rename's old and new text.
+///
+/// A rename is an anchor: the merged record is a rename. A word can join that
+/// run. A word with no rename of its text is not an anchor, so it stays.
+fn identifier_line_move(change: &dyn Change) -> Option<MoveKey> {
+    if let Some(rename) = change.identifier_rename() {
+        return Some(MoveKey {
+            oldname: rename.oldname.to_string(),
+            newname: rename.newname.to_string(),
+            start: rename.start,
+            end: rename.end,
+            anchor: true,
+        });
+    }
+    let (oldname, newname, start, end) = word_lines(change)?;
+    Some(MoveKey {
+        oldname,
+        newname,
+        start,
+        end,
+        anchor: false,
+    })
+}
+
+/// The original text, the updated text, and the old lines of one word change.
+fn word_lines(change: &dyn Change) -> Option<(String, String, usize, usize)> {
+    let (oldname, newname) = change.word_change()?;
+    let scope = change.scope();
+    Some((
+        oldname.to_string(),
+        newname.to_string(),
+        scope.start(),
+        scope.end(),
+    ))
 }
 
 /// Merges import moves of one import in one file.
@@ -1930,6 +1966,7 @@ pub(crate) fn merge_import_spans(
                 newname: moved.new_path.to_string(),
                 start: moved.start,
                 end: moved.end,
+                anchor: true,
             })
         },
         import_occurrence,
@@ -1937,12 +1974,17 @@ pub(crate) fn merge_import_spans(
     )
 }
 
-/// One rename or import move taken from the change list so it can be merged.
+/// One rename, import move, or matching word taken from the change list.
+///
+/// `anchor` is set when this change is the record the merge writes. A word
+/// change of the same text has it clear. The word can join a run, and a run
+/// with no anchor is left unchanged.
 struct MoveKey {
     oldname: String,
     newname: String,
     start: usize,
     end: usize,
+    anchor: bool,
 }
 
 /// Merges line-scoped moves of one name in one file.
@@ -1950,7 +1992,8 @@ struct MoveKey {
 /// `select` reads a move from a change. `occurs` counts that old name on one
 /// old line. `build` makes the merged record. Candidates that share an old
 /// name and a new name join when every occurrence of the old name between
-/// them is already one of those moves.
+/// them is already one of those candidates. A run with no anchor is left as
+/// the separate changes.
 fn merge_line_moves(
     file: &Scope,
     old_lines: &[String],
@@ -1972,6 +2015,7 @@ fn merge_line_moves(
                 index,
                 start: moved.start,
                 end: moved.end,
+                anchor: moved.anchor,
             });
     }
 
@@ -1996,6 +2040,7 @@ fn merge_line_moves(
             if extend {
                 let run = runs.last_mut().expect("the run was just found");
                 run.end = candidate.end;
+                run.anchor |= candidate.anchor;
                 run.rest.push(candidate.index);
             } else {
                 runs.push(Run {
@@ -2003,11 +2048,12 @@ fn merge_line_moves(
                     start: candidate.start,
                     end: candidate.end,
                     rest: Vec::new(),
+                    anchor: candidate.anchor,
                 });
             }
         }
         for run in runs {
-            if run.rest.is_empty() || run.end <= run.start {
+            if !run.anchor || run.rest.is_empty() || run.end <= run.start {
                 continue;
             }
             pending.push((
@@ -2026,22 +2072,27 @@ fn merge_line_moves(
     Ok(())
 }
 
-/// One rename or import move already in the change list.
+/// One rename, import move, or matching word already in the change list.
 ///
 /// `index` is its place in that list. `start` and `end` are the old lines it
-/// already covers.
+/// already covers. `anchor` is set when this change is the record the merge writes.
 struct Candidate {
     index: usize,
     start: usize,
     end: usize,
+    anchor: bool,
 }
 
 /// A run of moves of one name that can share a scope.
+///
+/// `anchor` is set when the run holds the record the merge writes. A run of
+/// only word changes has it clear and is left unchanged.
 struct Run {
     first: usize,
     start: usize,
     end: usize,
     rest: Vec<usize>,
+    anchor: bool,
 }
 
 fn covered_lines(group: &[Candidate]) -> BTreeSet<usize> {
@@ -2055,8 +2106,8 @@ fn covered_lines(group: &[Candidate]) -> BTreeSet<usize> {
 /// already moved to that name.
 ///
 /// `occurs` counts the old name on one line. A line with no occurrence is
-/// skipped. A line where the name occurs has to be one of the moves, and the
-/// name has to occur once there.
+/// skipped. A line where the name occurs has to be one of the candidates, and
+/// the name has to occur once there.
 fn occurrences_covered(
     path: &str,
     old_lines: &[String],
@@ -2095,25 +2146,18 @@ pub(crate) struct SourceText {
 /// Merges identifier renames of one name across files.
 ///
 /// Renames inside one file are already merged. Every remaining rename with the
-/// same old name and new name is a candidate, in path order. Finding those
-/// candidates does not require the files to be adjacent. A candidate joins the
-/// next candidate when every occurrence of the old name in the directory that
-/// covers both is already one of those renames. The merged scope is that
-/// directory, with no line numbers.
+/// same old name and new name is a candidate, in path order. A word change
+/// whose original text and updated text are that old name and new name is a
+/// candidate too. Finding those candidates does not require the files to be
+/// adjacent. A candidate joins the next candidate when every occurrence of the
+/// old name in the directory that covers both is already one of those
+/// candidates. The merged scope is that directory, with no line numbers. A
+/// run that holds no rename stays as separate word changes.
 pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super::ChangeList) {
     merge_file_moves(
         sources,
         changes,
-        |change| {
-            let rename = change.identifier_rename()?;
-            Some(FileMoveKey {
-                file: rename.file.to_string(),
-                oldname: rename.oldname.to_string(),
-                newname: rename.newname.to_string(),
-                start: rename.start,
-                end: rename.end,
-            })
-        },
+        identifier_file_move,
         occurrence_count,
         |scope, oldname, newname| {
             Box::new(IdentifierRenamed::directory(
@@ -2123,6 +2167,32 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
             ))
         },
     );
+}
+
+/// One identifier rename in a file, or a word change of that rename's text.
+///
+/// A rename is an anchor: the merged record is a directory rename. A word can
+/// join that run. A word with no rename of its text is not an anchor, so it stays.
+fn identifier_file_move(change: &dyn Change) -> Option<FileMoveKey> {
+    if let Some(rename) = change.identifier_rename() {
+        return Some(FileMoveKey {
+            file: rename.file.to_string(),
+            oldname: rename.oldname.to_string(),
+            newname: rename.newname.to_string(),
+            start: rename.start,
+            end: rename.end,
+            anchor: true,
+        });
+    }
+    let (oldname, newname, start, end) = word_lines(change)?;
+    Some(FileMoveKey {
+        file: change.scope().path().to_string(),
+        oldname,
+        newname,
+        start,
+        end,
+        anchor: false,
+    })
 }
 
 /// Merges import moves of one import across files.
@@ -2143,6 +2213,7 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
                 newname: moved.new_path.to_string(),
                 start: moved.start,
                 end: moved.end,
+                anchor: true,
             })
         },
         import_occurrence,
@@ -2156,13 +2227,18 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
     );
 }
 
-/// One rename or import move in a file, taken from the change list.
+/// One rename, import move, or matching word in a file, taken from the change list.
+///
+/// `anchor` is set when this change is the record the merge writes. A word
+/// change of the same text has it clear. The word can join a run, and a run
+/// with no anchor is left unchanged.
 struct FileMoveKey {
     file: String,
     oldname: String,
     newname: String,
     start: usize,
     end: usize,
+    anchor: bool,
 }
 
 /// Merges file-scoped moves of one name across files.
@@ -2170,7 +2246,8 @@ struct FileMoveKey {
 /// `select` reads a move from a change. `occurs` counts that old name on one
 /// old line. `build` makes the directory-scoped record. Candidates that share
 /// an old name and a new name join when every occurrence of the old name in
-/// the directory that covers them is already one of those moves.
+/// the directory that covers them is already one of those candidates. A run
+/// with no anchor is left as the separate changes.
 fn merge_file_moves(
     sources: &[SourceText],
     changes: &mut super::ChangeList,
@@ -2191,6 +2268,7 @@ fn merge_file_moves(
                 file: moved.file,
                 start: moved.start,
                 end: moved.end,
+                anchor: moved.anchor,
             });
     }
 
@@ -2213,6 +2291,7 @@ fn merge_file_moves(
             if let Some(directory) = directory {
                 let run = runs.last_mut().expect("the run was just found");
                 run.directory = directory;
+                run.anchor |= candidate.anchor;
                 run.files.push(candidate.file.clone());
                 run.rest.push(candidate.index);
             } else {
@@ -2221,11 +2300,12 @@ fn merge_file_moves(
                     directory: String::new(),
                     files: vec![candidate.file.clone()],
                     rest: Vec::new(),
+                    anchor: candidate.anchor,
                 });
             }
         }
         for run in runs {
-            if run.rest.is_empty() {
+            if !run.anchor || run.rest.is_empty() {
                 continue;
             }
             pending.push((
@@ -2275,20 +2355,27 @@ fn shift_past(index: &mut usize, removed: &[usize]) {
     *index -= earlier;
 }
 
-/// One rename or import move in a file, already merged with the other lines of that file.
+/// One rename, import move, or matching word in a file.
+///
+/// `anchor` is set when this change is the record the merge writes.
 struct FileCandidate {
     index: usize,
     file: String,
     start: usize,
     end: usize,
+    anchor: bool,
 }
 
 /// A run of moves of one name that can share a directory scope.
+///
+/// `anchor` is set when the run holds the record the merge writes. A run of
+/// only word changes has it clear and is left unchanged.
 struct FileRun {
     first: usize,
     directory: String,
     files: Strings,
     rest: Vec<usize>,
+    anchor: bool,
 }
 
 fn covered_file_lines(group: &[FileCandidate]) -> BTreeSet<(String, usize)> {
@@ -2341,8 +2428,8 @@ fn covers(directory: &str, file: &str) -> bool {
 /// Whether every occurrence of `oldname` under `directory` is a line already moved to that name.
 ///
 /// `occurs` counts the old name on one line. A file with no dialect is
-/// skipped. A line where the name occurs has to be one of the moves, and the
-/// name has to occur once there.
+/// skipped. A line where the name occurs has to be one of the candidates, and
+/// the name has to occur once there.
 fn directory_occurrences_covered(
     sources: &[SourceText],
     directory: &str,
@@ -2375,7 +2462,7 @@ mod tests {
     use super::{
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
         Change, ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, SourceText,
-        WhitespaceAdded, WhitespaceRemoved,
+        WhitespaceAdded, WhitespaceRemoved, WordChanged,
     };
     use crate::change::{ChangeList, Scope};
 
@@ -2413,6 +2500,21 @@ mod tests {
             changes.add(item);
         }
         changes
+    }
+
+    fn word(line: usize, original: &str, updated: &str) -> WordChanged {
+        word_at("src/main.rs", line, original, updated)
+    }
+
+    fn word_at(path: &str, line: usize, original: &str, updated: &str) -> WordChanged {
+        WordChanged::new(
+            Scope::line(path, line),
+            line,
+            original.to_string(),
+            updated.to_string(),
+            true,
+            false,
+        )
     }
 
     fn source(path: &str, text: &str) -> SourceText {
@@ -2599,6 +2701,80 @@ mod tests {
         assert_eq!(merged[1].scope(), "src/main.rs:3");
     }
 
+    /// A word of the rename's old text and new text is one of the occurrences.
+    ///
+    /// The word sits on its own line, between two renames. The merged record
+    /// is the rename. The word is no longer a separate change.
+    #[test]
+    fn a_word_of_the_same_text_joins_a_rename() {
+        let lines = vec![
+            "fn foo() {}".to_string(),
+            "let s = \"foo\";".to_string(),
+            "fn foo() {}".to_string(),
+        ];
+        let mut changes = listed([rename(1, "foo", "bar"), rename(3, "foo", "bar")]);
+        changes.add(word(2, "foo", "bar"));
+        let merged = spans("src/main.rs", &lines, changes);
+
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].kind(), "identifier-renamed");
+        assert_eq!(merged[0].scope(), "src/main.rs:1-3");
+        assert_eq!(merged[0].identifier_rename().expect("foo").oldname, "foo");
+        assert_eq!(merged[0].identifier_rename().expect("foo").newname, "bar");
+    }
+
+    /// A word whose new text differs is not an occurrence of the rename.
+    ///
+    /// The old line still holds the rename's old name, so the renames stay
+    /// apart. The word stays a word change.
+    #[test]
+    fn a_word_of_different_text_keeps_renames_apart() {
+        let lines = vec!["foo".to_string(), "foo".to_string(), "foo".to_string()];
+        let mut changes = ChangeList::new();
+        changes.add(rename(1, "foo", "bar"));
+        changes.add(word(2, "foo", "baz"));
+        changes.add(rename(3, "foo", "bar"));
+        let merged = spans("src/main.rs", &lines, changes);
+
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].kind(), "identifier-renamed");
+        assert_eq!(merged[0].scope(), "src/main.rs:1");
+        assert_eq!(merged[1].kind(), "word-changed");
+        assert_eq!(merged[1].scope(), "src/main.rs:2");
+        assert_eq!(merged[2].kind(), "identifier-renamed");
+        assert_eq!(merged[2].scope(), "src/main.rs:3");
+    }
+
+    /// Two words of one text, with no rename of that text, stay word changes.
+    #[test]
+    fn words_without_a_rename_stay_word_changes() {
+        let lines = vec!["foo".to_string(), "keep".to_string(), "foo".to_string()];
+        let mut changes = ChangeList::new();
+        changes.add(word(1, "foo", "bar"));
+        changes.add(word(3, "foo", "bar"));
+        let merged = spans("src/main.rs", &lines, changes);
+
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].kind(), "word-changed");
+        assert_eq!(merged[1].kind(), "word-changed");
+    }
+
+    /// A line where the name occurs twice keeps the word beside the rename.
+    ///
+    /// One rename record does not cover both occurrences, so the word is not
+    /// folded in. Apply still changes each one on its own.
+    #[test]
+    fn a_word_on_the_renamed_line_stays_when_the_name_occurs_twice() {
+        let lines = vec!["let foo = \"foo\";".to_string()];
+        let mut changes = listed([rename(1, "foo", "bar")]);
+        changes.add(word(1, "foo", "bar"));
+        let merged = spans("src/main.rs", &lines, changes);
+
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].kind(), "identifier-renamed");
+        assert_eq!(merged[1].kind(), "word-changed");
+    }
+
     #[test]
     fn a_different_new_name_stays_apart() {
         let lines = vec!["foo".to_string(), "foo".to_string()];
@@ -2640,6 +2816,59 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].scope(), "src/a.rs:1");
         assert_eq!(merged[1].scope(), "src/b.rs:1");
+    }
+
+    /// A word in another file, of the rename's old text and new text, joins it.
+    ///
+    /// The word is the first path. The merged record is still the rename, and
+    /// the word is no longer a separate change.
+    #[test]
+    fn a_word_in_another_file_joins_the_directory_rename() {
+        let sources = vec![
+            source("src/a.rs", "// foo\n"),
+            source("src/b.rs", "fn foo() {}\n"),
+        ];
+        let mut changes = listed([rename_at("src/b.rs", 1, "foo", "bar")]);
+        changes.add(word_at("src/a.rs", 1, "foo", "bar"));
+        let merged = files(&sources, changes);
+
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].kind(), "identifier-renamed");
+        assert_eq!(merged[0].scope(), "src");
+    }
+
+    /// A word whose new text differs leaves an occurrence of the old name.
+    ///
+    /// The files stay apart. The word stays a word change.
+    #[test]
+    fn a_word_of_different_text_keeps_the_files_apart() {
+        let sources = vec![source("src/a.rs", "foo\n"), source("src/b.rs", "foo\n")];
+        let mut changes = listed([rename_at("src/a.rs", 1, "foo", "bar")]);
+        changes.add(word_at("src/b.rs", 1, "foo", "baz"));
+        let merged = files(&sources, changes);
+
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].kind(), "identifier-renamed");
+        assert_eq!(merged[0].scope(), "src/a.rs:1");
+        assert_eq!(merged[1].kind(), "word-changed");
+        assert_eq!(merged[1].scope(), "src/b.rs:1");
+    }
+
+    /// Words of one text in two files, with no rename, stay word changes.
+    #[test]
+    fn words_in_two_files_without_a_rename_stay_word_changes() {
+        let sources = vec![
+            source("src/a.rs", "// foo\n"),
+            source("src/b.rs", "// foo\n"),
+        ];
+        let mut changes = ChangeList::new();
+        changes.add(word_at("src/a.rs", 1, "foo", "bar"));
+        changes.add(word_at("src/b.rs", 1, "foo", "bar"));
+        let merged = files(&sources, changes);
+
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].kind(), "word-changed");
+        assert_eq!(merged[1].kind(), "word-changed");
     }
 
     #[test]
