@@ -446,11 +446,11 @@ fn try_identifier(
 
 /// One word replaced on a span, when that word cannot be an identifier.
 ///
-/// The span widens through the characters of one word. A word inside a string
-/// or a comment cannot be an identifier, and neither can a word the dialect
-/// does not accept as a name. `None` means this span is not that word. The
-/// record stores the widened text and whether the word sits in a string or a
-/// comment.
+/// A name the dialect accepts is already classified. What remains widens
+/// through the characters of one word: a word inside a string or a comment,
+/// or a word the dialect does not accept as a name. `None` means this span is
+/// not that word. The record stores the widened text and whether the word
+/// sits in a string or a comment.
 fn try_word(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
     let mut widened = super::widen(span, is_word_character)?;
@@ -458,9 +458,6 @@ fn try_word(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Bo
     let original_text = widened.original_text?;
     let updated_text = widened.updated_text?;
     if original_text == updated_text || !is_one_word(original_text) || !is_one_word(updated_text) {
-        return None;
-    }
-    if word_can_be_an_identifier(dialect, &widened, original_text, updated_text) {
         return None;
     }
     Some(Box::new(
@@ -540,23 +537,6 @@ fn is_one_word(text: &str) -> bool {
         }
     }
     has_letter_or_digit
-}
-
-/// Whether both sides are names the dialect accepts, outside a string and a comment.
-///
-/// A word inside either of those cannot be an identifier. A hyphen or an
-/// apostrophe keeps the word from being a name.
-fn word_can_be_an_identifier(
-    dialect: &Dialect,
-    span: &Span<'_>,
-    original_text: &str,
-    updated_text: &str,
-) -> bool {
-    if span.in_string || span.in_comment {
-        return false;
-    }
-    super::is_one_identifier(dialect, original_text)
-        && super::is_one_identifier(dialect, updated_text)
 }
 
 /// An expression replacing an expression on one span.
