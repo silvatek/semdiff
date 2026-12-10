@@ -5,7 +5,10 @@
 //! is the path. A span inside a string or a comment is still passed on. A
 //! blank run, a constant, a name, and an expression are not those spans. An
 //! import returns none for a comment, and for a string when the dialect does
-//! not write the path in one. A span that widens to the same kind of change at
+//! not write the path in one. A span whose whole change sits inside a string
+//! is a string modification, and one whose whole change sits inside a comment
+//! is a comment modification. A span that is only partly inside one of those
+//! is neither. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
 //! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
@@ -14,8 +17,9 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use crate::change::{
-    disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved,
+    disambiguate_line, Change, ChangeList, CommentModified, ConstantChanged, ExpressionChanged,
+    IdentifierRenamed, ImportMoved, LineModified, Scope, StringModified, WhitespaceAdded,
+    WhitespaceRemoved,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -108,8 +112,10 @@ fn modified_line(
 ///
 /// A span with no dialect does not classify. A blank run is tried first. An
 /// import path is tried before the remaining kinds, so a name inside that
-/// path is the path. Otherwise each kind is tried in order. `None` means the
-/// span is not that kind. A span that matches none of them does not classify.
+/// path is the path. A string or a comment is tried after a name, so a name
+/// inside one of those is that string or comment. Otherwise each kind is
+/// tried in order. `None` means the span is not that kind. A span that
+/// matches none of them does not classify.
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
@@ -124,6 +130,8 @@ fn classify_span(
         try_integer,
         try_boolean,
         try_identifier,
+        try_string,
+        try_comment,
         try_expression,
     ];
     for change in classifiers {
@@ -437,6 +445,128 @@ fn try_identifier(
         updated_name.to_string(),
         widened.original_start,
     )))
+}
+
+/// Where one side of a span sits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Inside {
+    String,
+    Comment,
+    Outside,
+    Empty,
+}
+
+/// Text replaced inside a string on one span.
+///
+/// Each side that has text lies wholly inside a string. An empty side is an
+/// insertion or a deletion inside that string. A span that is only partly
+/// inside a string, or that also lies in a comment, is not this change.
+/// `None` means this span is not that text. The record stores the text from
+/// within the line.
+fn try_string(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    if !span.in_string {
+        return None;
+    }
+    let (original_text, updated_text) = inside_text(span, scope, Inside::String)?;
+    Some(Box::new(
+        StringModified::new(
+            scope.clone(),
+            new_line_number,
+            original_text.to_string(),
+            updated_text.to_string(),
+        )
+        .at(span.original_start),
+    ))
+}
+
+/// Text replaced inside a comment on one span.
+///
+/// Each side that has text lies wholly inside a comment. An empty side is an
+/// insertion or a deletion inside that comment. A span that is only partly
+/// inside a comment, or that also lies in a string, is not this change.
+/// `None` means this span is not that text. The record stores the text from
+/// within the line.
+fn try_comment(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+    if !span.in_comment {
+        return None;
+    }
+    let (original_text, updated_text) = inside_text(span, scope, Inside::Comment)?;
+    Some(Box::new(
+        CommentModified::new(
+            scope.clone(),
+            new_line_number,
+            original_text.to_string(),
+            updated_text.to_string(),
+        )
+        .at(span.original_start),
+    ))
+}
+
+/// The two sides of `span` when the whole change sits inside `wanted`.
+///
+/// An empty side does not place the change outside. A side with text has to
+/// lie wholly inside `wanted`. Text that is the same on both sides is not a
+/// change.
+fn inside_text<'a>(span: &Span<'a>, scope: &Scope, wanted: Inside) -> Option<(&'a str, &'a str)> {
+    let dialect = scope.dialect()?;
+    let original_text = span.original_text?;
+    let updated_text = span.updated_text?;
+    if original_text == updated_text {
+        return None;
+    }
+    let original_end = span.original_start + original_text.len();
+    let updated_end = span.updated_start + updated_text.len();
+    let original_side = inside_side(
+        dialect,
+        span.original_line,
+        span.original_start,
+        original_end,
+    );
+    let updated_side = inside_side(dialect, span.updated_line, span.updated_start, updated_end);
+    if wholly_inside(original_side, updated_side, wanted) {
+        Some((original_text, updated_text))
+    } else {
+        None
+    }
+}
+
+/// Whether both sides sit inside `wanted`.
+///
+/// An empty side is allowed. At least one side has text inside `wanted`.
+fn wholly_inside(original: Inside, updated: Inside, wanted: Inside) -> bool {
+    let inside = match wanted {
+        Inside::String => side_is(original, Inside::String) && side_is(updated, Inside::String),
+        Inside::Comment => side_is(original, Inside::Comment) && side_is(updated, Inside::Comment),
+        Inside::Outside | Inside::Empty => false,
+    };
+    inside && !matches!((original, updated), (Inside::Empty, Inside::Empty))
+}
+
+/// Whether `side` is `wanted` or has no text.
+fn side_is(side: Inside, wanted: Inside) -> bool {
+    match (side, wanted) {
+        (Inside::Empty, _) => true,
+        (Inside::String, Inside::String) => true,
+        (Inside::Comment, Inside::Comment) => true,
+        _ => false,
+    }
+}
+
+/// Where `line[start..end]` sits.
+///
+/// An empty range is neither a string nor a comment. The range has to lie
+/// wholly inside one of those. A range that crosses a delimiter is outside.
+fn inside_side(dialect: &Dialect, line: &str, start: usize, end: usize) -> Inside {
+    if start == end {
+        return Inside::Empty;
+    }
+    if super::span_in_string(dialect, line, start, end) {
+        return Inside::String;
+    }
+    if super::span_in_comment(dialect, line, start, end) {
+        return Inside::Comment;
+    }
+    Inside::Outside
 }
 
 /// An expression replacing an expression on one span.
@@ -947,6 +1077,34 @@ mod tests {
         )
     }
 
+    /// The kind, scope, and the two texts of each change on one line.
+    fn inside_changes(
+        path: &str,
+        old: usize,
+        new_line: usize,
+        original_line: &str,
+        updated_line: &str,
+    ) -> Vec<(String, String, String, String)> {
+        let found = classify_spans(
+            original_line,
+            updated_line,
+            &Scope::line(path, old),
+            new_line,
+        );
+        (&found)
+            .into_iter()
+            .map(|change| {
+                let (original_text, updated_text) = change.replaced_text().unwrap_or(("", ""));
+                (
+                    change.kind().to_string(),
+                    change.scope().as_str().to_string(),
+                    original_text.to_string(),
+                    updated_text.to_string(),
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn booleans_widen_to_a_constant() {
         assert_eq!(
@@ -1158,71 +1316,12 @@ mod tests {
             ("src/main.rs".into(), 3, 4, "let n = bar - 1;".into())
         );
         assert_eq!(
-            whole_line("src/main.rs", 8, 8, "let s = \"9\";", "let s = \"10\";"),
-            ("src/main.rs".into(), 8, 8, "let s = \"10\";".into())
-        );
-        assert_eq!(
-            whole_line("calc.py", 9, 9, "s = '''1'''", "s = '''2'''"),
-            ("calc.py".into(), 9, 9, "s = '''2'''".into())
-        );
-        assert_eq!(
-            whole_line("src/main.js", 10, 10, "const s = '12';", "const s = '13';"),
-            ("src/main.js".into(), 10, 10, "const s = '13';".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 11, 11, "/* 12 */", "/* 13 */"),
-            ("src/main.rs".into(), 11, 11, "/* 13 */".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                4,
-                4,
-                "let s = \"true\";",
-                "let s = \"false\";"
-            ),
-            ("src/main.rs".into(), 4, 4, "let s = \"false\";".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.js",
-                5,
-                5,
-                "const s = 'true';",
-                "const s = 'false';"
-            ),
-            ("src/main.js".into(), 5, 5, "const s = 'false';".into())
-        );
-        assert_eq!(
-            whole_line("calc.py", 6, 6, "s = '''True'''", "s = '''False'''"),
-            ("calc.py".into(), 6, 6, "s = '''False'''".into())
-        );
-        assert_eq!(
-            whole_line("src/main.rs", 7, 7, "/* true */", "/* false */"),
-            ("src/main.rs".into(), 7, 7, "/* false */".into())
-        );
-        assert_eq!(
             whole_line("notes.txt", 1, 1, "n = true", "n = false"),
             ("notes.txt".into(), 1, 1, "n = false".into())
         );
         assert_eq!(
             whole_line("notes.txt", 2, 3, "n = 12", "n = 13"),
             ("notes.txt".into(), 2, 3, "n = 13".into())
-        );
-        assert_eq!(
-            whole_line(
-                "src/main.rs",
-                4,
-                4,
-                "let s = \"true\"; let n = true;",
-                "let s = \"false\"; let n = false;"
-            ),
-            (
-                "src/main.rs".into(),
-                4,
-                4,
-                "let s = \"false\"; let n = false;".into()
-            )
         );
         assert_eq!(
             whole_line("src/main.rs", 6, 6, "let n = ;", "let n = true;"),
@@ -1235,45 +1334,47 @@ mod tests {
     }
 
     #[test]
-    fn a_span_inside_a_line_comment_is_modified() {
-        let found = classify_spans("// 9", "// 10", &Scope::line("src/main.rs", 5), 6);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (5, 6));
-        assert_eq!(edit.text(), Some("// 10"));
-        assert!(edit.is_comment());
-
-        let found = classify_spans("# 1", "# 2", &Scope::line("calc.py", 7), 7);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.text(), Some("# 2"));
-        assert!(edit.is_comment());
+    fn a_span_inside_a_line_comment_is_a_comment() {
+        assert_eq!(
+            inside_changes("src/main.rs", 5, 6, "// 9", "// 10"),
+            vec![(
+                "comment-modified".into(),
+                "src/main.rs:5".into(),
+                "9".into(),
+                "10".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("calc.py", 7, 7, "# 1", "# 2"),
+            vec![(
+                "comment-modified".into(),
+                "calc.py:7".into(),
+                "1".into(),
+                "2".into()
+            )]
+        );
     }
 
     #[test]
-    fn a_boolean_inside_a_line_comment_is_modified() {
-        let found = classify_spans("// true", "// false", &Scope::line("src/main.rs", 3), 4);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        assert_eq!(change.scope().as_str(), "src/main.rs");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert_eq!(edit.text(), Some("// false"));
-        assert!(edit.is_comment());
-        assert!(!edit.is_whitespace());
-
-        let found = classify_spans("# True", "# False", &Scope::line("calc.py", 2), 2);
-        assert_eq!(found.len(), 1);
-        let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.text(), Some("# False"));
-        assert!(edit.is_comment());
+    fn a_boolean_inside_a_line_comment_is_a_comment() {
+        assert_eq!(
+            inside_changes("src/main.rs", 3, 4, "// true", "// false"),
+            vec![(
+                "comment-modified".into(),
+                "src/main.rs:3".into(),
+                "tru".into(),
+                "fals".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("calc.py", 2, 2, "# True", "# False"),
+            vec![(
+                "comment-modified".into(),
+                "calc.py:2".into(),
+                "Tru".into(),
+                "Fals".into()
+            )]
+        );
     }
 
     #[test]
@@ -1790,17 +1891,22 @@ mod tests {
     }
 
     #[test]
-    fn an_identifier_inside_a_string_or_comment_is_modified() {
+    fn an_identifier_inside_a_string_or_comment_is_not_a_rename() {
         let found = classify_spans("// foo", "// bar", &Scope::line("src/main.rs", 3), 4);
         assert_eq!(found.len(), 1);
         let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        assert_eq!(change.scope().as_str(), "src/main.rs");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert_eq!(edit.text(), Some("// bar"));
-        assert!(edit.is_comment());
-        assert!(!edit.is_whitespace());
+        assert_eq!(change.kind(), "comment-modified");
+        assert_eq!(change.replaced_text(), Some(("foo", "bar")));
+        assert_eq!(change.scope().as_str(), "src/main.rs:3");
+        assert_eq!(change.line_edit().expect("line").position(), (3, 4));
+        assert!(change.is_semantic());
+        assert!(!change.line_edit().expect("line").is_comment());
+        let mut details = String::new();
+        change.write_details(&mut details);
+        assert_eq!(
+            details,
+            "      new: 4\n      originaltext: \"foo\"\n      updatedtext: \"bar\"\n"
+        );
 
         let found = classify_spans(
             "let s = \"foo\";",
@@ -1810,12 +1916,190 @@ mod tests {
         );
         assert_eq!(found.len(), 1);
         let change = &found[0];
-        assert_eq!(change.kind(), "line-modified");
-        let edit = change.line_edit().expect("line");
-        assert_eq!(edit.position(), (5, 5));
-        assert_eq!(edit.text(), Some("let s = \"bar\";"));
-        assert!(!edit.is_comment());
-        assert!(!edit.is_whitespace());
+        assert_eq!(change.kind(), "string-modified");
+        assert_eq!(change.replaced_text(), Some(("foo", "bar")));
+        assert_eq!(change.scope().as_str(), "src/main.rs:5");
+        assert_eq!(change.line_edit().expect("line").position(), (5, 5));
+        assert_eq!(change.covered(), Some((9, 12)));
+    }
+
+    #[test]
+    fn a_string_or_comment_keeps_the_text_inside_the_line() {
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                2,
+                2,
+                "let s = \"hello foo\";",
+                "let s = \"hello bar\";"
+            ),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:2".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("src/main.rs", 3, 4, "let s = \"ab\";", "let s = \"xyz\";"),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:3".into(),
+                "ab".into(),
+                "xyz".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("src/main.rs", 4, 4, "let s = \"a b\";", "let s = \"ab\";"),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:4(10-11)".into(),
+                " ".into(),
+                "".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("src/main.rs", 8, 8, "/* 12 */", "/* 13 */"),
+            vec![(
+                "comment-modified".into(),
+                "src/main.rs:8".into(),
+                "2".into(),
+                "3".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("calc.py", 9, 9, "s = '''1'''", "s = '''2'''"),
+            vec![(
+                "string-modified".into(),
+                "calc.py:9".into(),
+                "1".into(),
+                "2".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("src/main.js", 10, 10, "const s = '12';", "const s = '13';"),
+            vec![(
+                "string-modified".into(),
+                "src/main.js:10".into(),
+                "2".into(),
+                "3".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes("src/main.js", 2, 2, "const s = `foo`;", "const s = `bar`;"),
+            vec![(
+                "string-modified".into(),
+                "src/main.js:2".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                6,
+                6,
+                "let s = \"foo\" + \"foo\";",
+                "let s = \"bar\" + \"foo\";"
+            ),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:6(9-12)".into(),
+                "foo".into(),
+                "bar".into()
+            )]
+        );
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                4,
+                5,
+                "let s = \"true\"; let n = true;",
+                "let s = \"false\"; let n = false;"
+            ),
+            vec![
+                (
+                    "string-modified".into(),
+                    "src/main.rs:4(9-12)".into(),
+                    "tru".into(),
+                    "fals".into()
+                ),
+                (
+                    "constant-changed".into(),
+                    "src/main.rs:4(24-28)".into(),
+                    "true".into(),
+                    "false".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                7,
+                8,
+                "let foo = \"foo\";",
+                "let bar = \"bar\";"
+            ),
+            vec![
+                (
+                    "identifier-renamed".into(),
+                    "src/main.rs:7(4-7)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+                (
+                    "string-modified".into(),
+                    "src/main.rs:7(11-14)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+            ]
+        );
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                1,
+                2,
+                "let foo = 1; // foo",
+                "let bar = 1; // bar"
+            ),
+            vec![
+                (
+                    "identifier-renamed".into(),
+                    "src/main.rs:1(4-7)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+                (
+                    "comment-modified".into(),
+                    "src/main.rs:1(16-19)".into(),
+                    "foo".into(),
+                    "bar".into()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_partly_inside_a_string_or_comment_stays_out() {
+        let dropped_quotes =
+            inside_changes("src/main.rs", 2, 2, "let s = \"foo\";", "let s = foo;");
+        assert!(dropped_quotes
+            .iter()
+            .all(|(kind, _, _, _)| { kind != "string-modified" && kind != "comment-modified" }));
+        assert_eq!(dropped_quotes[0].0, "expression-changed");
+
+        let dropped_marker = inside_changes("src/main.rs", 3, 3, "// foo", "foo");
+        assert!(dropped_marker
+            .iter()
+            .all(|(kind, _, _, _)| { kind != "string-modified" && kind != "comment-modified" }));
+        assert_eq!(dropped_marker[0].0, "line-modified");
+
+        let crossed = inside_changes("src/main.rs", 4, 4, "let s = \"ab\";", "let s = cd;");
+        assert!(crossed
+            .iter()
+            .all(|(kind, _, _, _)| { kind != "string-modified" && kind != "comment-modified" }));
+        assert_eq!(crossed[0].0, "expression-changed");
     }
 
     #[test]
@@ -2478,24 +2762,51 @@ mod tests {
     }
 
     #[test]
-    fn a_string_that_is_not_the_import_path_stays_out() {
-        let found = classify_spans(
-            "fmt.Println(\"old\")",
-            "fmt.Println(\"new\")",
-            &Scope::line("src/main.go", 4),
-            4,
+    fn a_string_that_is_not_the_import_path_is_a_string() {
+        assert_eq!(
+            inside_changes(
+                "src/main.go",
+                4,
+                4,
+                "fmt.Println(\"old\")",
+                "fmt.Println(\"new\")"
+            ),
+            vec![(
+                "string-modified".into(),
+                "src/main.go:4".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "export { read } from \"./old/path.js\";",
-            "export { read } from \"./new/place.js\";",
-            &Scope::line("src/app.js", 5),
-            5,
+        assert_eq!(
+            inside_changes(
+                "src/app.js",
+                5,
+                5,
+                "export { read } from \"./old/path.js\";",
+                "export { read } from \"./new/place.js\";"
+            ),
+            vec![
+                (
+                    "string-modified".into(),
+                    "src/app.js:5(24-27)".into(),
+                    "old".into(),
+                    "new".into()
+                ),
+                (
+                    "string-modified".into(),
+                    "src/app.js:5(29-29)".into(),
+                    "".into(),
+                    "l".into()
+                ),
+                (
+                    "string-modified".into(),
+                    "src/app.js:5(30-32)".into(),
+                    "th".into(),
+                    "ce".into()
+                ),
+            ]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
 
         let found = classify_spans(
             "#include \"old.h\"",
@@ -2508,48 +2819,85 @@ mod tests {
     }
 
     #[test]
-    fn an_import_written_inside_a_string_stays_out() {
-        let found = classify_spans(
-            "use \"old::path\";",
-            "use \"new::path\";",
-            &Scope::line("src/main.rs", 2),
-            2,
+    fn an_import_written_inside_a_string_is_a_string() {
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                2,
+                2,
+                "use \"old::path\";",
+                "use \"new::path\";"
+            ),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:2".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "import \"old.pkg\";",
-            "import \"new.pkg\";",
-            &Scope::line("src/Main.java", 3),
-            3,
+        assert_eq!(
+            inside_changes(
+                "src/Main.java",
+                3,
+                3,
+                "import \"old.pkg\";",
+                "import \"new.pkg\";"
+            ),
+            vec![(
+                "string-modified".into(),
+                "src/Main.java:3".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-
-        let found = classify_spans(
-            "import \"old.pkg\"",
-            "import \"new.pkg\"",
-            &Scope::line("pkg/app.py", 4),
-            4,
+        assert_eq!(
+            inside_changes(
+                "pkg/app.py",
+                4,
+                4,
+                "import \"old.pkg\"",
+                "import \"new.pkg\""
+            ),
+            vec![(
+                "string-modified".into(),
+                "pkg/app.py:4".into(),
+                "old".into(),
+                "new".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
     }
 
     #[test]
-    fn an_import_in_a_comment_is_modified() {
-        let found = classify_spans(
-            "// use old::path::Item;",
-            "// use new::place::Item;",
-            &Scope::line("src/main.rs", 3),
-            4,
+    fn an_import_in_a_comment_is_a_comment() {
+        assert_eq!(
+            inside_changes(
+                "src/main.rs",
+                3,
+                4,
+                "// use old::path::Item;",
+                "// use new::place::Item;"
+            ),
+            vec![
+                (
+                    "comment-modified".into(),
+                    "src/main.rs:3(7-10)".into(),
+                    "old".into(),
+                    "new".into()
+                ),
+                (
+                    "comment-modified".into(),
+                    "src/main.rs:3(13-13)".into(),
+                    "".into(),
+                    "l".into()
+                ),
+                (
+                    "comment-modified".into(),
+                    "src/main.rs:3(14-16)".into(),
+                    "th".into(),
+                    "ce".into()
+                ),
+            ]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-        let edit = found[0].line_edit().expect("line");
-        assert_eq!(edit.position(), (3, 4));
-        assert!(edit.is_comment());
     }
 
     #[test]
@@ -2791,21 +3139,25 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_inside_a_string_or_comment_is_modified() {
-        let found = classify_spans(
-            "let s = \"a b\";",
-            "let s = \"a  b\";",
-            &Scope::line("src/main.rs", 5),
-            5,
+    fn a_blank_inside_a_string_or_comment_stays_inside() {
+        assert_eq!(
+            inside_changes("src/main.rs", 5, 5, "let s = \"a b\";", "let s = \"a  b\";"),
+            vec![(
+                "string-modified".into(),
+                "src/main.rs:5(10-10)".into(),
+                "".into(),
+                " ".into()
+            )]
         );
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-        assert!(!found[0].line_edit().expect("line").is_whitespace());
-
-        let found = classify_spans("// a b", "// a  b", &Scope::line("src/main.rs", 6), 7);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind(), "line-modified");
-        assert!(found[0].line_edit().expect("line").is_comment());
+        assert_eq!(
+            inside_changes("src/main.rs", 6, 7, "// a b", "// a  b"),
+            vec![(
+                "comment-modified".into(),
+                "src/main.rs:6(4-4)".into(),
+                "".into(),
+                " ".into()
+            )]
+        );
     }
 
     #[test]

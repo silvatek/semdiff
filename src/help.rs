@@ -199,6 +199,12 @@ Supported change types
   - ExpressionChanged
     An expression on one line changed
 
+  - StringModified
+    Text inside a string on one line changed
+
+  - CommentModified
+    Text inside a comment on one line changed
+
   - ImportMoved
     An import of code from somewhere else changed
 

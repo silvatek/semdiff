@@ -7,10 +7,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
-    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, ScopeKind,
-    WhitespaceAdded, WhitespaceRemoved,
+    Change, ChangeList, CommentModified, ConstantChanged, DirectoryAdded, DirectoryDeleted,
+    ExpressionChanged, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed,
+    IdentifierRenamed, ImportMoved, LineAdded, LineModified, LineRemoved, NamedBlockAdded,
+    NamedBlockRemoved, Scope, ScopeKind, StringModified, WhitespaceAdded, WhitespaceRemoved,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -506,6 +506,8 @@ impl PartialChange {
             ("import-moved", parse_import_moved),
             ("constant-changed", parse_constant_changed),
             ("expression-changed", parse_expression_changed),
+            ("string-modified", parse_string_modified),
+            ("comment-modified", parse_comment_modified),
             ("whitespace-added", parse_whitespace_added),
             ("whitespace-removed", parse_whitespace_removed),
             ("directory-added", parse_directory_added),
@@ -806,6 +808,61 @@ fn parse_expression_changed(
         new_text,
     ));
     Ok(())
+}
+
+fn parse_string_modified(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let (span, updated_line, original_text, updated_text) =
+        parse_inside_text("string-modified", scope, fields)?;
+    changes.add(StringModified::new(
+        span,
+        updated_line,
+        original_text,
+        updated_text,
+    ));
+    Ok(())
+}
+
+fn parse_comment_modified(
+    changes: &mut ChangeList,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let (span, updated_line, original_text, updated_text) =
+        parse_inside_text("comment-modified", scope, fields)?;
+    changes.add(CommentModified::new(
+        span,
+        updated_line,
+        original_text,
+        updated_text,
+    ));
+    Ok(())
+}
+
+/// The scope, line, and two texts of a string or comment modification.
+///
+/// The two texts are the change inside the line. They differ. One of them
+/// may be empty when the edit inserts or deletes that text.
+fn parse_inside_text(
+    kind: &str,
+    scope: String,
+    fields: BTreeMap<String, String>,
+) -> Result<(Scope, usize, String, String), String> {
+    let span = one_line_or_span(&scope, kind)?;
+    let original_text = required(&fields, "originaltext", kind)?;
+    let updated_text = required(&fields, "updatedtext", kind)?;
+    if original_text == updated_text {
+        return Err(format!("{kind} has the same text"));
+    }
+    Ok((
+        span,
+        required_line(&fields, "new", kind)?,
+        original_text,
+        updated_text,
+    ))
 }
 
 fn parse_whitespace_added(

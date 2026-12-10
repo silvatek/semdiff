@@ -32,8 +32,8 @@ pub(crate) use line::{
 pub(crate) use scope::{Scope, ScopeKind};
 pub(crate) use span::{
     disambiguate_file, disambiguate_line, merge_identifier_files, merge_identifier_spans,
-    merge_import_files, merge_import_spans, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, SourceText, WhitespaceAdded, WhitespaceRemoved,
+    merge_import_files, merge_import_spans, CommentModified, ConstantChanged, ExpressionChanged,
+    IdentifierRenamed, ImportMoved, SourceText, StringModified, WhitespaceAdded, WhitespaceRemoved,
 };
 
 use std::collections::{BTreeMap, BTreeSet};

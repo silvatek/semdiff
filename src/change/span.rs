@@ -9,7 +9,9 @@
 //! repeated. A span is one line. It is not a range of lines.
 //! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
-//! constant, an expression, and a whitespace span name one old line. A
+//! constant, an expression, a string, a comment, and a whitespace span name
+//! one old line. A string modification records text that changed inside a
+//! string. A comment modification records text that changed inside a comment. A
 //! rename or an import move of one name across files drops the line numbers
 //! and names the directory that covers those files. A whitespace addition
 //! records the inserted spaces and tabs. A whitespace removal records how
@@ -1097,6 +1099,369 @@ impl LineEdit for ExpressionChanged {
     }
 }
 
+/// The original and updated text of one change inside a string or a comment.
+///
+/// The scope is one old line. `updated_line` is that line in the new file.
+/// `position`, when set, is the byte offset where the original text starts.
+/// It is used while the span is chosen, and it is not written into the semdif.
+/// `spans` counts the spans that became this change, including the one kept.
+struct InsideText {
+    span: Scope,
+    updated_line: usize,
+    original_text: String,
+    updated_text: String,
+    position: Option<usize>,
+    spans: usize,
+}
+
+impl InsideText {
+    fn new(span: Scope, updated_line: usize, original_text: String, updated_text: String) -> Self {
+        Self {
+            span,
+            updated_line,
+            original_text,
+            updated_text,
+            position: None,
+            spans: 1,
+        }
+    }
+
+    fn replaced(&self) -> Option<(&str, &str)> {
+        Some((&self.original_text, &self.updated_text))
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        covered_text(self.position?, &self.original_text)
+    }
+
+    fn limit(&mut self, line: &str) {
+        let Some(position) = self.position else {
+            return;
+        };
+        limit_placed_scope(&mut self.span, line, position, &self.original_text);
+    }
+
+    /// The bytes of this text on `line`.
+    ///
+    /// A span scope names them. A line scope is the one copy of the original
+    /// text. An insertion has no original text, so its place is the recorded
+    /// offset.
+    fn place(&self, line: &str) -> Result<(usize, usize), String> {
+        if let Some(range) = bytes_named(&self.span, line, &self.original_text)? {
+            return Ok(range);
+        }
+        if self.original_text.is_empty() {
+            let at = self
+                .position
+                .ok_or_else(|| "the position is outside the line".to_string())?;
+            if at > line.len() || !line.is_char_boundary(at) {
+                return Err("the position is outside the line".to_string());
+            }
+            return Ok((at, at));
+        }
+        one_place(&text_ranges(line, &self.original_text), &self.original_text)
+    }
+
+    fn write(&self, document: &mut String) {
+        write_plain(document, "new", &self.updated_line.to_string());
+        write_detail(document, "originaltext", &self.original_text);
+        write_detail(document, "updatedtext", &self.updated_text);
+    }
+
+    fn ranges(
+        &self,
+        line_no: usize,
+        line: &str,
+        what: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        let (start, end) = self.place(line).map_err(|message| {
+            format!(
+                "cannot change the {what} on line {line_no} in {}: {message}",
+                self.span.path()
+            )
+        })?;
+        Ok(Some(vec![(start, end)]))
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+        what: &str,
+    ) -> Result<(), String> {
+        let line_no = self.span.start();
+        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                file.display(),
+                source_lines.len()
+            ));
+        }
+        let (start, end) = self.place(&source_lines[line_no - 1]).map_err(|message| {
+            format!(
+                "cannot change the {what} on line {line_no} in {}: {message}",
+                file.display()
+            )
+        })?;
+        plan.substitute(file, line_no, start, end, self.updated_text.clone())
+    }
+}
+
+/// Text replaced inside a string on one old line.
+///
+/// The whole change sits inside the string. The record keeps the original
+/// text and the updated text from within the line, not the rest of the line.
+/// Several of these on one line are separate records. `spans` counts the
+/// spans that became this change, including the one kept.
+pub(crate) struct StringModified {
+    text: InsideText,
+}
+
+impl StringModified {
+    /// A change of text inside a string on the old line named by `span`.
+    ///
+    /// `updated_line` is that line's number in the new file.
+    pub(crate) fn new(
+        span: Scope,
+        updated_line: usize,
+        original_text: String,
+        updated_text: String,
+    ) -> Self {
+        Self {
+            text: InsideText::new(span, updated_line, original_text, updated_text),
+        }
+    }
+
+    /// The byte offset where this text starts on the old line.
+    ///
+    /// Classification measures it so the span can be named. A record read from
+    /// a semdif has none: the scope already says where the text is.
+    pub(crate) fn at(mut self, position: usize) -> Self {
+        self.text.position = Some(position);
+        self
+    }
+}
+
+impl Change for StringModified {
+    fn kind(&self) -> &'static str {
+        "string-modified"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.text.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        self.text.replaced()
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        self.text.covered()
+    }
+
+    fn limit_to_characters(&mut self, line: &str) {
+        self.text.limit(line);
+    }
+
+    fn old_ranges(
+        &self,
+        _path: &str,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        self.text.ranges(line_no, line, "string")
+    }
+
+    fn write_details(&self, document: &mut String) {
+        self.text.write(document);
+    }
+
+    fn spans(&self) -> usize {
+        self.text.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.text.spans += 1;
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.text.span.path() == path
+    }
+}
+
+impl Content for StringModified {
+    fn file(&self) -> &str {
+        self.text.span.path()
+    }
+}
+
+impl LineEdit for StringModified {
+    fn position(&self) -> (usize, usize) {
+        (self.text.span.start(), self.text.updated_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        self.text.rebuild(file, source_lines, plan, "string")
+    }
+}
+
+/// Text replaced inside a comment on one old line.
+///
+/// The whole change sits inside the comment. The record keeps the original
+/// text and the updated text from within the line, not the rest of the line.
+/// Several of these on one line are separate records. `spans` counts the
+/// spans that became this change, including the one kept.
+pub(crate) struct CommentModified {
+    text: InsideText,
+}
+
+impl CommentModified {
+    /// A change of text inside a comment on the old line named by `span`.
+    ///
+    /// `updated_line` is that line's number in the new file.
+    pub(crate) fn new(
+        span: Scope,
+        updated_line: usize,
+        original_text: String,
+        updated_text: String,
+    ) -> Self {
+        Self {
+            text: InsideText::new(span, updated_line, original_text, updated_text),
+        }
+    }
+
+    /// The byte offset where this text starts on the old line.
+    ///
+    /// Classification measures it so the span can be named. A record read from
+    /// a semdif has none: the scope already says where the text is.
+    pub(crate) fn at(mut self, position: usize) -> Self {
+        self.text.position = Some(position);
+        self
+    }
+}
+
+impl Change for CommentModified {
+    fn kind(&self) -> &'static str {
+        "comment-modified"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::Span
+    }
+
+    fn direction(&self) -> i8 {
+        0
+    }
+
+    fn is_semantic(&self) -> bool {
+        true
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.text.span
+    }
+
+    fn line_edit(&self) -> Option<&dyn LineEdit> {
+        Some(self)
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn replaced_text(&self) -> Option<(&str, &str)> {
+        self.text.replaced()
+    }
+
+    fn covered(&self) -> Option<(usize, usize)> {
+        self.text.covered()
+    }
+
+    fn limit_to_characters(&mut self, line: &str) {
+        self.text.limit(line);
+    }
+
+    fn old_ranges(
+        &self,
+        _path: &str,
+        line_no: usize,
+        line: &str,
+    ) -> Result<Option<Vec<(usize, usize)>>, String> {
+        self.text.ranges(line_no, line, "comment")
+    }
+
+    fn write_details(&self, document: &mut String) {
+        self.text.write(document);
+    }
+
+    fn spans(&self) -> usize {
+        self.text.spans
+    }
+
+    fn increment_spans(&mut self) {
+        self.text.spans += 1;
+    }
+
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
+
+    fn edits_file(&self, path: &str) -> bool {
+        self.text.span.path() == path
+    }
+}
+
+impl Content for CommentModified {
+    fn file(&self) -> &str {
+        self.text.span.path()
+    }
+}
+
+impl LineEdit for CommentModified {
+    fn position(&self) -> (usize, usize) {
+        (self.text.span.start(), self.text.updated_line)
+    }
+
+    fn rebuild(
+        &self,
+        file: &Path,
+        source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
+        self.text.rebuild(file, source_lines, plan, "comment")
+    }
+}
+
 /// The old line and the character where a whitespace span starts.
 ///
 /// `whitespace-added` and `whitespace-removed` share this. A conversion
@@ -1543,6 +1908,9 @@ fn text_is_repeated(change: &dyn Change, line: &str) -> bool {
         }
         "constant-changed" => boolean_matches(path, line, old).is_ok_and(|found| found.len() > 1),
         "expression-changed" => text_ranges(line, old).len() > 1,
+        "string-modified" | "comment-modified" => {
+            old.is_empty() || text_ranges(line, old).len() > 1
+        }
         "identifier-renamed" => occurrence_count(path, line, old).unwrap_or(0) > 1,
         _ => false,
     }
