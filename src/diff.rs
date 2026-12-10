@@ -65,10 +65,12 @@ pub(crate) struct Differences {
 /// Identifier renames of one name then join across files when the directory
 /// that covers them has no other occurrence of that name. Import moves of one
 /// import join the same way, when every import of that name in the directory
-/// is already one of those moves.
+/// is already one of those moves. When `new_classifier` is set, each paired
+/// line is classified from its changed spans.
 pub(crate) fn find_differences(
     fs: &dyn FileSystem,
     sources: &crate::Sources,
+    new_classifier: bool,
 ) -> Result<Differences, String> {
     let left_files = fs.collect_files(Path::new(&sources.left))?;
     let right_files = fs.collect_files(Path::new(&sources.right))?;
@@ -78,7 +80,8 @@ pub(crate) fn find_differences(
     let mut changes = file_change::file_changes(fs, sources, &left_only, &right_only)?;
     paired_files.extend(changes.moved_destinations());
     paired_files.sort();
-    let content = file_change::paired_changes(fs, sources, &paired_files, &changes)?;
+    let content =
+        file_change::paired_changes(fs, sources, &paired_files, &changes, new_classifier)?;
     changes.append(content);
     changes.append(directory_changes::directory_changes(
         &left_dirs,
