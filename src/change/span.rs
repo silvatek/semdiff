@@ -1110,7 +1110,7 @@ impl LineEdit for ExpressionChanged {
 /// the span is chosen, and it is not written into the semdif. `spans` counts
 /// the spans that widened to this word, including the one kept.
 pub(crate) struct WordChanged {
-    span: Scope,
+    scope: Scope,
     updated_line: usize,
     original_text: String,
     updated_text: String,
@@ -1121,12 +1121,12 @@ pub(crate) struct WordChanged {
 }
 
 impl WordChanged {
-    /// A change of one word on the old line named by `span`.
+    /// A change of one word on the old line named by `scope`.
     ///
     /// `updated_line` is that line's number in the new file. `in_string` and
     /// `in_comment` are the flags of the widened word.
     pub(crate) fn new(
-        span: Scope,
+        scope: Scope,
         updated_line: usize,
         original_text: String,
         updated_text: String,
@@ -1134,7 +1134,7 @@ impl WordChanged {
         in_comment: bool,
     ) -> Self {
         Self {
-            span,
+            scope,
             updated_line,
             original_text,
             updated_text,
@@ -1158,7 +1158,7 @@ impl WordChanged {
     ///
     /// A span scope names them. A line scope is the one copy of the original word.
     fn place(&self, line: &str) -> Result<(usize, usize), String> {
-        if let Some(range) = bytes_named(&self.span, line, &self.original_text)? {
+        if let Some(range) = bytes_named(&self.scope, line, &self.original_text)? {
             return Ok(range);
         }
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
@@ -1183,7 +1183,7 @@ impl Change for WordChanged {
     }
 
     fn scope(&self) -> &Scope {
-        &self.span
+        &self.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -1206,7 +1206,7 @@ impl Change for WordChanged {
         let Some(position) = self.position else {
             return;
         };
-        limit_placed_scope(&mut self.span, line, position, &self.original_text);
+        limit_placed_scope(&mut self.scope, line, position, &self.original_text);
     }
 
     fn old_ranges(
@@ -1218,7 +1218,7 @@ impl Change for WordChanged {
         let (start, end) = self.place(line).map_err(|message| {
             format!(
                 "cannot change the word on line {line_no} in {}: {message}",
-                self.span.path()
+                self.scope.path()
             )
         })?;
         Ok(Some(vec![(start, end)]))
@@ -1249,19 +1249,19 @@ impl Change for WordChanged {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.span.path() == path
+        self.scope.path() == path
     }
 }
 
 impl Content for WordChanged {
     fn file(&self) -> &str {
-        self.span.path()
+        self.scope.path()
     }
 }
 
 impl LineEdit for WordChanged {
     fn position(&self) -> (usize, usize) {
-        (self.span.start(), self.updated_line)
+        (self.scope.start(), self.updated_line)
     }
 
     fn rebuild(
@@ -1270,8 +1270,8 @@ impl LineEdit for WordChanged {
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        let line_no = self.span.start();
-        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
             return Err(format!(
                 "line {line_no} is outside {} which has {} lines",
                 file.display(),

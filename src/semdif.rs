@@ -814,7 +814,7 @@ fn parse_word_changed(
     scope: String,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let span = one_line_or_span(&scope, "word-changed")?;
+    let word_scope = one_line_or_span(&scope, "word-changed")?;
     let original_text = required(&fields, "originaltext", "word-changed")?;
     let updated_text = required(&fields, "updatedtext", "word-changed")?;
     if original_text.is_empty() || updated_text.is_empty() {
@@ -824,7 +824,7 @@ fn parse_word_changed(
         return Err("word-changed has the same text".to_string());
     }
     changes.add(WordChanged::new(
-        span,
+        word_scope,
         required_line(&fields, "new", "word-changed")?,
         original_text,
         updated_text,
