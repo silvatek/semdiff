@@ -5,8 +5,7 @@
 //! is the path. A span inside a string or a comment is still passed on. A
 //! blank run, a constant, a name, and an expression are not those spans. An
 //! import returns none for a comment, and for a string when the dialect does
-//! not write the path in one. A quoted or bracketed path is still a different
-//! form. A span that widens to the same kind of change at
+//! not write the path in one. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
 //! When every span classifies and the changes do not cover the same bytes, the
 //! line is those changes. Anything else on two different lines is one
@@ -263,10 +262,11 @@ fn characters_before(line: &str, at: usize) -> Option<usize> {
 /// An import path that moved on one span.
 ///
 /// The span widens to the import path on each line, and the paths differ. A
-/// changed name inside that path widens with it. A span inside a comment is
-/// not this change. A span inside a string is not this change when the
-/// dialect writes the path outside a string. A quoted or bracketed path is
-/// still a different form. `None` means this span is not that path. The
+/// changed name inside that path widens with it. The path is the text after a
+/// keyword, a Python module, the text inside quotes or brackets, or the
+/// string after JavaScript `from`. A span inside a comment is not this
+/// change. A span inside a string is not this change when the dialect writes
+/// the path outside a string. `None` means this span is not that path. The
 /// record stores where the path starts on the old line.
 fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
@@ -274,9 +274,6 @@ fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<
         return None;
     }
     if span.in_string && !import_path_can_be_in_a_string(dialect) {
-        return None;
-    }
-    if !path_on_the_open_line(dialect) {
         return None;
     }
     let widened = super::widen(span, |character, context| {
@@ -312,17 +309,6 @@ fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<
         )
         .starting_at(widened.original_start),
     ))
-}
-
-/// Whether this dialect writes its import path on the open line.
-///
-/// The path after the keyword, and a Python module, are that path. A path
-/// inside quotes or brackets is a different form.
-fn path_on_the_open_line(dialect: &Dialect) -> bool {
-    matches!(
-        dialect.import_path,
-        ImportPath::AfterKeyword | ImportPath::Module
-    )
 }
 
 /// Whether this dialect can write its import path inside a string.
@@ -2234,6 +2220,142 @@ mod tests {
                 3
             )]
         );
+        assert_eq!(
+            import_moves(
+                "src/main.c",
+                1,
+                1,
+                "#include \"old/path.h\"",
+                "#include \"new/place.h\""
+            ),
+            vec![(
+                "src/main.c:1".to_string(),
+                1,
+                "old/path.h".to_string(),
+                "new/place.h".to_string(),
+                10,
+                3
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.c",
+                2,
+                2,
+                "#include <old/a.h>",
+                "#include <new/b.h>"
+            ),
+            vec![(
+                "src/main.c:2".to_string(),
+                2,
+                "old/a.h".to_string(),
+                "new/b.h".to_string(),
+                10,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.c",
+                3,
+                4,
+                "#include <stdio.h>",
+                "#include <stdlib.h>"
+            ),
+            vec![(
+                "src/main.c:3".to_string(),
+                4,
+                "stdio.h".to_string(),
+                "stdlib.h".to_string(),
+                10,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.c",
+                5,
+                5,
+                "#include \"http://old/a.h\" // keep",
+                "#include \"http://new/b.h\" // keep"
+            ),
+            vec![(
+                "src/main.c:5".to_string(),
+                5,
+                "http://old/a.h".to_string(),
+                "http://new/b.h".to_string(),
+                10,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.c",
+                6,
+                6,
+                "#include <a.h>",
+                "#include <longer/path.h>"
+            ),
+            vec![(
+                "src/main.c:6".to_string(),
+                6,
+                "a.h".to_string(),
+                "longer/path.h".to_string(),
+                10,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/main.go",
+                8,
+                9,
+                "import \"old/pkg/item\"",
+                "import \"new/place/item\""
+            ),
+            vec![(
+                "src/main.go:8".to_string(),
+                9,
+                "old/pkg/item".to_string(),
+                "new/place/item".to_string(),
+                8,
+                2
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/app.js",
+                1,
+                2,
+                "import { read } from \"./old/path.js\";",
+                "import { read } from \"./new/place.js\";"
+            ),
+            vec![(
+                "src/app.js:1".to_string(),
+                2,
+                "./old/path.js".to_string(),
+                "./new/place.js".to_string(),
+                22,
+                3
+            )]
+        );
+        assert_eq!(
+            import_moves(
+                "src/app.js",
+                4,
+                4,
+                "import name from './old/path.js'",
+                "import name from './longer/place.js'"
+            ),
+            vec![(
+                "src/app.js:4".to_string(),
+                4,
+                "./old/path.js".to_string(),
+                "./longer/place.js".to_string(),
+                18,
+                4
+            )]
+        );
     }
 
     #[test]
@@ -2320,27 +2442,69 @@ mod tests {
     }
 
     #[test]
-    fn a_quoted_or_bracketed_import_stays_out() {
+    fn a_name_beside_a_quoted_import_is_listed() {
         let found = classify_spans(
-            "#include \"old/path.h\"",
-            "#include \"new/place.h\"",
-            &Scope::line("src/main.c", 1),
-            1,
+            "import alias \"old/pkg\"",
+            "import other \"new/place\"",
+            &Scope::line("src/main.go", 3),
+            4,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("alias", "other")));
+        assert_eq!(found[0].covered(), Some((7, 12)));
+        assert_eq!(found[1].kind(), "import-moved");
+        assert_eq!(found[1].replaced_text(), Some(("old/pkg", "new/place")));
+        assert_eq!(found[1].covered(), Some((14, 21)));
+        assert_eq!(found[1].spans(), 2);
+
+        let found = classify_spans(
+            "import { foo } from \"./old/path.js\";",
+            "import { bar } from \"./new/place.js\";",
+            &Scope::line("src/app.js", 2),
+            3,
+        );
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].kind(), "identifier-renamed");
+        assert_eq!(found[0].replaced_text(), Some(("foo", "bar")));
+        assert_eq!(found[0].covered(), Some((9, 12)));
+        assert_eq!(found[1].kind(), "import-moved");
+        assert_eq!(
+            found[1].replaced_text(),
+            Some(("./old/path.js", "./new/place.js"))
+        );
+        assert_eq!(found[1].covered(), Some((21, 34)));
+        assert_eq!(found[1].spans(), 3);
+    }
+
+    #[test]
+    fn a_string_that_is_not_the_import_path_stays_out() {
+        let found = classify_spans(
+            "fmt.Println(\"old\")",
+            "fmt.Println(\"new\")",
+            &Scope::line("src/main.go", 4),
+            4,
         );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind(), "line-modified");
 
         let found = classify_spans(
-            "#include <old/a.h>",
-            "#include <new/b.h>",
-            &Scope::line("src/main.c", 2),
-            2,
+            "export { read } from \"./old/path.js\";",
+            "export { read } from \"./new/place.js\";",
+            &Scope::line("src/app.js", 5),
+            5,
         );
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].kind(), "identifier-renamed");
-        assert_eq!(found[0].replaced_text(), Some(("old", "new")));
-        assert_eq!(found[1].kind(), "identifier-renamed");
-        assert_eq!(found[1].replaced_text(), Some(("a", "b")));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
+
+        let found = classify_spans(
+            "#include \"old.h\"",
+            "#include <old.h>",
+            &Scope::line("src/main.c", 7),
+            7,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind(), "line-modified");
     }
 
     #[test]
