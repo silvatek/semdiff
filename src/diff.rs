@@ -63,10 +63,11 @@ pub(crate) struct Differences {
 /// Adjacent removed, added, or modified lines that remain then become one
 /// record when every line in the run is a comment, or none of them is.
 /// Identifier renames of one name then join across files when the directory
-/// that covers them has no other occurrence of that name. Import moves of one
-/// import join the same way, when every import of that name in the directory
-/// is already one of those moves. When `new_classifier` is set, each paired
-/// line is classified from its changed spans.
+/// that covers them has no other occurrence of that name. A word change of
+/// that same old text and new text counts as one of those renames. Import
+/// moves of one import join the same way, when every import of that name in
+/// the directory is already one of those moves. When `new_classifier` is set,
+/// each paired line is classified from its changed spans.
 pub(crate) fn find_differences(
     fs: &dyn FileSystem,
     sources: &crate::Sources,
@@ -186,4 +187,63 @@ fn partition_files(left_files: &[String], right_files: &[String]) -> (Strings, S
     right_only.sort();
     paired_files.sort();
     (left_only, right_only, paired_files)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::find_differences;
+    use crate::filesystem::{FileSystem, MemoryFileSystem};
+    use crate::Sources;
+
+    fn write_tree(fs: &MemoryFileSystem, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = Path::new(path);
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs.create_dir(parent).unwrap();
+                }
+            }
+            fs.write(path, text.as_bytes()).unwrap();
+        }
+    }
+
+    /// A word in one file and a rename of that text in another become one directory rename.
+    ///
+    /// Apply changes the word. The comparison does not keep a separate word change.
+    #[test]
+    fn a_word_in_another_file_joins_the_rename_and_applies() {
+        let fs = MemoryFileSystem::new();
+        write_tree(
+            &fs,
+            &[
+                ("left/src/a.rs", "// foo\n"),
+                ("left/src/b.rs", "fn foo() {}\n"),
+                ("right/src/a.rs", "// bar\n"),
+                ("right/src/b.rs", "fn bar() {}\n"),
+                ("edited/src/a.rs", "// foo\n"),
+                ("edited/src/b.rs", "fn foo() {}\n"),
+            ],
+        );
+        let differences = find_differences(
+            &fs,
+            &Sources {
+                left: "left".to_string(),
+                right: "right".to_string(),
+            },
+            true,
+        )
+        .expect("compare");
+        let text = crate::semdif::document(&differences.changes);
+        assert!(text.contains("scope: \"src\"\n"), "{text}");
+        assert!(!text.contains("word-changed"), "{text}");
+
+        crate::apply::apply_document(&fs, &text, Path::new("edited"), false).expect("apply");
+        assert_eq!(fs.read(Path::new("edited/src/a.rs")).unwrap(), b"// bar\n");
+        assert_eq!(
+            fs.read(Path::new("edited/src/b.rs")).unwrap(),
+            b"fn bar() {}\n"
+        );
+    }
 }

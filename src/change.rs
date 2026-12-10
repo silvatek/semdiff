@@ -160,6 +160,14 @@ pub(crate) trait Change {
         None
     }
 
+    /// The original word and the updated word, when this change is one word.
+    ///
+    /// The texts are the old name and the new name of a matching rename. The
+    /// word joins that rename. A word with any other text stays a word change.
+    fn word_change(&self) -> Option<(&str, &str)> {
+        None
+    }
+
     /// The old piece and the new piece, when this change replaces one span.
     ///
     /// An identifier rename, an import move, a constant change, and an
