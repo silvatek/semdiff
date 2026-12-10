@@ -199,6 +199,9 @@ Supported change types
   - ExpressionChanged
     An expression on one line changed
 
+  - WordChanged
+    A word on one line changed, where that word cannot be an identifier
+
   - ImportMoved
     An import of code from somewhere else changed
 
