@@ -323,10 +323,7 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk, new_classifier: bool) -> Result<Ch
         let old_text = &hunk.old_lines[offset].text;
         let new_text = &hunk.new_lines[offset].text;
         if new_classifier {
-            let scope = file
-                .at_lines(old, old)
-                .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-            changes.append(classify_spans(old_text, new_text, &scope, new));
+            classify_line_spans(&mut changes, file, old, new, old_text, new_text)?;
         } else {
             classify_line_change(&mut changes, file, old, new, old_text, new_text)?;
         }
@@ -352,6 +349,22 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk, new_classifier: bool) -> Result<Ch
         ));
     }
     Ok(changes)
+}
+
+/// The changes for one paired line, read from its changed spans.
+fn classify_line_spans(
+    changes: &mut ChangeList,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<(), String> {
+    let scope = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    changes.append(classify_spans(old_text, new_text, &scope, new));
+    Ok(())
 }
 
 /// Picks the change record for one paired line and adds it to the change list.
