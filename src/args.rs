@@ -43,6 +43,8 @@ pub(crate) struct Args {
     pub(crate) output: String,
     /// Paths to leave out of the filesystem walk, read from this file.
     pub(crate) ignore: Option<String>,
+    /// Classify each paired line from its changed spans.
+    pub(crate) new_classifier: bool,
 }
 
 /// The two paths being compared.
@@ -115,8 +117,9 @@ impl From<Error> for CliError {
 /// its hash does not match. A missing source is rejected, and a file is not
 /// compared with a directory, so the command is not attempted. An output or
 /// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
-/// `--ignore=<file>` lists paths the filesystem walk leaves out. The command
-/// is the first argument, so a later path may use the same word.
+/// `--ignore=<file>` lists paths the filesystem walk leaves out.
+/// `--newclassifier` classifies each paired line from its changed spans.
+/// The command is the first argument, so a later path may use the same word.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
 where
     I: IntoIterator<Item = String>,
@@ -132,15 +135,25 @@ where
     }
 }
 
-/// A comparison: an optional `--ignore=<file>`, then the two sources and the output.
+/// A comparison: an optional `--ignore=<file>`, an optional `--newclassifier`,
+/// then the two sources and the output.
 ///
 /// `diff` selects this command, and so does leaving the command out. A missing
-/// source is rejected, and a file is not compared with a directory.
+/// source is rejected, and a file is not compared with a directory. A second
+/// `--newclassifier` is rejected.
 fn parse_compare(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
+    let mut new_classifier = false;
     let mut paths = Vec::new();
     for arg in args {
         if arg.starts_with("--ignore=") {
+            continue;
+        }
+        if arg == "--newclassifier" {
+            if new_classifier {
+                return Err(CliError::Usage);
+            }
+            new_classifier = true;
             continue;
         }
         if arg.starts_with('-') && arg != STANDARD_STREAM {
@@ -161,6 +174,7 @@ fn parse_compare(args: Strings) -> Result<Command, CliError> {
         sources: Sources { left, right },
         output,
         ignore,
+        new_classifier,
     }))
 }
 

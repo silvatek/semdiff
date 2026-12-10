@@ -14,6 +14,8 @@
 
 mod changed;
 mod classify;
+
+pub(crate) use classify::classify_spans;
 pub(crate) mod constant;
 mod expressions;
 pub(crate) mod identifier;

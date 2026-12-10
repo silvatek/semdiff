@@ -45,7 +45,7 @@ pub fn run() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
-            match diff::find_differences(&fs, &args.sources) {
+            match diff::find_differences(&fs, &args.sources, args.new_classifier) {
                 Ok(differences) => {
                     semdif::write_output(&fs, &args.output, &args.sources, &differences)
                 }
@@ -107,7 +107,7 @@ pub fn compare_sources(fs: &dyn FileSystem, left: &str, right: &str) -> Result<S
         left: left.to_string(),
         right: right.to_string(),
     };
-    let differences = diff::find_differences(fs, &sources)?;
+    let differences = diff::find_differences(fs, &sources, false)?;
     Ok(semdif::document(&differences.changes))
 }
 

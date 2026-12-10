@@ -5,7 +5,9 @@ use super::span_changes::constant::{boolean_constant, integer_constant};
 use super::span_changes::whitespace::{
     leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
 };
-use super::span_changes::{expression_change, find_spans, record, record_line_parts};
+use super::span_changes::{
+    classify_spans, expression_change, find_spans, record, record_line_parts,
+};
 use crate::change::{
     disambiguate_file, merge_identifier_spans, merge_import_spans, Change, ChangeList,
     ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
@@ -18,25 +20,34 @@ use crate::Strings;
 ///
 /// `Ok(None)` means a copy is not text.
 /// An empty list means the lines match. `file` is the scope those records share.
-/// A scope that is not one file is an error.
+/// A scope that is not one file is an error. When `new_classifier` is set, each
+/// paired line is classified from its changed spans.
 pub(crate) fn text_line_changes(
     file: &Scope,
     before: &[u8],
     after: &[u8],
+    new_classifier: bool,
 ) -> Result<Option<ChangeList>, String> {
     let (Ok(before_text), Ok(after_text)) =
         (std::str::from_utf8(before), std::str::from_utf8(after))
     else {
         return Ok(None);
     };
-    Ok(Some(line_changes(file, before_text, after_text)?))
+    Ok(Some(line_changes(
+        file,
+        before_text,
+        after_text,
+        new_classifier,
+    )?))
 }
 
 /// Line additions, removals, and modifications between two copies of one text file.
 ///
 /// The copies are split into lines, and one longest common subsequence picks the
 /// lines that stayed. A walk along those matches turns each gap into a hunk.
-/// Lines in a hunk pair from the top into modifications. A modification whose
+/// Lines in a hunk pair from the top into modifications. When `new_classifier`
+/// is set, each of those lines is classified from its changed spans. Otherwise
+/// a modification is classified as follows. A modification whose
 /// only difference is inserted spaces or tabs is `whitespace-added`. One whose
 /// only difference is deleted spaces or tabs is `whitespace-removed`. The
 /// record names that old line, the character where the edit starts, and either
@@ -79,13 +90,18 @@ pub(crate) fn text_line_changes(
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
 /// file from the old positions, so that order is for reading.
-pub(crate) fn line_changes(file: &Scope, before: &str, after: &str) -> Result<ChangeList, String> {
+pub(crate) fn line_changes(
+    file: &Scope,
+    before: &str,
+    after: &str,
+    new_classifier: bool,
+) -> Result<ChangeList, String> {
     let old_lines = split_text(before);
     let new_lines = split_text(after);
     let matches = longest_common_subsequence(&old_lines.lines, &new_lines.lines);
     let mut changes = ChangeList::new();
     for hunk in hunks(&old_lines.lines, &new_lines.lines, &matches) {
-        changes.append(changes_in_hunk(file, &hunk)?);
+        changes.append(changes_in_hunk(file, &hunk, new_classifier)?);
     }
     changes.sort_by_line();
     merge_identifier_spans(file, &old_lines.lines, &mut changes)?;
@@ -295,20 +311,22 @@ fn indexed(lines: &[String], from: usize, to: usize) -> Vec<IndexedLine> {
 /// Pairing runs from the top of the hunk. A line left over on the old side was
 /// removed. A line left over on the new side was added. A blank line, empty
 /// or holding only ASCII spaces and tabs, is whitespace when the file has a
-/// dialect.
-fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
+/// dialect. When `new_classifier` is set, a paired line is classified from its
+/// changed spans.
+fn changes_in_hunk(file: &Scope, hunk: &Hunk, new_classifier: bool) -> Result<ChangeList, String> {
     let path = file.path();
     let paired = hunk.old_lines.len().min(hunk.new_lines.len());
     let mut changes = ChangeList::new();
     for offset in 0..paired {
-        classify_line_change(
-            &mut changes,
-            file,
-            hunk.old_lines[offset].index + 1,
-            hunk.new_lines[offset].index + 1,
-            &hunk.old_lines[offset].text,
-            &hunk.new_lines[offset].text,
-        )?;
+        let old = hunk.old_lines[offset].index + 1;
+        let new = hunk.new_lines[offset].index + 1;
+        let old_text = &hunk.old_lines[offset].text;
+        let new_text = &hunk.new_lines[offset].text;
+        if new_classifier {
+            classify_line_spans(&mut changes, file, old, new, old_text, new_text)?;
+        } else {
+            classify_line_change(&mut changes, file, old, new, old_text, new_text)?;
+        }
     }
     for line in &hunk.old_lines[paired..] {
         changes.add(LineRemoved::new(
@@ -331,6 +349,22 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
         ));
     }
     Ok(changes)
+}
+
+/// The changes for one paired line, read from its changed spans.
+fn classify_line_spans(
+    changes: &mut ChangeList,
+    file: &Scope,
+    old: usize,
+    new: usize,
+    old_text: &str,
+    new_text: &str,
+) -> Result<(), String> {
+    let scope = file
+        .at_lines(old, old)
+        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
+    changes.append(classify_spans(old_text, new_text, &scope, new));
+    Ok(())
 }
 
 /// Picks the change record for one paired line and adds it to the change list.
