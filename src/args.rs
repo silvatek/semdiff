@@ -303,5 +303,5 @@ fn is_dir(path: &str) -> Result<bool, Error> {
 fn kind_of(path: &str) -> Result<Option<NodeKind>, Error> {
     StdFileSystem::new()
         .kind(Path::new(path))
-        .map_err(|source| failed!("read", Path::new(path), source))
+        .map_err(|cause| failed!("read", cause, Path::new(path)))
 }

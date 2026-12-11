@@ -29,52 +29,46 @@ pub enum NodeKind {
 pub struct Error {
     operation: &'static str,
     paths: Vec<PathBuf>,
-    source: Option<io::Error>,
+    cause: Option<io::Error>,
 }
 
 impl Error {
     /// Records a failed operation.
     ///
-    /// `operation` is the name, such as read or rename. `paths` holds that
-    /// path, or the original path and the updated path. `source` is the
-    /// operating-system error. A path check has none.
+    /// `operation` is the name, such as read or rename. `cause` is the
+    /// operating-system error. A path check has none. `paths` holds that
+    /// path, or the original path and the updated path.
     pub(crate) fn new(
         operation: &'static str,
+        cause: Option<io::Error>,
         paths: Vec<PathBuf>,
-        source: Option<io::Error>,
     ) -> Self {
         Self {
             operation,
+            cause,
             paths,
-            source,
         }
     }
 }
 
 /// A filesystem failure for one path, or for the original path and the updated path.
 ///
-/// The operation is its name, such as read or rename. The cause is included
-/// when the operation has one.
+/// The operation is its name, such as read or rename. The cause comes next when
+/// the operation has one, and the paths are last.
 macro_rules! failed {
-    ($operation:expr, $original:expr, $updated:expr, $source:expr) => {
+    ($operation:expr, $cause:expr, $($path:expr),+ $(,)?) => {
         $crate::filesystem::Error::new(
             $operation,
-            vec![
-                ::std::path::PathBuf::from($original),
-                ::std::path::PathBuf::from($updated),
-            ],
-            Some($source),
+            Some($cause),
+            vec![$(::std::path::PathBuf::from($path)),+],
         )
     };
-    ($operation:expr, $path:expr, $source:expr) => {
+    ($operation:expr, $($path:expr),+ $(,)?) => {
         $crate::filesystem::Error::new(
             $operation,
-            vec![::std::path::PathBuf::from($path)],
-            Some($source),
+            None,
+            vec![$(::std::path::PathBuf::from($path)),+],
         )
-    };
-    ($operation:expr, $path:expr) => {
-        $crate::filesystem::Error::new($operation, vec![::std::path::PathBuf::from($path)], None)
     };
 }
 
@@ -82,24 +76,24 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (self.operation, self.paths.as_slice(), self.source.as_ref()) {
+        match (self.operation, self.paths.as_slice(), self.cause.as_ref()) {
             ("outside", [path], _) => write!(
                 formatter,
                 "change path must stay inside the source directory: {}",
                 path.display()
             ),
-            (_, [path], Some(source)) => write!(
+            (_, [path], Some(cause)) => write!(
                 formatter,
-                "cannot {} {}: {source}",
+                "cannot {} {}: {cause}",
                 self.operation,
                 path.display()
             ),
             (_, [path], None) => {
                 write!(formatter, "cannot {} {}", self.operation, path.display())
             }
-            (_, [original, updated], Some(source)) => write!(
+            (_, [original, updated], Some(cause)) => write!(
                 formatter,
-                "cannot {} {} to {}: {source}",
+                "cannot {} {} to {}: {cause}",
                 self.operation,
                 original.display(),
                 updated.display()
@@ -118,9 +112,9 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source
+        self.cause
             .as_ref()
-            .map(|source| source as &(dyn std::error::Error + 'static))
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
 }
 
@@ -169,10 +163,10 @@ pub trait FileSystem {
     fn read(&self, path: &Path) -> Result<Vec<u8>, Error> {
         let mut file = self
             .open(path)
-            .map_err(|source| failed!("read", path, source))?;
+            .map_err(|cause| failed!("read", cause, path))?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)
-            .map_err(|source| failed!("read", path, source))?;
+            .map_err(|cause| failed!("read", cause, path))?;
         Ok(bytes)
     }
 
@@ -180,13 +174,13 @@ pub trait FileSystem {
     fn hash(&self, path: &Path) -> Result<[u8; 32], Error> {
         let mut file = self
             .open(path)
-            .map_err(|source| failed!("hash", path, source))?;
+            .map_err(|cause| failed!("hash", cause, path))?;
         let mut hasher = Sha256::new();
         let mut buffer = [0_u8; HASH_BUFFER_SIZE];
         loop {
             let count = file
                 .read(&mut buffer)
-                .map_err(|source| failed!("hash", path, source))?;
+                .map_err(|cause| failed!("hash", cause, path))?;
             if count == 0 {
                 break;
             }
@@ -201,7 +195,7 @@ pub trait FileSystem {
     fn is_file(&self, path: &Path) -> Result<bool, Error> {
         match self.kind(path) {
             Ok(kind) => Ok(kind == Some(NodeKind::File)),
-            Err(source) => Err(failed!("read", path, source)),
+            Err(cause) => Err(failed!("read", cause, path)),
         }
     }
 
@@ -211,7 +205,7 @@ pub trait FileSystem {
     fn is_dir(&self, path: &Path) -> Result<bool, Error> {
         match self.kind(path) {
             Ok(kind) => Ok(kind == Some(NodeKind::Directory)),
-            Err(source) => Err(failed!("read", path, source)),
+            Err(cause) => Err(failed!("read", cause, path)),
         }
     }
 
@@ -274,7 +268,7 @@ pub trait FileSystem {
         let path = path_inside(root, relative)?;
         create_parent(self, root, &path)?;
         self.write(&path, contents)
-            .map_err(|source| failed!("write", path, source))
+            .map_err(|cause| failed!("write", cause, path))
     }
 
     /// Removes one file from the source directory.
@@ -283,7 +277,7 @@ pub trait FileSystem {
     fn delete_file(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_file(&path)
-            .map_err(|source| failed!("delete", path, source))
+            .map_err(|cause| failed!("delete", cause, path))
     }
 
     /// Moves one file inside the source directory.
@@ -294,7 +288,7 @@ pub trait FileSystem {
         let to_path = path_inside(root, to)?;
         create_parent(self, root, &to_path)?;
         self.rename(&from_path, &to_path)
-            .map_err(|source| failed!("rename", from_path, to_path, source))
+            .map_err(|cause| failed!("rename", cause, from_path, to_path))
     }
 
     /// Creates one directory in the source.
@@ -303,7 +297,7 @@ pub trait FileSystem {
     fn add_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.create_dir(&path)
-            .map_err(|source| failed!("create", path, source))
+            .map_err(|cause| failed!("create", cause, path))
     }
 
     /// Removes one empty directory from the source.
@@ -313,7 +307,7 @@ pub trait FileSystem {
     fn remove_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_dir(&path)
-            .map_err(|source| failed!("remove", path, source))
+            .map_err(|cause| failed!("remove", cause, path))
     }
 
     /// The whole contents of a file, decoded as UTF-8.
@@ -607,7 +601,7 @@ fn visit_files(
 ) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|source| failed!("read", dir, source))?;
+        .map_err(|cause| failed!("read", cause, dir))?;
     for (name, kind) in entries {
         let path = dir.join(&name);
         let relative = relative_to(root, &path)?;
@@ -630,7 +624,7 @@ fn visit_directories(
 ) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|source| failed!("read", dir, source))?;
+        .map_err(|cause| failed!("read", cause, dir))?;
     for (name, kind) in entries {
         if kind != NodeKind::Directory {
             continue;
@@ -657,7 +651,7 @@ fn create_parent(fs: &(impl FileSystem + ?Sized), root: &Path, path: &Path) -> R
     if let Some(parent) = path.parent() {
         if parent != root && !parent.as_os_str().is_empty() {
             fs.create_dir(parent)
-                .map_err(|source| failed!("create", parent, source))?;
+                .map_err(|cause| failed!("create", cause, parent))?;
         }
     }
     Ok(())
