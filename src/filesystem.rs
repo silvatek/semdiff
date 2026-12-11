@@ -22,132 +22,89 @@ pub enum NodeKind {
 
 /// A filesystem operation that failed.
 ///
-/// The text is the sentence the command prints. An operating-system failure
-/// keeps that error as its source, so the path and the cause stay together.
+/// The text is the sentence the command prints before it stops. Nothing in the
+/// command recovers from the failure. An operating-system failure is included
+/// in that sentence and kept as [`std::error::Error::source`].
 #[derive(Debug)]
-pub enum Error {
-    /// Reading or stating `path` failed.
-    Read { path: PathBuf, source: io::Error },
-    /// Writing `path` failed.
-    Write { path: PathBuf, source: io::Error },
-    /// Deleting the file at `path` failed.
-    Delete { path: PathBuf, source: io::Error },
-    /// Moving `from` to `to` failed.
-    Rename {
-        from: PathBuf,
-        to: PathBuf,
-        source: io::Error,
-    },
-    /// Creating the directory at `path` failed.
-    Create { path: PathBuf, source: io::Error },
-    /// Removing the directory at `path` failed.
-    Remove { path: PathBuf, source: io::Error },
-    /// `path` has no file name to record.
-    Name { path: PathBuf },
-    /// `path` is not under the root it was walked from.
-    Relativize { path: PathBuf },
-    /// A change path leaves the source directory.
-    Outside { relative: String },
+pub struct Error {
+    message: String,
+    source: Option<io::Error>,
 }
 
 impl Error {
     pub(crate) fn read(path: &Path, source: io::Error) -> Self {
-        Self::Read {
-            path: path.to_path_buf(),
-            source,
-        }
+        Self::io("read", path, source)
     }
 
     fn write(path: &Path, source: io::Error) -> Self {
-        Self::Write {
-            path: path.to_path_buf(),
-            source,
-        }
+        Self::io("write", path, source)
     }
 
     fn delete(path: &Path, source: io::Error) -> Self {
-        Self::Delete {
-            path: path.to_path_buf(),
-            source,
-        }
+        Self::io("delete", path, source)
     }
 
     fn rename(from: &Path, to: &Path, source: io::Error) -> Self {
-        Self::Rename {
-            from: from.to_path_buf(),
-            to: to.to_path_buf(),
-            source,
+        let message = format!(
+            "cannot rename {} to {}: {source}",
+            from.display(),
+            to.display()
+        );
+        Self {
+            message,
+            source: Some(source),
         }
     }
 
     fn create(path: &Path, source: io::Error) -> Self {
-        Self::Create {
-            path: path.to_path_buf(),
-            source,
-        }
+        Self::io("create", path, source)
     }
 
     fn remove(path: &Path, source: io::Error) -> Self {
-        Self::Remove {
-            path: path.to_path_buf(),
-            source,
-        }
+        Self::io("remove", path, source)
     }
 
     fn name(path: &Path) -> Self {
-        Self::Name {
-            path: path.to_path_buf(),
+        Self::plain(format!("cannot name {}", path.display()))
+    }
+
+    fn relativize(path: &Path) -> Self {
+        Self::plain(format!("cannot relativize {}", path.display()))
+    }
+
+    fn outside(relative: &str) -> Self {
+        Self::plain(format!(
+            "change path must stay inside the source directory: {relative}"
+        ))
+    }
+
+    fn io(verb: &str, path: &Path, source: io::Error) -> Self {
+        let message = format!("cannot {verb} {}: {source}", path.display());
+        Self {
+            message,
+            source: Some(source),
+        }
+    }
+
+    fn plain(message: String) -> Self {
+        Self {
+            message,
+            source: None,
         }
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Read { path, source } => {
-                write!(formatter, "cannot read {}: {source}", path.display())
-            }
-            Self::Write { path, source } => {
-                write!(formatter, "cannot write {}: {source}", path.display())
-            }
-            Self::Delete { path, source } => {
-                write!(formatter, "cannot delete {}: {source}", path.display())
-            }
-            Self::Rename { from, to, source } => write!(
-                formatter,
-                "cannot rename {} to {}: {source}",
-                from.display(),
-                to.display()
-            ),
-            Self::Create { path, source } => {
-                write!(formatter, "cannot create {}: {source}", path.display())
-            }
-            Self::Remove { path, source } => {
-                write!(formatter, "cannot remove {}: {source}", path.display())
-            }
-            Self::Name { path } => write!(formatter, "cannot name {}", path.display()),
-            Self::Relativize { path } => {
-                write!(formatter, "cannot relativize {}", path.display())
-            }
-            Self::Outside { relative } => write!(
-                formatter,
-                "change path must stay inside the source directory: {relative}"
-            ),
-        }
+        formatter.write_str(&self.message)
     }
 }
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read { source, .. }
-            | Self::Write { source, .. }
-            | Self::Delete { source, .. }
-            | Self::Rename { source, .. }
-            | Self::Create { source, .. }
-            | Self::Remove { source, .. } => Some(source),
-            Self::Name { .. } | Self::Relativize { .. } | Self::Outside { .. } => None,
-        }
+        self.source
+            .as_ref()
+            .map(|source| source as &(dyn std::error::Error + 'static))
     }
 }
 
@@ -662,9 +619,9 @@ fn visit_directories(
 }
 
 fn relative_to(root: &Path, path: &Path) -> Result<String, Error> {
-    let relative = path.strip_prefix(root).map_err(|_| Error::Relativize {
-        path: path.to_path_buf(),
-    })?;
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| Error::relativize(path))?;
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
@@ -689,9 +646,7 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, Error>
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(Error::Outside {
-            relative: relative.to_string(),
-        });
+        return Err(Error::outside(relative));
     }
     Ok(root.join(path))
 }
@@ -900,10 +855,294 @@ mod tests {
         let fs = Unreadable;
         let error = fs.collect_files(Path::new("secret")).unwrap_err();
         assert_eq!(error.to_string(), "cannot read secret: permission denied");
-        let Error::Read { path, source } = error else {
-            panic!("stat failure was reported as another error");
+        assert_eq!(
+            std::error::Error::source(&error).unwrap().to_string(),
+            "permission denied"
+        );
+        assert_eq!(
+            fs.is_dir(Path::new("secret")).unwrap_err().to_string(),
+            "cannot read secret: permission denied"
+        );
+        assert_eq!(
+            fs.source_base(Path::new("secret")).unwrap_err().to_string(),
+            "cannot read secret: permission denied"
+        );
+    }
+
+    #[test]
+    fn an_edit_that_leaves_the_source_is_rejected() {
+        let fs = MemoryFileSystem::new();
+        let root = Path::new("src");
+        let message = "change path must stay inside the source directory: ../out";
+        assert_eq!(stopped(fs.write_file(root, "../out", b"x")), message);
+        assert_eq!(stopped(fs.delete_file(root, "../out")), message);
+        assert_eq!(stopped(fs.rename_file(root, "a", "../out")), message);
+        assert_eq!(stopped(fs.rename_file(root, "../out", "a")), message);
+        assert_eq!(stopped(fs.add_directory(root, "../out")), message);
+        assert_eq!(stopped(fs.remove_directory(root, "../out")), message);
+        assert_eq!(
+            stopped(fs.write_file(root, "", b"x")),
+            "change path must stay inside the source directory: "
+        );
+        let absolute = std::env::temp_dir();
+        let absolute = absolute.to_str().expect("temporary directory");
+        assert_eq!(
+            stopped(fs.write_file(root, absolute, b"x")),
+            format!("change path must stay inside the source directory: {absolute}")
+        );
+        assert!(
+            std::error::Error::source(&fs.write_file(root, "../out", b"x").unwrap_err()).is_none()
+        );
+    }
+
+    #[test]
+    fn a_failed_edit_names_the_operation_and_leaves_the_tree() {
+        let fs = MemoryFileSystem::new();
+        let root = Path::new("src");
+        fs.create_dir(root).unwrap();
+        fs.write(Path::new("src/note"), b"hello").unwrap();
+        fs.create_dir(Path::new("src/empty")).unwrap();
+        fs.create_dir(Path::new("src/full")).unwrap();
+        fs.write(Path::new("src/full/child"), b"x").unwrap();
+
+        assert_eq!(
+            stopped(fs.write_file(root, "empty", b"next")),
+            format!("cannot write {}: not a file", root.join("empty").display())
+        );
+        assert_eq!(
+            stopped(fs.write_file(root, "note/child", b"next")),
+            format!(
+                "cannot create {}: not a directory",
+                root.join("note").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.delete_file(root, "missing")),
+            format!(
+                "cannot delete {}: not found",
+                root.join("missing").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.delete_file(root, "empty")),
+            format!("cannot delete {}: not a file", root.join("empty").display())
+        );
+        assert_eq!(
+            stopped(fs.rename_file(root, "missing", "other")),
+            format!(
+                "cannot rename {} to {}: not found",
+                root.join("missing").display(),
+                root.join("other").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.rename_file(root, "empty", "moved")),
+            format!(
+                "cannot rename {} to {}: not a file",
+                root.join("empty").display(),
+                root.join("moved").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.rename_file(root, "note", "empty")),
+            format!(
+                "cannot rename {} to {}: not a file",
+                root.join("note").display(),
+                root.join("empty").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.add_directory(root, "note")),
+            format!(
+                "cannot create {}: not a directory",
+                root.join("note").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.remove_directory(root, "full")),
+            format!(
+                "cannot remove {}: directory not empty",
+                root.join("full").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.remove_directory(root, "missing")),
+            format!(
+                "cannot remove {}: not found",
+                root.join("missing").display()
+            )
+        );
+        assert_eq!(
+            stopped(fs.remove_directory(root, "note")),
+            format!(
+                "cannot remove {}: not a directory",
+                root.join("note").display()
+            )
+        );
+        assert_eq!(fs.read(Path::new("src/note")).unwrap(), b"hello");
+        assert_eq!(
+            fs.kind(Path::new("src/empty")).unwrap(),
+            Some(NodeKind::Directory)
+        );
+        assert_eq!(fs.read(Path::new("src/full/child")).unwrap(), b"x");
+    }
+
+    #[test]
+    fn a_missing_directory_cannot_be_listed() {
+        let fs = MemoryFileSystem::new();
+        let missing = Path::new("missing");
+        let message = format!("cannot read {}: not found", missing.display());
+        assert_eq!(stopped(fs.collect_files(missing)), message);
+        assert_eq!(stopped(fs.collect_directories(missing)), message);
+    }
+
+    #[test]
+    fn a_file_without_a_name_cannot_be_listed() {
+        let fs = MemoryFileSystem::new();
+        fs.write(Path::new("note"), b"x").unwrap();
+        let path = Path::new("note/child/..");
+        assert_eq!(
+            stopped(fs.collect_files(path)),
+            format!("cannot name {}", path.display())
+        );
+    }
+
+    #[test]
+    fn a_walk_entry_outside_the_root_cannot_be_named() {
+        let outside = std::env::temp_dir();
+        let fs = ListsAbsolute {
+            entry: outside.to_string_lossy().into_owned(),
         };
-        assert_eq!(path, Path::new("secret"));
-        assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            stopped(fs.collect_files(Path::new("root"))),
+            format!("cannot relativize {}", outside.display())
+        );
+    }
+
+    #[test]
+    fn a_missing_file_cannot_be_read_or_hashed() {
+        let fs = MemoryFileSystem::new();
+        let missing = Path::new("src/note");
+        assert_eq!(fs.read(missing).unwrap_err().to_string(), "not found");
+        assert_eq!(fs.hash(missing).unwrap_err().to_string(), "not found");
+        assert_eq!(fs.read_text(missing).unwrap_err().to_string(), "not found");
+    }
+
+    #[test]
+    fn bytes_that_are_not_text_cannot_be_read_as_text() {
+        let fs = MemoryFileSystem::new();
+        fs.write(Path::new("note"), &[0xff, 0xfe]).unwrap();
+        assert_eq!(
+            fs.read_text(Path::new("note")).unwrap_err().to_string(),
+            "stream did not contain valid UTF-8"
+        );
+    }
+
+    #[test]
+    fn a_file_and_a_directory_cannot_stand_in_for_each_other() {
+        let fs = MemoryFileSystem::new();
+        fs.write(Path::new("note"), b"x").unwrap();
+        fs.create_dir(Path::new("dir")).unwrap();
+        match fs.open(Path::new("dir")) {
+            Ok(_) => panic!("a directory was opened as a file"),
+            Err(error) => assert_eq!(error.to_string(), "not a file"),
+        }
+        assert_eq!(
+            fs.read_dir(Path::new("note")).unwrap_err().to_string(),
+            "not a directory"
+        );
+        assert_eq!(
+            fs.remove_file(Path::new("dir")).unwrap_err().to_string(),
+            "not a file"
+        );
+        assert_eq!(
+            fs.remove_dir(Path::new("note")).unwrap_err().to_string(),
+            "not a directory"
+        );
+        assert_eq!(
+            fs.rename(Path::new("dir"), Path::new("other"))
+                .unwrap_err()
+                .to_string(),
+            "not a file"
+        );
+        assert_eq!(
+            fs.write(Path::new(""), b"x").unwrap_err().to_string(),
+            "path is empty"
+        );
+        assert_eq!(
+            fs.write(Path::new("missing/child"), b"x")
+                .unwrap_err()
+                .to_string(),
+            "not found"
+        );
+        assert_eq!(fs.read(Path::new("note")).unwrap(), b"x");
+        assert_eq!(fs.kind(Path::new("other")).unwrap(), None);
+        assert_eq!(fs.kind(Path::new("missing")).unwrap(), None);
+    }
+
+    /// The sentence a failed filesystem operation returns to its caller.
+    fn stopped<T>(result: Result<T, Error>) -> String {
+        match result {
+            Ok(_) => panic!("the edit should have failed"),
+            Err(error) => String::from(error),
+        }
+    }
+
+    /// A directory listing that names a path outside the walk root.
+    ///
+    /// The walk rejects that entry. Recording it would claim a path that was not
+    /// under the root.
+    struct ListsAbsolute {
+        entry: String,
+    }
+
+    impl FileSystem for ListsAbsolute {
+        fn kind(&self, path: &Path) -> io::Result<Option<NodeKind>> {
+            if path == Path::new("root") {
+                Ok(Some(NodeKind::Directory))
+            } else {
+                Ok(None)
+            }
+        }
+
+        fn read_dir(&self, path: &Path) -> io::Result<Vec<(String, NodeKind)>> {
+            if path == Path::new("root") {
+                Ok(vec![(self.entry.clone(), NodeKind::File)])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+
+        fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+            Err(io::Error::other(format!("open {}", path.display())))
+        }
+
+        fn write(&self, path: &Path, _bytes: &[u8]) -> io::Result<()> {
+            Err(io::Error::other(format!("write {}", path.display())))
+        }
+
+        fn create_dir(&self, path: &Path) -> io::Result<()> {
+            Err(io::Error::other(format!("create {}", path.display())))
+        }
+
+        fn remove_file(&self, path: &Path) -> io::Result<()> {
+            Err(io::Error::other(format!("delete {}", path.display())))
+        }
+
+        fn remove_dir(&self, path: &Path) -> io::Result<()> {
+            Err(io::Error::other(format!("remove {}", path.display())))
+        }
+
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            Err(io::Error::other(format!(
+                "rename {} {}",
+                from.display(),
+                to.display()
+            )))
+        }
+
+        fn ignores(&self) -> &[String] {
+            &[]
+        }
     }
 }
