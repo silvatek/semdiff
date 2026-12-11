@@ -76,37 +76,29 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (self.operation, self.paths.as_slice(), self.cause.as_ref()) {
-            ("outside", [path], _) => write!(
+        if self.operation == "outside" {
+            let path = self.paths.first().expect("a path");
+            return write!(
                 formatter,
                 "change path must stay inside the source directory: {}",
                 path.display()
-            ),
-            (_, [path], Some(cause)) => write!(
-                formatter,
-                "cannot {} {}: {cause}",
-                self.operation,
-                path.display()
-            ),
-            (_, [path], None) => {
-                write!(formatter, "cannot {} {}", self.operation, path.display())
-            }
-            (_, [original, updated], Some(cause)) => write!(
-                formatter,
-                "cannot {} {} to {}: {cause}",
-                self.operation,
-                original.display(),
-                updated.display()
-            ),
-            (_, [original, updated], None) => write!(
-                formatter,
-                "cannot {} {} to {}",
-                self.operation,
-                original.display(),
-                updated.display()
-            ),
-            _ => write!(formatter, "cannot {}", self.operation),
+            );
         }
+        write!(formatter, "cannot {}", self.operation)?;
+        match self.paths.as_slice() {
+            [path] => write!(formatter, " {}", path.display())?,
+            [original, updated] => write!(
+                formatter,
+                " {} to {}",
+                original.display(),
+                updated.display()
+            )?,
+            _ => {}
+        }
+        if let Some(cause) = &self.cause {
+            write!(formatter, ": {cause}")?;
+        }
+        Ok(())
     }
 }
 
