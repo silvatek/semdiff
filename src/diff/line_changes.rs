@@ -410,6 +410,20 @@ mod tests {
         (0..changes.len()).any(|index| changes[index].kind() == kind)
     }
 
+    /// A call joined onto the previous line is that whole line, and applying
+    /// it reproduces the file.
+    #[test]
+    fn a_call_joined_onto_the_previous_line_is_the_whole_line() {
+        let old = "    fs.read(&full)\n        .map_err(|error| format!(\"cannot read {}: {error}\", full.display()))\n";
+        let new = "    fs.read(&full).map_err(String::from)\n";
+        let changes = line_changes(&Scope::file("src/diff.rs"), old, new).expect("lines");
+        let kinds: Vec<_> = (0..changes.len())
+            .map(|index| changes[index].kind())
+            .collect();
+        assert_eq!(kinds, ["line-modified", "line-removed"]);
+        assert_eq!(applied("src/diff.rs", old, &changes), new);
+    }
+
     /// A comment word of the rename's text is included in the rename, and apply
     /// changes that comment.
     #[test]

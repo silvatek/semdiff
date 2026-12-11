@@ -9,15 +9,17 @@
 //! through the characters of one word. A word inside a string or a comment is
 //! that kind of word. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
-//! When every span classifies and the changes do not cover the same bytes, the
-//! line is those changes. Anything else on two different lines is one
+//! When every span classifies, the changes do not cover the same bytes, and
+//! they produce the new line, the line is those changes. Anything else is one
 //! modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
 
+use std::path::Path;
+
 use crate::change::{
     disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
+    ImportMoved, LineModified, LinePlan, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -29,8 +31,8 @@ use super::{find_changed_spans, Edge, Span, WidenContext};
 /// `scope` names that line in the old file. `new_line_number` is that line in
 /// the new file. The list is empty when the two texts are the same. A span that
 /// widens to a change already kept is counted on that change. Spans that do
-/// not all classify, and changes that cover the same bytes, are one modified
-/// line.
+/// not all classify, changes that cover the same bytes, and changes that do
+/// not produce the new line, are one modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
     new_text: &str,
@@ -53,10 +55,36 @@ pub(crate) fn classify_spans(
     }
     if all_spans_classified(&changes, &spans) && !overlaps(&changes) {
         disambiguate_line(&mut changes, scope.start(), original_text);
-        changes
-    } else {
-        modified_line(original_text, new_text, scope, new_line_number)
+        if rebuilds_line(&changes, scope, original_text, new_text) {
+            return changes;
+        }
     }
+    modified_line(original_text, new_text, scope, new_line_number)
+}
+
+/// Whether these changes turn the old line into the new one.
+fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_text: &str) -> bool {
+    let line_no = scope.start();
+    if line_no == 0 {
+        return false;
+    }
+    let mut lines = vec![String::new(); line_no];
+    lines[line_no - 1] = original_text.to_string();
+    let mut plan = LinePlan::new();
+    let file = Path::new(scope.path());
+    for change in changes {
+        let Some(edit) = change.line_edit() else {
+            return false;
+        };
+        if edit.rebuild(file, &lines, &mut plan).is_err() {
+            return false;
+        }
+    }
+    plan.rebuild(file, &lines).is_ok_and(|rebuilt| {
+        rebuilt
+            .get(line_no - 1)
+            .is_some_and(|line| line == new_text)
+    })
 }
 
 /// The changed spans on one line.
