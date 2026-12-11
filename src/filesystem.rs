@@ -125,7 +125,7 @@ impl From<Error> for String {
 /// a `kind` error instead of treating it as absence. `read` drains
 /// [`FileSystem::open`] and reports the filesystem failure. `read_text` decodes
 /// those bytes as UTF-8 and reports the same kind of failure. The cause is the
-/// read error, or the UTF-8 error when the bytes are not text.
+/// read error, or the decode error when the bytes are not text.
 /// [`FileSystem::ignores`] lists relative paths a source walk leaves out. An
 /// entry matches that path and everything under it. `create_dir` creates
 /// missing parents. `remove_dir` removes an empty directory and fails when the
@@ -311,10 +311,10 @@ pub trait FileSystem {
     /// The whole contents of a file, decoded as UTF-8.
     ///
     /// A failure is the filesystem error. Its cause is the error from reading
-    /// the bytes, or the UTF-8 error when those bytes are not text.
+    /// the bytes, or the decode error when those bytes are not text.
     fn read_text(&self, path: &Path) -> Result<String, Error> {
         let bytes = self.read(path)?;
-        String::from_utf8(bytes).map_err(|cause| failed!("read", cause.utf8_error(), path))
+        String::from_utf8(bytes).map_err(|cause| failed!("read", cause, path))
     }
 }
 
@@ -993,7 +993,7 @@ mod tests {
         );
         assert!(std::error::Error::source(&error)
             .unwrap()
-            .downcast_ref::<std::str::Utf8Error>()
+            .downcast_ref::<std::string::FromUtf8Error>()
             .is_some());
     }
 
