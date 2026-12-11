@@ -76,14 +76,7 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.operation == "outside" {
-            write!(
-                formatter,
-                "change path must stay inside the source directory:"
-            )?;
-        } else {
-            write!(formatter, "cannot {}", self.operation)?;
-        }
+        write!(formatter, "cannot {}", self.operation)?;
         for (index, path) in self.paths.iter().enumerate() {
             if index == 0 {
                 write!(formatter, " {}", path.display())?;
@@ -658,7 +651,11 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, Error>
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(failed!("outside", None, relative));
+        return Err(failed!(
+            "access path outside source directory",
+            None,
+            relative
+        ));
     }
     Ok(root.join(path))
 }
@@ -885,7 +882,7 @@ mod tests {
     fn an_edit_that_leaves_the_source_is_rejected() {
         let fs = MemoryFileSystem::new();
         let root = Path::new("src");
-        let message = "change path must stay inside the source directory: ../out";
+        let message = "cannot access path outside source directory ../out";
         assert_eq!(stopped(fs.write_file(root, "../out", b"x")), message);
         assert_eq!(stopped(fs.delete_file(root, "../out")), message);
         assert_eq!(stopped(fs.rename_file(root, "a", "../out")), message);
@@ -894,13 +891,13 @@ mod tests {
         assert_eq!(stopped(fs.remove_directory(root, "../out")), message);
         assert_eq!(
             stopped(fs.write_file(root, "", b"x")),
-            "change path must stay inside the source directory: "
+            "cannot access path outside source directory "
         );
         let absolute = std::env::temp_dir();
         let absolute = absolute.to_str().expect("temporary directory");
         assert_eq!(
             stopped(fs.write_file(root, absolute, b"x")),
-            format!("change path must stay inside the source directory: {absolute}")
+            format!("cannot access path outside source directory {absolute}")
         );
         assert!(
             std::error::Error::source(&fs.write_file(root, "../out", b"x").unwrap_err()).is_none()
