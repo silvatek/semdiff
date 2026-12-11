@@ -20,37 +20,29 @@ pub enum NodeKind {
     Directory,
 }
 
-/// The path or paths a filesystem failure names.
-///
-/// A rename names the original path and the updated path. A change path that
-/// leaves the source keeps the relative string.
-#[derive(Debug)]
-pub(crate) enum Paths {
-    /// One path.
-    One(PathBuf),
-    /// The original path and the updated path.
-    Rename { original: PathBuf, updated: PathBuf },
-    /// The change path that leaves the source, as given.
-    Relative(String),
-}
-
 /// A filesystem operation that failed.
 ///
 /// The command prints one sentence and stops. The operation is its name, such
-/// as read or rename. An operating-system error is kept when the operation has one.
+/// as read or rename. The paths are the path, or the original path and the
+/// updated path. An operating-system error is kept when the operation has one.
 #[derive(Debug)]
 pub struct Error {
     operation: &'static str,
-    paths: Paths,
+    paths: Vec<PathBuf>,
     source: Option<io::Error>,
 }
 
 impl Error {
     /// Records a failed operation.
     ///
-    /// `operation` is the name, such as read or rename. `source` is the
+    /// `operation` is the name, such as read or rename. `paths` holds that
+    /// path, or the original path and the updated path. `source` is the
     /// operating-system error. A path check has none.
-    pub(crate) fn new(operation: &'static str, paths: Paths, source: Option<io::Error>) -> Self {
+    pub(crate) fn new(
+        operation: &'static str,
+        paths: Vec<PathBuf>,
+        source: Option<io::Error>,
+    ) -> Self {
         Self {
             operation,
             paths,
@@ -62,39 +54,27 @@ impl Error {
 /// A filesystem failure for one path, or for the original path and the updated path.
 ///
 /// The operation is its name, such as read or rename. The cause is included
-/// when the operation has one. A change path that leaves the source keeps the
-/// relative string.
+/// when the operation has one.
 macro_rules! failed {
     ($operation:expr, $original:expr, $updated:expr, $source:expr) => {
         $crate::filesystem::Error::new(
             $operation,
-            $crate::filesystem::Paths::Rename {
-                original: ($original).to_path_buf(),
-                updated: ($updated).to_path_buf(),
-            },
+            vec![
+                ::std::path::PathBuf::from($original),
+                ::std::path::PathBuf::from($updated),
+            ],
             Some($source),
         )
     };
     ($operation:expr, $path:expr, $source:expr) => {
         $crate::filesystem::Error::new(
             $operation,
-            $crate::filesystem::Paths::One(($path).to_path_buf()),
+            vec![::std::path::PathBuf::from($path)],
             Some($source),
         )
     };
-    ("outside", $relative:expr) => {
-        $crate::filesystem::Error::new(
-            "outside",
-            $crate::filesystem::Paths::Relative(($relative).to_string()),
-            None,
-        )
-    };
     ($operation:expr, $path:expr) => {
-        $crate::filesystem::Error::new(
-            $operation,
-            $crate::filesystem::Paths::One(($path).to_path_buf()),
-            None,
-        )
+        $crate::filesystem::Error::new($operation, vec![::std::path::PathBuf::from($path)], None)
     };
 }
 
@@ -102,36 +82,36 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (&self.paths, &self.source) {
-            (Paths::One(path), Some(source)) => {
-                write!(
-                    formatter,
-                    "cannot {} {}: {source}",
-                    self.operation,
-                    path.display()
-                )
-            }
-            (Paths::One(path), None) => {
+        match (self.operation, self.paths.as_slice(), self.source.as_ref()) {
+            ("outside", [path], _) => write!(
+                formatter,
+                "change path must stay inside the source directory: {}",
+                path.display()
+            ),
+            (_, [path], Some(source)) => write!(
+                formatter,
+                "cannot {} {}: {source}",
+                self.operation,
+                path.display()
+            ),
+            (_, [path], None) => {
                 write!(formatter, "cannot {} {}", self.operation, path.display())
             }
-            (Paths::Rename { original, updated }, Some(source)) => write!(
+            (_, [original, updated], Some(source)) => write!(
                 formatter,
                 "cannot {} {} to {}: {source}",
                 self.operation,
                 original.display(),
                 updated.display()
             ),
-            (Paths::Rename { original, updated }, None) => write!(
+            (_, [original, updated], None) => write!(
                 formatter,
                 "cannot {} {} to {}",
                 self.operation,
                 original.display(),
                 updated.display()
             ),
-            (Paths::Relative(relative), _) => write!(
-                formatter,
-                "change path must stay inside the source directory: {relative}"
-            ),
+            _ => write!(formatter, "cannot {}", self.operation),
         }
     }
 }
