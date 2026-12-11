@@ -1,77 +1,18 @@
-//! Identifying and classifying a changed constant.
+//! Integers and boolean constants on one line.
 //!
-//! The edit is a constant change when the two lines differ only inside one
-//! integer. An integer is a maximal ASCII digit sequence. A leading `-` is
-//! part of it when that minus starts the number: nothing before it produces
-//! a value, so the start of the line, an operator, or a word such as
-//! `return` all qualify. A minus after a value is subtraction and stays on
-//! the line, as in `count-1` or `items[i]-1`. A `--` glued to the digits is
-//! an operator. The line is not a line comment, the digits are not inside a
-//! string or a comment, and they do not continue an identifier. A file with
-//! no dialect is not read for constants.
+//! An integer is a maximal ASCII digit sequence. A leading `-` is part of it
+//! when that minus starts the number: nothing before it produces a value, so
+//! the start of the line, an operator, or a word such as `return` all
+//! qualify. A minus after a value is subtraction and stays outside the
+//! integer, as in `count-1` or `items[i]-1`. A `--` glued to the digits is
+//! an operator. Digits inside a string or a comment, and digits that continue
+//! an identifier, are not the integer. A file with no dialect is not read
+//! for constants.
 //!
-//! A boolean constant is a value the dialect lists. The edit is a constant
-//! change when one of those values is replaced by another, and that value is
-//! a whole name. One inside a string or a comment stays an identifier rename.
-//! ANSI C lists none.
+//! A boolean constant is a value the dialect lists, as a whole name. One
+//! inside a string or a comment is not that constant. ANSI C lists none.
 
 use crate::dialect::{dialect_for_path, Dialect};
-
-/// The old integer, the new integer, and which digit sequence on the old line changed.
-///
-/// `occurrence` counts maximal digit sequences on the old line, starting at 1.
-/// A sequence inside a string or an identifier still counts, so the index
-/// stays put when those runs are not the integer that changed.
-pub(crate) struct IntegerConstant {
-    pub(crate) old_value: String,
-    pub(crate) new_value: String,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) occurrence: usize,
-    /// The byte offset where this integer starts on the old line.
-    pub(crate) position: usize,
-}
-
-/// One integer on a line.
-///
-/// `start` includes a unary minus when that minus belongs to the number.
-pub(crate) struct IntegerToken {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-}
-
-/// The integer changed between these two lines, when that integer is the whole edit.
-///
-/// The changed span has to be one integer outside a string and a comment.
-/// Shared digits at either end of that integer belong to it, so `12` becoming
-/// `13` is one integer.
-pub(crate) fn integer_constant(
-    path: &str,
-    old_line: &str,
-    new_line: &str,
-) -> Option<IntegerConstant> {
-    let found = super::find_spans(path, old_line, new_line);
-    let [span] = found.as_slice() else {
-        return None;
-    };
-    let position = span.original_start;
-    let super::Classification::Constant {
-        old_value,
-        new_value,
-        occurrence,
-    } = super::classify(path, span)?
-    else {
-        return None;
-    };
-    if !is_integer(&old_value) {
-        return None;
-    }
-    Some(IntegerConstant {
-        old_value,
-        new_value,
-        occurrence,
-        position,
-    })
-}
 
 /// Replaces one integer on `line`.
 ///
@@ -164,54 +105,6 @@ pub(crate) fn is_integer(text: &str) -> bool {
         None => text,
     };
     !digits.is_empty() && digits.chars().all(|character| character.is_ascii_digit())
-}
-
-/// The old value, the new value, and which boolean on the old line changed.
-///
-/// `occurrence` counts the dialect's boolean values on the old line, starting
-/// at 1. A value inside a string still counts, so the index stays put when
-/// that one is not the constant that changed.
-pub(crate) struct BooleanConstant {
-    pub(crate) old_value: String,
-    pub(crate) new_value: String,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) occurrence: usize,
-    /// The byte offset where this value starts on the old line.
-    pub(crate) position: usize,
-}
-
-/// One boolean value replaced by another, when that replacement is the whole edit.
-///
-/// Both values are constants the dialect lists, outside a string and a
-/// comment. A file with no dialect, and a dialect that lists none, is not
-/// read for boolean constants.
-pub(crate) fn boolean_constant(
-    path: &str,
-    old_line: &str,
-    new_line: &str,
-) -> Option<BooleanConstant> {
-    let found = super::find_spans(path, old_line, new_line);
-    let [span] = found.as_slice() else {
-        return None;
-    };
-    let position = span.original_start;
-    let super::Classification::Constant {
-        old_value,
-        new_value,
-        occurrence,
-    } = super::classify(path, span)?
-    else {
-        return None;
-    };
-    if !is_boolean(path, &old_value) {
-        return None;
-    }
-    Some(BooleanConstant {
-        old_value,
-        new_value,
-        occurrence,
-        position,
-    })
 }
 
 /// Replaces one boolean constant on `line`.
@@ -326,31 +219,6 @@ fn boolean_tokens(dialect: &Dialect, line: &str) -> Vec<(usize, usize)> {
         index += character.len_utf8();
     }
     tokens
-}
-
-/// The 0-based index of the digit run that starts at `digits`.
-///
-/// Runs inside names and strings count, so an integer later on the line keeps
-/// its index when those runs are not the one that changed.
-pub(crate) fn digit_run_index(dialect: &Dialect, line: &str, digits: usize) -> Option<usize> {
-    digit_runs(dialect, line)
-        .iter()
-        .position(|run| run.digits == digits)
-}
-
-/// Integers on `line`, in order.
-///
-/// A digit sequence that continues an identifier is not an integer. It stays
-/// in the text between integers, and it still counts toward `occurrence`.
-pub(crate) fn integer_tokens(dialect: &Dialect, line: &str) -> Vec<IntegerToken> {
-    digit_runs(dialect, line)
-        .into_iter()
-        .filter(|run| !continues_identifier(dialect, line, run.digits))
-        .map(|run| IntegerToken {
-            start: run.signed,
-            end: run.end,
-        })
-        .collect()
 }
 
 /// One maximal digit sequence, including a unary minus when that minus starts it.
@@ -483,126 +351,10 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        boolean_constant, integer_constant, is_boolean, is_integer, replace_boolean,
-        replace_integer,
-    };
-
-    fn changed(path: &str, old_line: &str, new_line: &str) -> Option<(String, String, usize)> {
-        integer_constant(path, old_line, new_line)
-            .map(|constant| (constant.old_value, constant.new_value, constant.occurrence))
-    }
+    use super::{is_boolean, is_integer, replace_boolean, replace_integer};
 
     #[test]
-    fn one_integer_on_the_line_is_a_constant() {
-        assert_eq!(
-            changed("src/main.rs", "let n = 1;", "let n = 42;"),
-            Some(("1".to_string(), "42".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 12;", "let n = 13;"),
-            Some(("12".to_string(), "13".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 1;", "let n = 10;"),
-            Some(("1".to_string(), "10".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 1u32;", "let n = 2u32;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed(
-                "src/main.rs",
-                "let n = 1; let m = 1;",
-                "let n = 1; let m = 2;"
-            ),
-            Some(("1".to_string(), "2".to_string(), 2))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n: u32 = 1;", "let n: u32 = 2;"),
-            Some(("1".to_string(), "2".to_string(), 2))
-        );
-        assert_eq!(
-            changed("src/main.c", "int n = 8;", "int n = 9;"),
-            Some(("8".to_string(), "9".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.js", "const n = 1;", "const n = 2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("calc.py", "n = 1", "n = 2"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 2foo;", "let n = 3foo;"),
-            Some(("2".to_string(), "3".to_string(), 1))
-        );
-    }
-
-    #[test]
-    fn a_unary_minus_is_part_of_the_integer() {
-        assert_eq!(
-            changed("src/main.rs", "let n = -1;", "let n = -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = (-1);", "let n = (-2);"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n=-1;", "let n=-2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = -1;", "let n = 1;"),
-            Some(("-1".to_string(), "1".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 1;", "let n = -1;"),
-            Some(("1".to_string(), "-1".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "return -1;", "return -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "return-1;", "return-2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "return - 1;", "return - 2;"),
-            Some(("- 1".to_string(), "- 2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("calc.py", "return not -1", "return not -2"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.js", "return -1;", "return -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.c", "return -1;", "return -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.c", "return sizeof-1;", "return sizeof-2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 1..-1;", "let n = 1..-2;"),
-            Some(("-1".to_string(), "-2".to_string(), 2))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = a > -1;", "let n = a > -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = {1}-1;", "let n = {1}-2;"),
-            Some(("1".to_string(), "2".to_string(), 2))
-        );
+    fn an_integer_is_digits_with_an_optional_minus() {
         assert!(is_integer("-10"));
         assert!(is_integer("- 1"));
         assert!(!is_integer("--1"));
@@ -611,85 +363,12 @@ mod tests {
     }
 
     #[test]
-    fn a_minus_after_a_value_stays_subtraction() {
-        assert_eq!(
-            changed("src/main.rs", "let n = a-1;", "let n = a-2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = foo-1;", "let n = foo-2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = 1-1;", "let n = 1-2;"),
-            Some(("1".to_string(), "2".to_string(), 2))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = (a)-1;", "let n = (a)-2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = items[i]-1;", "let n = items[i]-2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = --1;", "let n = --2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = - -1;", "let n = - -2;"),
-            Some(("-1".to_string(), "-2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.c", "int n = p->1;", "int n = p->2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-        assert_eq!(
-            changed("src/main.rs", "let n = true-1;", "let n = true-2;"),
-            Some(("1".to_string(), "2".to_string(), 1))
-        );
-    }
-
-    #[test]
-    fn a_string_a_comment_or_a_name_stays_a_modification() {
-        assert_eq!(
-            changed("src/main.rs", "let s = \"1\";", "let s = \"2\";"),
-            None
-        );
-        assert_eq!(
-            changed("src/main.rs", "let s = \"-1\";", "let s = \"-2\";"),
-            None
-        );
-        assert_eq!(
-            changed(
-                "src/main.rs",
-                "let s = \"1\"; let n = 1;",
-                "let s = \"1\"; let n = 2;"
-            ),
-            Some(("1".to_string(), "2".to_string(), 2))
-        );
-        assert_eq!(
-            changed("src/main.js", "const s = '1';", "const s = '2';"),
-            None
-        );
-        assert_eq!(changed("calc.py", "s = '''1'''", "s = '''2'''"), None);
-        assert_eq!(changed("src/main.rs", "// 1", "// 2"), None);
-        assert_eq!(changed("src/main.rs", "// -1", "// -2"), None);
-        assert_eq!(changed("calc.py", "# 1", "# 2"), None);
-        assert_eq!(
-            changed("src/main.rs", "let count1 = 1;", "let count2 = 1;"),
-            None
-        );
-        assert_eq!(
-            changed(
-                "src/main.rs",
-                "let n = 1; let m = 2;",
-                "let n = 3; let m = 4;"
-            ),
-            None
-        );
-        assert_eq!(changed("notes.txt", "n = 1", "n = 2"), None);
-        assert_eq!(changed("notes.txt", "n = -1", "n = -2"), None);
+    fn a_boolean_is_a_spelling_the_dialect_lists() {
+        assert!(is_boolean("src/main.rs", "true"));
+        assert!(is_boolean("calc.py", "True"));
+        assert!(!is_boolean("src/main.rs", "True"));
+        assert!(!is_boolean("src/main.c", "true"));
+        assert!(!is_boolean("notes.txt", "true"));
     }
 
     #[test]
@@ -705,92 +384,6 @@ mod tests {
         assert!(replace_integer("src/main.rs", "let n = a-1;", "-1", "-2", 1).is_err());
         assert!(replace_integer("src/main.rs", "let n = 1;", "1", "2", 2).is_err());
         assert!(replace_integer("src/main.rs", "let n = 1;", "9", "2", 1).is_err());
-    }
-
-    fn flipped(path: &str, old_line: &str, new_line: &str) -> Option<(String, String, usize)> {
-        boolean_constant(path, old_line, new_line)
-            .map(|constant| (constant.old_value, constant.new_value, constant.occurrence))
-    }
-
-    #[test]
-    fn one_boolean_on_the_line_is_a_constant() {
-        assert_eq!(
-            flipped("src/main.rs", "let n = true;", "let n = false;"),
-            Some(("true".to_string(), "false".to_string(), 1))
-        );
-        assert_eq!(
-            flipped("src/main.rs", "let n = false;", "let n = true;"),
-            Some(("false".to_string(), "true".to_string(), 1))
-        );
-        assert_eq!(
-            flipped(
-                "src/main.rs",
-                "let a = true; let b = true;",
-                "let a = true; let b = false;"
-            ),
-            Some(("true".to_string(), "false".to_string(), 2))
-        );
-        assert_eq!(
-            flipped("src/main.js", "const n = true;", "const n = false;"),
-            Some(("true".to_string(), "false".to_string(), 1))
-        );
-        assert_eq!(
-            flipped("calc.py", "n = True", "n = False"),
-            Some(("True".to_string(), "False".to_string(), 1))
-        );
-        assert_eq!(
-            flipped("calc.py", "n = False", "n = True"),
-            Some(("False".to_string(), "True".to_string(), 1))
-        );
-        assert!(is_boolean("src/main.rs", "true"));
-        assert!(is_boolean("calc.py", "True"));
-        assert!(!is_boolean("src/main.rs", "True"));
-        assert!(!is_boolean("src/main.c", "true"));
-        assert!(!is_boolean("notes.txt", "true"));
-    }
-
-    #[test]
-    fn a_boolean_inside_a_name_string_or_comment_stays_put() {
-        assert_eq!(
-            flipped("src/main.rs", "let n = true_flag;", "let n = false_flag;"),
-            None
-        );
-        assert_eq!(
-            flipped("src/main.rs", "let s = \"true\";", "let s = \"false\";"),
-            None
-        );
-        assert_eq!(
-            flipped(
-                "src/main.rs",
-                "let s = \"true\"; let n = true;",
-                "let s = \"true\"; let n = false;"
-            ),
-            Some(("true".to_string(), "false".to_string(), 2))
-        );
-        assert_eq!(
-            flipped("src/main.js", "const s = 'true';", "const s = 'false';"),
-            None
-        );
-        assert_eq!(
-            flipped("calc.py", "s = '''True'''", "s = '''False'''"),
-            None
-        );
-        assert_eq!(flipped("src/main.rs", "// true", "// false"), None);
-        assert_eq!(flipped("calc.py", "# True", "# False"), None);
-        assert_eq!(
-            flipped(
-                "src/main.rs",
-                "let a = true; let b = false;",
-                "let a = false; let b = true;"
-            ),
-            None
-        );
-        assert_eq!(
-            flipped("src/main.c", "int n = true;", "int n = false;"),
-            None
-        );
-        assert_eq!(flipped("calc.py", "n = true", "n = false"), None);
-        assert_eq!(flipped("notes.txt", "n = true", "n = false"), None);
     }
 
     #[test]

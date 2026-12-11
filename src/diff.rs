@@ -66,12 +66,11 @@ pub(crate) struct Differences {
 /// that covers them has no other occurrence of that name. A word change of
 /// that same old text and new text counts as one of those renames. Import
 /// moves of one import join the same way, when every import of that name in
-/// the directory is already one of those moves. When `new_classifier` is set,
-/// each paired line is classified from its changed spans.
+/// the directory is already one of those moves. Each paired line is classified
+/// from its changed spans.
 pub(crate) fn find_differences(
     fs: &dyn FileSystem,
     sources: &crate::Sources,
-    new_classifier: bool,
 ) -> Result<Differences, String> {
     let left_files = fs.collect_files(Path::new(&sources.left))?;
     let right_files = fs.collect_files(Path::new(&sources.right))?;
@@ -81,8 +80,7 @@ pub(crate) fn find_differences(
     let mut changes = file_change::file_changes(fs, sources, &left_only, &right_only)?;
     paired_files.extend(changes.moved_destinations());
     paired_files.sort();
-    let content =
-        file_change::paired_changes(fs, sources, &paired_files, &changes, new_classifier)?;
+    let content = file_change::paired_changes(fs, sources, &paired_files, &changes)?;
     changes.append(content);
     changes.append(directory_changes::directory_changes(
         &left_dirs,
@@ -232,7 +230,6 @@ mod tests {
                 left: "left".to_string(),
                 right: "right".to_string(),
             },
-            true,
         )
         .expect("compare");
         let text = crate::semdif::document(&differences.changes);

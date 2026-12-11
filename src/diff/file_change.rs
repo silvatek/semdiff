@@ -133,27 +133,18 @@ pub(crate) fn file_changes(
 /// SHA-256s. When both copies are text and a line differs, the line records
 /// follow. Otherwise the new bytes are one whole-file change. That includes a
 /// file that is not text, and a text file whose only difference is the final
-/// newline. When `new_classifier` is set, each paired line is classified from
-/// its changed spans.
+/// newline. Each paired line is classified from its changed spans.
 pub(crate) fn paired_changes(
     fs: &dyn FileSystem,
     sources: &crate::Sources,
     paired_files: &[String],
     recorded: &ChangeList,
-    new_classifier: bool,
 ) -> Result<ChangeList, String> {
     let left_root = fs.source_base(Path::new(&sources.left))?;
     let right_root = fs.source_base(Path::new(&sources.right))?;
     let mut changes = ChangeList::new();
     for path in paired_files {
-        changes.append(paired_change(
-            fs,
-            left_root,
-            right_root,
-            path,
-            recorded,
-            new_classifier,
-        )?);
+        changes.append(paired_change(fs, left_root, right_root, path, recorded)?);
     }
     Ok(changes)
 }
@@ -165,7 +156,6 @@ fn paired_change(
     right_root: &Path,
     path: &str,
     recorded: &ChangeList,
-    new_classifier: bool,
 ) -> Result<ChangeList, String> {
     let before = super::read_content(path, super::ComparedSide::Left, left_root, fs, recorded)?;
     let after = super::read_content(path, super::ComparedSide::Right, right_root, fs, recorded)?;
@@ -179,7 +169,7 @@ fn paired_change(
         sha256_hex(&before),
         sha256_hex(&after),
     ));
-    match text_line_changes(&file, &before, &after, new_classifier)? {
+    match text_line_changes(&file, &before, &after)? {
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
         _ => changes.add(FileChanged::contents(file, after)),
     }

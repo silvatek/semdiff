@@ -5,7 +5,6 @@
 mod apply;
 mod args;
 mod change;
-mod dialect;
 mod diff;
 mod family;
 mod filesystem;

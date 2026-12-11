@@ -1,70 +1,39 @@
 //! Identifying and classifying changes at the line level.
 
-use super::import_line::import_move;
-use super::span_changes::constant::{boolean_constant, integer_constant};
-use super::span_changes::whitespace::{
-    leading_ascii_blank, line_whitespace, only_ascii_blank, LineWhitespace,
-};
-use super::span_changes::{
-    classify_spans, expression_change, find_spans, record, record_line_parts,
-};
+use super::span_changes::classify_spans;
+use super::span_changes::whitespace::only_ascii_blank;
 use crate::change::{
-    disambiguate_file, merge_identifier_spans, merge_import_spans, Change, ChangeList,
-    ConstantChanged, ExpressionChanged, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
-    LineRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
+    disambiguate_file, merge_identifier_spans, merge_import_spans, ChangeList, LineAdded,
+    LineRemoved, Scope,
 };
-use crate::dialect::{dialect_for_path, BlockEdge, Dialect, Family};
+use crate::dialect::{dialect_for_path, Dialect, Family};
 use crate::Strings;
 
 /// Line records for two copies of one file, when both copies are text.
 ///
 /// `Ok(None)` means a copy is not text.
 /// An empty list means the lines match. `file` is the scope those records share.
-/// A scope that is not one file is an error. When `new_classifier` is set, each
-/// paired line is classified from its changed spans.
+/// A scope that is not one file is an error. Each paired line is classified
+/// from its changed spans.
 pub(crate) fn text_line_changes(
     file: &Scope,
     before: &[u8],
     after: &[u8],
-    new_classifier: bool,
 ) -> Result<Option<ChangeList>, String> {
     let (Ok(before_text), Ok(after_text)) =
         (std::str::from_utf8(before), std::str::from_utf8(after))
     else {
         return Ok(None);
     };
-    Ok(Some(line_changes(
-        file,
-        before_text,
-        after_text,
-        new_classifier,
-    )?))
+    Ok(Some(line_changes(file, before_text, after_text)?))
 }
 
 /// Line additions, removals, and modifications between two copies of one text file.
 ///
 /// The copies are split into lines, and one longest common subsequence picks the
 /// lines that stayed. A walk along those matches turns each gap into a hunk.
-/// Lines in a hunk pair from the top into modifications. When `new_classifier`
-/// is set, each of those lines is classified from its changed spans. Otherwise
-/// a modification is classified as follows. A modification whose
-/// only difference is inserted spaces or tabs is `whitespace-added`. One whose
-/// only difference is deleted spaces or tabs is `whitespace-removed`. The
-/// record names that old line, the character where the edit starts, and either
-/// the inserted text or how many characters were removed. A line that also
-/// changes something else is not split into a whitespace span yet. Replacing
-/// spaces with tabs stays a line modification. A modification whose
-/// only change is one identifier, occurring once on the old line, is an
-/// identifier rename. A changed span of that line is widened to
-/// the token that contains it. One such span is a constant change when it is
-/// a boolean value or an integer outside a string and a comment, and an
-/// identifier rename when it is one name. A leading `-` is part of the integer
-/// when it starts the number. ANSI C lists no boolean values, so those
-/// words stay names. Several changed spans stay a line modification, unless
-/// both lines start with one of the dialect's import keywords and replacing
-/// the old import path produces the new line. That edit is an import move.
-/// The name is the text after the keyword, without a trailing semicolon or a
-/// trailing line comment.
+/// Lines in a hunk pair from the top into modifications. Each of those lines
+/// is classified from its changed spans.
 /// An added or removed line is a full-line comment when that line opens with
 /// the dialect's line comment. A modification is one when
 /// both the old line and the new line do. A file with no dialect is never a
@@ -92,18 +61,13 @@ pub(crate) fn text_line_changes(
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
 /// file from the old positions, so that order is for reading.
-pub(crate) fn line_changes(
-    file: &Scope,
-    before: &str,
-    after: &str,
-    new_classifier: bool,
-) -> Result<ChangeList, String> {
+pub(crate) fn line_changes(file: &Scope, before: &str, after: &str) -> Result<ChangeList, String> {
     let old_lines = split_text(before);
     let new_lines = split_text(after);
     let matches = longest_common_subsequence(&old_lines.lines, &new_lines.lines);
     let mut changes = ChangeList::new();
     for hunk in hunks(&old_lines.lines, &new_lines.lines, &matches) {
-        changes.append(changes_in_hunk(file, &hunk, new_classifier)?);
+        changes.append(changes_in_hunk(file, &hunk)?);
     }
     changes.sort_by_line();
     merge_identifier_spans(file, &old_lines.lines, &mut changes)?;
@@ -313,9 +277,8 @@ fn indexed(lines: &[String], from: usize, to: usize) -> Vec<IndexedLine> {
 /// Pairing runs from the top of the hunk. A line left over on the old side was
 /// removed. A line left over on the new side was added. A blank line, empty
 /// or holding only ASCII spaces and tabs, is whitespace when the file has a
-/// dialect. When `new_classifier` is set, a paired line is classified from its
-/// changed spans.
-fn changes_in_hunk(file: &Scope, hunk: &Hunk, new_classifier: bool) -> Result<ChangeList, String> {
+/// dialect. A paired line is classified from its changed spans.
+fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     let path = file.path();
     let paired = hunk.old_lines.len().min(hunk.new_lines.len());
     let mut changes = ChangeList::new();
@@ -324,11 +287,7 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk, new_classifier: bool) -> Result<Ch
         let new = hunk.new_lines[offset].index + 1;
         let old_text = &hunk.old_lines[offset].text;
         let new_text = &hunk.new_lines[offset].text;
-        if new_classifier {
-            classify_line_spans(&mut changes, file, old, new, old_text, new_text)?;
-        } else {
-            classify_line_change(&mut changes, file, old, new, old_text, new_text)?;
-        }
+        classify_line_spans(&mut changes, file, old, new, old_text, new_text)?;
     }
     for line in &hunk.old_lines[paired..] {
         changes.add(LineRemoved::new(
@@ -367,234 +326,6 @@ fn classify_line_spans(
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
     changes.append(classify_spans(old_text, new_text, &scope, new));
     Ok(())
-}
-
-/// Picks the change record for one paired line and adds it to the change list.
-fn classify_line_change(
-    changes: &mut ChangeList,
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<(), String> {
-    let classifiers = [
-        whitespace,
-        identifier_rename,
-        integer_constant_changed,
-        boolean_constant_changed,
-        import_moved,
-        expression_changed,
-    ];
-    for change in classifiers {
-        if let Some(record) = change(file, old, new, old_text, new_text)? {
-            changes.add_record(record);
-            return Ok(());
-        }
-    }
-    let path = file.path();
-    let found = find_spans(path, old_text, new_text);
-    if let [span] = found.as_slice() {
-        if record(changes, file, old, new, span)? {
-            return Ok(());
-        }
-    }
-    if !stays_a_line_modification(path, old_text, new_text)
-        && record_line_parts(changes, file, old, new, old_text, new_text)?
-    {
-        return Ok(());
-    }
-    changes.add(LineModified::new(
-        file.clone(),
-        old,
-        new,
-        new_text.to_string(),
-        full_line_comment(path, old_text) && full_line_comment(path, new_text),
-        margin_whitespace(path, old_text, new_text),
-    ));
-    Ok(())
-}
-
-/// The whitespace record for one paired line, when inserted or deleted
-/// spaces and tabs are the whole edit.
-fn whitespace(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    let Some(edit) = line_whitespace(old_text, new_text) else {
-        return Ok(None);
-    };
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    let record: Box<dyn Change> = match edit {
-        LineWhitespace::Added { start, text } => {
-            Box::new(WhitespaceAdded::new(span, new, start, text))
-        }
-        LineWhitespace::Removed { start, count } => {
-            Box::new(WhitespaceRemoved::new(span, new, start, count))
-        }
-    };
-    Ok(Some(record))
-}
-
-/// The identifier rename for one paired line, when one renamed name is the
-/// whole edit.
-fn identifier_rename(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    let Some(rename) =
-        super::span_changes::identifier::identifier_rename(file.path(), old_text, new_text)
-    else {
-        return Ok(None);
-    };
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Some(Box::new(IdentifierRenamed::new(
-        span,
-        new,
-        rename.oldname,
-        rename.newname,
-        rename.position,
-    ))))
-}
-
-/// The integer constant change for one paired line, when that integer is the whole edit.
-fn integer_constant_changed(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    let Some(constant) = integer_constant(file.path(), old_text, new_text) else {
-        return Ok(None);
-    };
-    Ok(Some(constant_record(
-        file,
-        old,
-        new,
-        constant.old_value,
-        constant.new_value,
-        constant.position,
-    )?))
-}
-
-/// One boolean value replaced by another on a paired line, when that replacement is the whole edit.
-fn boolean_constant_changed(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    let Some(constant) = boolean_constant(file.path(), old_text, new_text) else {
-        return Ok(None);
-    };
-    Ok(Some(constant_record(
-        file,
-        old,
-        new,
-        constant.old_value,
-        constant.new_value,
-        constant.position,
-    )?))
-}
-
-/// The constant-changed record for one integer or boolean on the old line.
-///
-/// `position` is the byte offset where that constant starts on the old line.
-fn constant_record(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_value: String,
-    new_value: String,
-    position: usize,
-) -> Result<Box<dyn Change>, String> {
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Box::new(
-        ConstantChanged::new(span, new, old_value, new_value).at(position),
-    ))
-}
-
-/// The import move for one paired line, when replacing the import path is the whole edit.
-fn import_moved(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    let Some((old_path, new_path)) = import_move(file.path(), old_text, new_text) else {
-        return Ok(None);
-    };
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Some(Box::new(ImportMoved::new(
-        span, new, old_path, new_path,
-    ))))
-}
-
-/// The expression change for one paired line, when one expression is the whole edit.
-fn expression_changed(
-    file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
-) -> Result<Option<Box<dyn Change>>, String> {
-    if stays_a_line_modification(file.path(), old_text, new_text) {
-        return Ok(None);
-    }
-    let Some(edit) = expression_change(file.path(), old_text, new_text) else {
-        return Ok(None);
-    };
-    let span = file
-        .at_lines(old, old)
-        .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    Ok(Some(Box::new(
-        ExpressionChanged::new(span, new, edit.old_text, edit.new_text).at(edit.position),
-    )))
-}
-
-/// Whether this paired line stays a line modification.
-///
-/// A comment, insignificant whitespace, and a Python indent change are not
-/// expressions. A file with no dialect has nothing to split.
-fn stays_a_line_modification(path: &str, old_line: &str, new_line: &str) -> bool {
-    dialect_for_path(path).is_none()
-        || (full_line_comment(path, old_line) && full_line_comment(path, new_line))
-        || margin_whitespace(path, old_line, new_line)
-        || leading_indent_only(path, old_line, new_line)
-}
-
-/// Whether only the leading indent changed, in a dialect that marks blocks that way.
-///
-/// Python is that dialect. The indent is a block boundary, so the line stays
-/// a line modification.
-fn leading_indent_only(path: &str, old_line: &str, new_line: &str) -> bool {
-    let Some(dialect) = dialect_for_path(path) else {
-        return false;
-    };
-    if dialect.block_start != BlockEdge::Indentation {
-        return false;
-    }
-    let old_indent = leading_ascii_blank(old_line);
-    let new_indent = leading_ascii_blank(new_line);
-    old_line[old_indent.len()..] == new_line[new_indent.len()..]
-        && old_indent.len() != new_indent.len()
 }
 
 /// Whether `line` introduces this dialect's line comment before any other text.
@@ -685,7 +416,7 @@ mod tests {
     fn a_comment_word_of_the_same_text_joins_the_renames_and_applies() {
         let old = "fn foo() {}\n// foo\nfn foo() {}\n";
         let new = "fn bar() {}\n// bar\nfn bar() {}\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
 
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].kind(), "identifier-renamed");
@@ -698,7 +429,7 @@ mod tests {
     fn a_comment_word_of_different_text_stays_and_applies() {
         let old = "fn foo() {}\n// keep\nfn foo() {}\n";
         let new = "fn bar() {}\n// kept\nfn bar() {}\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
 
         assert_eq!(changes.len(), 2);
         assert!(has_kind(&changes, "identifier-renamed"));
@@ -712,7 +443,7 @@ mod tests {
     fn a_string_beside_its_rename_stays_a_word_and_applies() {
         let old = "let foo = \"foo\";\n";
         let new = "let bar = \"bar\";\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new, true).expect("lines");
+        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
 
         assert_eq!(changes.len(), 2);
         assert!(has_kind(&changes, "identifier-renamed"));

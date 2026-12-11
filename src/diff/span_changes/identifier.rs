@@ -1,42 +1,6 @@
-//! Identifying and classifying a renamed name.
-//!
-//! The two lines are split into names and the text between them. The edit is
-//! a rename when those pieces have the same shape, exactly one name differs,
-//! and that old name occurs once on the line. A file with no dialect stays a
-//! line modification. Comments and strings are still read as ordinary text, so
-//! a one-name edit inside a full-line comment stays a rename.
+//! Identifiers on one line, and replacing one occurrence of a name.
 
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters};
-
-/// The old and new spelling of one renamed identifier.
-///
-/// `position` is the byte offset where the old name starts on the old line.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct Rename {
-    pub(crate) oldname: String,
-    pub(crate) newname: String,
-    pub(crate) position: usize,
-}
-
-/// The identifier rename on this line, when the whole edit is that one name.
-///
-/// `None` leaves the edit as a line modification. The old name must occur
-/// once: `foo(foo)` changing to `foo(bar)` is not a rename.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn identifier_rename(path: &str, old_line: &str, new_line: &str) -> Option<Rename> {
-    let found = super::find_spans(path, old_line, new_line);
-    let [span] = found.as_slice() else {
-        return None;
-    };
-    let super::Classification::Rename { oldname, newname } = super::classify(path, span)? else {
-        return None;
-    };
-    Some(Rename {
-        oldname,
-        newname,
-        position: span.original_start,
-    })
-}
 
 /// Replaces the one occurrence of `oldname` on this line.
 ///
@@ -176,57 +140,7 @@ impl IdentifierCharacters {
 
 #[cfg(test)]
 mod tests {
-    use super::{identifier_rename, replace_name};
-
-    fn renamed(path: &str, old_line: &str, new_line: &str) -> Option<(String, String)> {
-        identifier_rename(path, old_line, new_line).map(|rename| (rename.oldname, rename.newname))
-    }
-
-    #[test]
-    fn one_name_on_the_line_is_a_rename() {
-        assert_eq!(
-            renamed("src/main.rs", "fn fibonacci(n: u32) {", "fn fib(n: u32) {"),
-            Some(("fibonacci".to_string(), "fib".to_string()))
-        );
-        assert_eq!(
-            renamed("src/main.rs", "let count = 1;", "let count2 = 1;"),
-            Some(("count".to_string(), "count2".to_string()))
-        );
-        assert_eq!(
-            renamed("src/main.rs", "let value = 2foo;", "let value = 2bar;"),
-            Some(("foo".to_string(), "bar".to_string()))
-        );
-        assert_eq!(
-            renamed("calc.py", "def fibonacci(n):", "def fib(n):"),
-            Some(("fibonacci".to_string(), "fib".to_string()))
-        );
-        assert_eq!(
-            renamed(
-                "src/main.js",
-                "function fibonacci(n) {",
-                "function fib(n) {"
-            ),
-            Some(("fibonacci".to_string(), "fib".to_string()))
-        );
-        assert_eq!(
-            renamed("src/main.js", "const $count = 1;", "const $total = 1;"),
-            Some(("$count".to_string(), "$total".to_string()))
-        );
-    }
-
-    #[test]
-    fn anything_other_than_one_unique_name_stays_a_modification() {
-        assert_eq!(
-            renamed("src/main.rs", "foo(foo)", "foo(bar)"),
-            None,
-            "the old name occurs twice"
-        );
-        assert_eq!(renamed("src/main.rs", "foo + bar", "fox + baz"), None);
-        assert_eq!(renamed("src/main.rs", "foo(1)", "bar(2)"), None);
-        assert_eq!(renamed("src/main.rs", "foo", "foo()"), None);
-        assert_eq!(renamed("src/main.rs", "foobar", "foo bar"), None);
-        assert_eq!(renamed("notes.txt", "fibonacci", "fib"), None);
-    }
+    use super::replace_name;
 
     #[test]
     fn replace_writes_the_one_occurrence() {

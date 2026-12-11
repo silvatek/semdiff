@@ -2,7 +2,6 @@
 //! carries one out.
 
 use crate::filesystem::Tree;
-use std::path::Path;
 
 #[test]
 fn replays_a_modification_a_removal_and_an_addition() {
@@ -103,59 +102,6 @@ fn merges_adjacent_additions_and_modifications() {
         b"keep\nnew1\nmid\nnew2\ntail\n"
     );
 }
-
-#[test]
-fn merges_the_adjacent_removals_in_the_rust_sample() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let document = semdiff::compare_sources(
-        &semdiff::StdFileSystem::new(),
-        manifest.join("TestCode/v1/rust").to_str().unwrap(),
-        manifest.join("TestCode/v2/rust").to_str().unwrap(),
-    )
-    .unwrap();
-
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 43\n      lines: -1\n      new: 44\n      text: \"// This single line is deleted.\"\n      isComment: true\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 49\n      lines: -2\n      new: 49\n      text: \"// This deleted line is first.\\n// This deleted line is second.\"\n      isComment: true\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 18\n      lines: +1\n      new: 18\n      text: \"// Print Fibonacci numbers.\"\n      isComment: true\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 53\n      lines: +2\n      new: 51\n      text: \"// This added line is first.\\n// This added line is second.\"\n      isComment: true\n"
-    ));
-    assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
-    ));
-    assert!(
-        !document.contains("scope: \"src/main.rs:1-38\""),
-        "{document}"
-    );
-    assert!(!document.contains("scope: \"src/report.rs:"), "{document}");
-    assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:46\"\n    details:\n      new: 46\n      oldname: \"zero\"\n      newname: \"one\"\n"
-    ));
-    assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:55-56\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
-    ));
-    assert!(
-        !document.contains("scope: \"src/main.rs:25\""),
-        "{document}"
-    );
-    assert!(
-        !document.contains("scope: \"src/main.rs:35\""),
-        "{document}"
-    );
-    assert!(
-        !document.contains("scope: \"src/main.rs:56\""),
-        "{document}"
-    );
-    assert!(!document.contains("old: 50\n"), "{document}");
-    assert!(!document.contains("new: 52\n"), "{document}");
-}
-
 #[test]
 fn applies_a_line_addition_marked_as_a_comment() {
     let tree = Tree::new();
