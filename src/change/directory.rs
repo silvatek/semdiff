@@ -7,48 +7,50 @@ use super::{Change, ChangeLevel, RemovedDirectory, Scope};
 use crate::filesystem::FileSystem;
 use crate::semdif::write_detail;
 
-/// A directory added to the tree or removed from it.
+/// A directory added to the tree or deleted from it.
 ///
 /// `directory-added` and `directory-deleted` both build this record. The scope
-/// and the path are the same either way. Adding creates the directory.
-/// Removing deletes it. Only a removal is a removed directory.
+/// and the path are the same either way. An addition creates the directory.
+/// A deletion removes it. Only a deletion is a removed directory.
 pub(crate) struct DirectoryChange {
     scope: Scope,
     path: String,
-    side: DirectorySide,
+    change: AddedOrDeleted,
 }
 
-/// The tree in which the directory is present.
-enum DirectorySide {
-    Updated,
-    Original,
+/// Whether the directory was added or deleted.
+enum AddedOrDeleted {
+    Added,
+    Deleted,
 }
+
+use AddedOrDeleted::{Added, Deleted};
 
 impl DirectoryChange {
-    /// A directory the updated tree has and the original tree does not.
+    /// A directory that was added.
     pub(crate) fn added(scope: Scope, path: String) -> Self {
         Self {
             scope,
             path,
-            side: DirectorySide::Updated,
+            change: Added,
         }
     }
 
-    /// A directory the original tree has and the updated tree does not.
+    /// A directory that was deleted.
     pub(crate) fn deleted(scope: Scope, path: String) -> Self {
         Self {
             scope,
             path,
-            side: DirectorySide::Original,
+            change: Deleted,
         }
     }
 }
 
 impl Change for DirectoryChange {
     fn kind(&self) -> &'static str {
-        match self.side {
-            DirectorySide::Updated => "directory-added",
-            DirectorySide::Original => "directory-deleted",
+        match self.change {
+            Added => "directory-added",
+            Deleted => "directory-deleted",
         }
     }
 
@@ -57,9 +59,9 @@ impl Change for DirectoryChange {
     }
 
     fn direction(&self) -> i8 {
-        match self.side {
-            DirectorySide::Updated => 1,
-            DirectorySide::Original => -1,
+        match self.change {
+            Added => 1,
+            Deleted => -1,
         }
     }
 
@@ -72,9 +74,9 @@ impl Change for DirectoryChange {
     }
 
     fn removed_directory(&self) -> Option<&dyn RemovedDirectory> {
-        match self.side {
-            DirectorySide::Original => Some(self),
-            DirectorySide::Updated => None,
+        match self.change {
+            Deleted => Some(self),
+            Added => None,
         }
     }
 
@@ -83,9 +85,9 @@ impl Change for DirectoryChange {
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        match self.side {
-            DirectorySide::Updated => fs.add_directory(source, &self.path)?,
-            DirectorySide::Original => fs.remove_directory(source, &self.path)?,
+        match self.change {
+            Added => fs.add_directory(source, &self.path)?,
+            Deleted => fs.remove_directory(source, &self.path)?,
         }
         Ok(())
     }
