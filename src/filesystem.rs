@@ -20,65 +20,6 @@ pub enum NodeKind {
     Directory,
 }
 
-/// The filesystem operation that failed.
-///
-/// Each variant carries the sentence or fragment that failure prints. A read,
-/// write, or similar names the path it used. A rename names the original path
-/// and the updated path. A path check names the path that cannot be used.
-#[derive(Debug)]
-pub(crate) enum Operation {
-    /// Reading a path failed.
-    Read(&'static str),
-    /// Writing a path failed.
-    Write(&'static str),
-    /// Deleting a file failed.
-    Delete(&'static str),
-    /// Moving a file from the original path to the updated path failed.
-    Rename(&'static str),
-    /// Creating a directory failed.
-    Create(&'static str),
-    /// Removing a directory failed.
-    Remove(&'static str),
-    /// Hashing a file failed.
-    Hash(&'static str),
-    /// The path has no file name to record.
-    Name(&'static str),
-    /// The walked path is not under the root.
-    Relativize(&'static str),
-    /// The change path leaves the source directory.
-    Outside(&'static str),
-}
-
-impl Operation {
-    pub(crate) const READ: Self = Self::Read("cannot read");
-    pub(crate) const WRITE: Self = Self::Write("cannot write");
-    pub(crate) const DELETE: Self = Self::Delete("cannot delete");
-    pub(crate) const RENAME: Self = Self::Rename("cannot rename");
-    pub(crate) const CREATE: Self = Self::Create("cannot create");
-    pub(crate) const REMOVE: Self = Self::Remove("cannot remove");
-    pub(crate) const HASH: Self = Self::Hash("cannot hash");
-    pub(crate) const NAME: Self = Self::Name("cannot name");
-    pub(crate) const RELATIVIZE: Self = Self::Relativize("cannot relativize");
-    pub(crate) const OUTSIDE: Self =
-        Self::Outside("change path must stay inside the source directory");
-
-    /// The sentence or fragment this operation prints.
-    fn text(&self) -> &'static str {
-        match self {
-            Self::Read(text)
-            | Self::Write(text)
-            | Self::Delete(text)
-            | Self::Rename(text)
-            | Self::Create(text)
-            | Self::Remove(text)
-            | Self::Hash(text)
-            | Self::Name(text)
-            | Self::Relativize(text)
-            | Self::Outside(text) => text,
-        }
-    }
-}
-
 /// The path or paths a filesystem failure names.
 ///
 /// A rename names the original path and the updated path. A change path that
@@ -95,11 +36,11 @@ pub(crate) enum Paths {
 
 /// A filesystem operation that failed.
 ///
-/// The command prints one sentence and stops. The operation and its path are
-/// the failure. An operating-system error is kept when the operation has one.
+/// The command prints one sentence and stops. The operation is its name, such
+/// as read or rename. An operating-system error is kept when the operation has one.
 #[derive(Debug)]
 pub struct Error {
-    operation: Operation,
+    operation: &'static str,
     paths: Paths,
     source: Option<io::Error>,
 }
@@ -107,8 +48,9 @@ pub struct Error {
 impl Error {
     /// Records a failed operation.
     ///
-    /// `source` is the operating-system error. A path check has none.
-    pub(crate) fn new(operation: Operation, paths: Paths, source: Option<io::Error>) -> Self {
+    /// `operation` is the name, such as read or rename. `source` is the
+    /// operating-system error. A path check has none.
+    pub(crate) fn new(operation: &'static str, paths: Paths, source: Option<io::Error>) -> Self {
         Self {
             operation,
             paths,
@@ -119,62 +61,40 @@ impl Error {
 
 /// A filesystem failure for one path, or for the original path and the updated path.
 ///
-/// The cause is included when the operation has one. A change path that leaves
-/// the source keeps the relative string.
+/// The operation is its name, such as read or rename. The cause is included
+/// when the operation has one. A change path that leaves the source keeps the
+/// relative string.
 macro_rules! failed {
-    (Read, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::READ, $path, Some($source))
-    };
-    (Write, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::WRITE, $path, Some($source))
-    };
-    (Delete, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::DELETE, $path, Some($source))
-    };
-    (Create, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::CREATE, $path, Some($source))
-    };
-    (Remove, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::REMOVE, $path, Some($source))
-    };
-    (Hash, $path:expr, $source:expr) => {
-        failed!(@path $crate::filesystem::Operation::HASH, $path, Some($source))
-    };
-    (Name, $path:expr) => {
-        failed!(@path $crate::filesystem::Operation::NAME, $path, None)
-    };
-    (Relativize, $path:expr) => {
-        failed!(@path $crate::filesystem::Operation::RELATIVIZE, $path, None)
-    };
-    (Rename, $original:expr, $updated:expr, $source:expr) => {
-        failed!(
-            @new
-            $crate::filesystem::Operation::RENAME,
+    ($operation:expr, $original:expr, $updated:expr, $source:expr) => {
+        $crate::filesystem::Error::new(
+            $operation,
             $crate::filesystem::Paths::Rename {
                 original: ($original).to_path_buf(),
                 updated: ($updated).to_path_buf(),
             },
-            Some($source)
+            Some($source),
         )
     };
-    (Outside, $relative:expr) => {
-        failed!(
-            @new
-            $crate::filesystem::Operation::OUTSIDE,
-            $crate::filesystem::Paths::Relative(($relative).to_string()),
-            None
-        )
-    };
-    (@path $operation:expr, $path:expr, $source:expr) => {
-        failed!(
-            @new
+    ($operation:expr, $path:expr, $source:expr) => {
+        $crate::filesystem::Error::new(
             $operation,
             $crate::filesystem::Paths::One(($path).to_path_buf()),
-            $source
+            Some($source),
         )
     };
-    (@new $operation:expr, $paths:expr, $source:expr) => {
-        $crate::filesystem::Error::new($operation, $paths, $source)
+    ("outside", $relative:expr) => {
+        $crate::filesystem::Error::new(
+            "outside",
+            $crate::filesystem::Paths::Relative(($relative).to_string()),
+            None,
+        )
+    };
+    ($operation:expr, $path:expr) => {
+        $crate::filesystem::Error::new(
+            $operation,
+            $crate::filesystem::Paths::One(($path).to_path_buf()),
+            None,
+        )
     };
 }
 
@@ -182,31 +102,36 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = self.operation.text();
-        match (&self.operation, &self.paths, &self.source) {
-            (
-                Operation::Read(_)
-                | Operation::Write(_)
-                | Operation::Delete(_)
-                | Operation::Create(_)
-                | Operation::Remove(_)
-                | Operation::Hash(_),
-                Paths::One(path),
-                Some(source),
-            ) => write!(formatter, "{text} {}: {source}", path.display()),
-            (Operation::Name(_) | Operation::Relativize(_), Paths::One(path), _) => {
-                write!(formatter, "{text} {}", path.display())
+        match (&self.paths, &self.source) {
+            (Paths::One(path), Some(source)) => {
+                write!(
+                    formatter,
+                    "cannot {} {}: {source}",
+                    self.operation,
+                    path.display()
+                )
             }
-            (Operation::Rename(_), Paths::Rename { original, updated }, Some(source)) => write!(
+            (Paths::One(path), None) => {
+                write!(formatter, "cannot {} {}", self.operation, path.display())
+            }
+            (Paths::Rename { original, updated }, Some(source)) => write!(
                 formatter,
-                "{text} {} to {}: {source}",
+                "cannot {} {} to {}: {source}",
+                self.operation,
                 original.display(),
                 updated.display()
             ),
-            (Operation::Outside(_), Paths::Relative(relative), _) => {
-                write!(formatter, "{text}: {relative}")
-            }
-            _ => formatter.write_str(text),
+            (Paths::Rename { original, updated }, None) => write!(
+                formatter,
+                "cannot {} {} to {}",
+                self.operation,
+                original.display(),
+                updated.display()
+            ),
+            (Paths::Relative(relative), _) => write!(
+                formatter,
+                "change path must stay inside the source directory: {relative}"
+            ),
         }
     }
 }
@@ -264,10 +189,10 @@ pub trait FileSystem {
     fn read(&self, path: &Path) -> Result<Vec<u8>, Error> {
         let mut file = self
             .open(path)
-            .map_err(|source| failed!(Read, path, source))?;
+            .map_err(|source| failed!("read", path, source))?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)
-            .map_err(|source| failed!(Read, path, source))?;
+            .map_err(|source| failed!("read", path, source))?;
         Ok(bytes)
     }
 
@@ -275,13 +200,13 @@ pub trait FileSystem {
     fn hash(&self, path: &Path) -> Result<[u8; 32], Error> {
         let mut file = self
             .open(path)
-            .map_err(|source| failed!(Hash, path, source))?;
+            .map_err(|source| failed!("hash", path, source))?;
         let mut hasher = Sha256::new();
         let mut buffer = [0_u8; HASH_BUFFER_SIZE];
         loop {
             let count = file
                 .read(&mut buffer)
-                .map_err(|source| failed!(Hash, path, source))?;
+                .map_err(|source| failed!("hash", path, source))?;
             if count == 0 {
                 break;
             }
@@ -296,7 +221,7 @@ pub trait FileSystem {
     fn is_file(&self, path: &Path) -> Result<bool, Error> {
         match self.kind(path) {
             Ok(kind) => Ok(kind == Some(NodeKind::File)),
-            Err(source) => Err(failed!(Read, path, source)),
+            Err(source) => Err(failed!("read", path, source)),
         }
     }
 
@@ -306,7 +231,7 @@ pub trait FileSystem {
     fn is_dir(&self, path: &Path) -> Result<bool, Error> {
         match self.kind(path) {
             Ok(kind) => Ok(kind == Some(NodeKind::Directory)),
-            Err(source) => Err(failed!(Read, path, source)),
+            Err(source) => Err(failed!("read", path, source)),
         }
     }
 
@@ -341,7 +266,7 @@ pub trait FileSystem {
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
     fn collect_files(&self, root: &Path) -> Result<Strings, Error> {
         if self.is_file(root)? {
-            let name = root.file_name().ok_or_else(|| failed!(Name, root))?;
+            let name = root.file_name().ok_or_else(|| failed!("name", root))?;
             return Ok(vec![name.to_string_lossy().into_owned()]);
         }
         let mut files = Vec::new();
@@ -369,7 +294,7 @@ pub trait FileSystem {
         let path = path_inside(root, relative)?;
         create_parent(self, root, &path)?;
         self.write(&path, contents)
-            .map_err(|source| failed!(Write, path, source))
+            .map_err(|source| failed!("write", path, source))
     }
 
     /// Removes one file from the source directory.
@@ -378,7 +303,7 @@ pub trait FileSystem {
     fn delete_file(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_file(&path)
-            .map_err(|source| failed!(Delete, path, source))
+            .map_err(|source| failed!("delete", path, source))
     }
 
     /// Moves one file inside the source directory.
@@ -389,7 +314,7 @@ pub trait FileSystem {
         let to_path = path_inside(root, to)?;
         create_parent(self, root, &to_path)?;
         self.rename(&from_path, &to_path)
-            .map_err(|source| failed!(Rename, from_path, to_path, source))
+            .map_err(|source| failed!("rename", from_path, to_path, source))
     }
 
     /// Creates one directory in the source.
@@ -398,7 +323,7 @@ pub trait FileSystem {
     fn add_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.create_dir(&path)
-            .map_err(|source| failed!(Create, path, source))
+            .map_err(|source| failed!("create", path, source))
     }
 
     /// Removes one empty directory from the source.
@@ -408,7 +333,7 @@ pub trait FileSystem {
     fn remove_directory(&self, root: &Path, relative: &str) -> Result<(), Error> {
         let path = path_inside(root, relative)?;
         self.remove_dir(&path)
-            .map_err(|source| failed!(Remove, path, source))
+            .map_err(|source| failed!("remove", path, source))
     }
 
     /// The whole contents of a file, decoded as UTF-8.
@@ -702,7 +627,7 @@ fn visit_files(
 ) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|source| failed!(Read, dir, source))?;
+        .map_err(|source| failed!("read", dir, source))?;
     for (name, kind) in entries {
         let path = dir.join(&name);
         let relative = relative_to(root, &path)?;
@@ -725,7 +650,7 @@ fn visit_directories(
 ) -> Result<(), Error> {
     let entries = fs
         .read_dir(dir)
-        .map_err(|source| failed!(Read, dir, source))?;
+        .map_err(|source| failed!("read", dir, source))?;
     for (name, kind) in entries {
         if kind != NodeKind::Directory {
             continue;
@@ -744,7 +669,7 @@ fn visit_directories(
 fn relative_to(root: &Path, path: &Path) -> Result<String, Error> {
     let relative = path
         .strip_prefix(root)
-        .map_err(|_| failed!(Relativize, path))?;
+        .map_err(|_| failed!("relativize", path))?;
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
@@ -752,7 +677,7 @@ fn create_parent(fs: &(impl FileSystem + ?Sized), root: &Path, path: &Path) -> R
     if let Some(parent) = path.parent() {
         if parent != root && !parent.as_os_str().is_empty() {
             fs.create_dir(parent)
-                .map_err(|source| failed!(Create, parent, source))?;
+                .map_err(|source| failed!("create", parent, source))?;
         }
     }
     Ok(())
@@ -769,7 +694,7 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, Error>
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(failed!(Outside, relative));
+        return Err(failed!("outside", relative));
     }
     Ok(root.join(path))
 }
