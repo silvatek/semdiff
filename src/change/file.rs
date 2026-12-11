@@ -50,9 +50,7 @@ impl Change for FileRenamed {
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         let path = path_inside(source, &self.from)?;
-        let bytes = fs
-            .read(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let bytes = fs.read(&path)?;
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
@@ -112,9 +110,7 @@ impl Change for FileMoved {
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         let path = path_inside(source, &self.from)?;
-        let bytes = fs
-            .read(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let bytes = fs.read(&path)?;
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
@@ -166,9 +162,7 @@ impl Change for FileDeleted {
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         let path = path_inside(source, &self.path)?;
-        let bytes = fs
-            .read(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let bytes = fs.read(&path)?;
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
