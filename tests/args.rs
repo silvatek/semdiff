@@ -19,7 +19,7 @@ A semdif is a list of differences, with semantic context where available.
     ));
     assert!(stdout.contains("\nArguments\n"));
     assert!(stdout.contains("\nLimitations\n"));
-    assert!(stdout.contains("--newclassifier"));
+    assert!(!stdout.contains("--newclassifier"));
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn requires_an_output_path() {
 Compare two sources and write a semdif. apply replays a semdif onto a directory.
 A semdif is a list of differences, with semantic context where available.
 
-Usage: semdiff [diff] [--ignore=<file>] [--newclassifier] <left> <right> <output>
+Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
@@ -362,8 +362,8 @@ fn an_ignore_file_hides_those_paths_from_compare_and_apply() {
 }
 
 #[test]
-fn newclassifier_classifies_a_paired_line_from_its_spans() {
-    let root = std::env::temp_dir().join(format!("semdiff-newclassifier-{}", std::process::id()));
+fn a_paired_include_is_an_import_move() {
+    let root = std::env::temp_dir().join(format!("semdiff-import-{}", std::process::id()));
     let left = root.join("left");
     let right = root.join("right");
     let edited = root.join("edited");
@@ -376,52 +376,26 @@ fn newclassifier_classifies_a_paired_line_from_its_spans() {
     let left_arg = left.to_str().unwrap();
     let right_arg = right.to_str().unwrap();
     let edited_arg = edited.to_str().unwrap();
-    let without_path = root.join("without.yml");
-    let with_path = root.join("with.yml");
-    let without_arg = without_path.to_str().unwrap();
-    let with_arg = with_path.to_str().unwrap();
+    let output_path = root.join("out.yml");
+    let output_arg = output_path.to_str().unwrap();
 
-    let without = run(&[left_arg, right_arg, without_arg]);
-    let without_stderr = String::from_utf8(without.stderr).expect("stderr was not utf-8");
-    assert!(without.status.success(), "{without_stderr}");
-    let with = run(&["diff", "--newclassifier", left_arg, right_arg, with_arg]);
-    let with_stderr = String::from_utf8(with.stderr).expect("stderr was not utf-8");
-    assert!(with.status.success(), "{with_stderr}");
+    let compared = run(&[left_arg, right_arg, output_arg]);
+    let compared_stderr = String::from_utf8(compared.stderr).expect("stderr was not utf-8");
+    assert!(compared.status.success(), "{compared_stderr}");
 
-    let old_document = fs::read_to_string(&without_path).unwrap();
-    let new_document = fs::read_to_string(&with_path).unwrap();
-    assert!(old_document.contains(
-        "  - type: identifier-renamed\n    scope: \"main.c:1\"\n    details:\n      new: 1\n      oldname: \"stdio\"\n      newname: \"stdlib\"\n"
-    ), "{old_document}");
-    assert!(!old_document.contains("import-moved"), "{old_document}");
-    assert!(new_document.contains(
+    let document = fs::read_to_string(&output_path).unwrap();
+    assert!(document.contains(
         "  - type: import-moved\n    scope: \"main.c:1\"\n    details:\n      new: 1\n      oldPath: \"stdio.h\"\n      newPath: \"stdlib.h\"\n"
-    ), "{new_document}");
-    assert!(
-        !new_document.contains("identifier-renamed"),
-        "{new_document}"
-    );
+    ), "{document}");
+    assert!(!document.contains("identifier-renamed"), "{document}");
 
-    let applied = run(&["apply", with_arg, edited_arg]);
+    let applied = run(&["apply", output_arg, edited_arg]);
     let stderr = String::from_utf8(applied.stderr).expect("stderr was not utf-8");
     assert!(applied.status.success(), "{stderr}");
     assert_eq!(
         fs::read(edited.join("main.c")).unwrap(),
         b"#include <stdlib.h>\n"
     );
-
-    let repeated = run(&[
-        "--newclassifier",
-        "--newclassifier",
-        left_arg,
-        right_arg,
-        with_arg,
-    ]);
-    assert_eq!(repeated.status.code(), Some(2));
-    let on_apply = run(&["apply", "--newclassifier", with_arg, edited_arg]);
-    assert_eq!(on_apply.status.code(), Some(2));
-    let on_html = run(&["html", "--newclassifier", with_arg, "out.html"]);
-    assert_eq!(on_html.status.code(), Some(2));
 
     let _ = fs::remove_dir_all(root);
 }

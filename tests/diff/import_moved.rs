@@ -68,19 +68,22 @@ import old.pkg
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/lib.rs:1\"\n    details:\n      new: 1\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/lib.rs:1-6\"\n    details:\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/lib.rs:2-6\"\n    details:\n      oldname: \"old\"\n      newname: \"new\"\n"
+        "  - type: import-moved\n    scope: \"src/lib.rs:2\"\n    details:\n      new: 2\n      oldPath: \"old::path::Kept\"\n      newPath: \"new::path::Kept\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/lib.rs:4-8\"\n    details:\n      oldname: \"path\"\n      newname: \"place\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:4(8-11)\"\n    details:\n      new: 4\n      oldname: \"old\"\n      newname: \"new\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/lib.rs:6\"\n    details:\n      new: 6\n      oldname: \"keep\"\n      newname: \"changed\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/lib.rs:4(13-17)\"\n    details:\n      new: 4\n      oldname: \"path\"\n      newname: \"place\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"src/lib.rs:8\"\n    details:\n      new: 8\n      oldtext: \" old\"\n      newtext: \"  new\"\n"
+        "  - type: word-changed\n    scope: \"src/lib.rs:6\"\n    details:\n      new: 6\n      originaltext: \"keep\"\n      updatedtext: \"changed\"\n      inComment: true\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: line-modified\n    scope: \"src/lib.rs\"\n    details:\n      old: 8\n      lines: +0\n      new: 8\n      text: \"use  new::place::Item;\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: import-moved\n    scope: \"src/lib.rs:4\""),
@@ -101,10 +104,7 @@ import old.pkg
         "  - type: import-moved\n    scope: \"pkg/app.py:2\"\n    details:\n      new: 2\n      oldPath: \"old.pkg\"\n      newPath: \"new.mod\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldname: \"from\"\n      newname: \"import\"\n"
-    ), "{document}");
-    assert!(document.contains(
-        "  - type: expression-changed\n    scope: \"pkg/app.py:3\"\n    details:\n      new: 3\n      oldtext: \" import name\"\n      newtext: \"\"\n"
+        "  - type: line-modified\n    scope: \"pkg/app.py\"\n    details:\n      old: 3\n      lines: +0\n      new: 3\n      text: \"import old.pkg\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: import-moved\n    scope: \"src/app.js:1\"\n    details:\n      new: 1\n      oldPath: \"./old/path.js\"\n      newPath: \"./new/place.js\"\n"
@@ -113,7 +113,7 @@ import old.pkg
         "  - type: import-moved\n    scope: \"src/main.c:1\"\n    details:\n      new: 1\n      oldPath: \"old/path.h\"\n      newPath: \"new/place.h\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.c:2\"\n    details:\n      new: 2\n      oldname: \"stdio\"\n      newname: \"stdlib\"\n"
+        "  - type: import-moved\n    scope: \"src/main.c:2\"\n    details:\n      new: 2\n      oldPath: \"stdio.h\"\n      newPath: \"stdlib.h\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: import-moved\n    scope: \"src/main.c:3\"\n    details:\n      new: 3\n      oldPath: \"http://old/a.h\"\n      newPath: \"http://new/b.h\"\n"

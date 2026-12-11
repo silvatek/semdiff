@@ -19,10 +19,13 @@ fn classifies_the_c_sample() {
         "  - type: line-added\n    scope: \"src/main.c\"\n    details:\n      old: 28\n      lines: +1\n      new: 28\n      text: \"// Print Fibonacci numbers.\"\n      isComment: true\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.c:50\"\n    details:\n      new: 50\n      oldname: \"zero\"\n      newname: \"one\"\n"
+        "  - type: word-changed\n    scope: \"src/main.c:50\"\n    details:\n      new: 50\n      originaltext: \"zero\"\n      updatedtext: \"one\"\n      inComment: true\n"
     ), "{c}");
     assert!(c.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.c:59-60\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
+        "  - type: word-changed\n    scope: \"src/main.c:59\"\n    details:\n      new: 59\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
+    ), "{c}");
+    assert!(c.contains(
+        "  - type: word-changed\n    scope: \"src/main.c:60\"\n    details:\n      new: 60\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
     ), "{c}");
     assert!(c.contains(
         "  - type: whitespace-added\n    scope: \"src/main.c:66\"\n    details:\n      new: 66\n      start: 0\n      text: \"    \"\n"

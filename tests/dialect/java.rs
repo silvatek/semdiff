@@ -19,22 +19,25 @@ fn classifies_the_java_sample() {
         "  - type: line-added\n    scope: \"src/Main.java\"\n    details:\n      old: 19\n      lines: +1\n      new: 19\n      text: \"    // Print Fibonacci numbers.\"\n      isComment: true\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: identifier-renamed\n    scope: \"src/Main.java:47\"\n    details:\n      new: 47\n      oldname: \"zero\"\n      newname: \"one\"\n"
+        "  - type: word-changed\n    scope: \"src/Main.java:47\"\n    details:\n      new: 47\n      originaltext: \"zero\"\n      updatedtext: \"one\"\n      inComment: true\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: identifier-renamed\n    scope: \"src/Main.java:56-57\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
+        "  - type: word-changed\n    scope: \"src/Main.java:56\"\n    details:\n      new: 56\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: whitespace-added\n    scope: \"src/Main.java:63\"\n    details:\n      new: 63\n      start: 4\n      text: \"    \"\n"
+        "  - type: word-changed\n    scope: \"src/Main.java:57\"\n    details:\n      new: 57\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
+    ), "{java}");
+    assert!(java.contains(
+        "  - type: whitespace-added\n    scope: \"src/Main.java:63\"\n    details:\n      new: 63\n      start: 0\n      text: \"    \"\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: whitespace-added\n    scope: \"src/Main.java:67\"\n    details:\n      new: 67\n      start: 28\n      text: \" \"\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: whitespace-added\n    scope: \"src/Main.java:70\"\n    details:\n      new: 70\n      start: 4\n      text: \"    \"\n"
+        "  - type: whitespace-added\n    scope: \"src/Main.java:70\"\n    details:\n      new: 70\n      start: 0\n      text: \"    \"\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: whitespace-removed\n    scope: \"src/Main.java:74\"\n    details:\n      new: 74\n      start: 4\n      count: 4\n"
+        "  - type: whitespace-removed\n    scope: \"src/Main.java:74\"\n    details:\n      new: 74\n      start: 0\n      count: 4\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: line-added\n    scope: \"src/Main.java\"\n    details:\n      old: 78\n      lines: +1\n      new: 78\n      text: \"\"\n      isWhitespace: true\n"
@@ -82,7 +85,7 @@ fn classifies_the_java_sample() {
         "  - type: import-moved\n    scope: \"src/Main.java:121\"\n    details:\n      new: 146\n      oldPath: \"old.pkg.Item\"\n      newPath: \"new.place.Item\"\n"
     ), "{java}");
     assert!(java.contains(
-        "  - type: expression-changed\n    scope: \"src/Main.java:125\"\n    details:\n      new: 150\n      oldtext: \";\"\n      newtext: \".trim();\"\n"
+        "  - type: expression-changed\n    scope: \"src/Main.java:125\"\n    details:\n      new: 150\n      oldtext: \"item\"\n      newtext: \"item.trim()\"\n"
     ), "{java}");
     assert!(java.contains(
         "  - type: named-block-added\n    scope: \"src/Main.java[Main]\"\n    details:\n      old: 128\n      lines: +4\n      new: 153\n      text: \"    @wrap(item)\\n    static int wrapped() {\\n        return 7;\\n    }\"\n      category: \"method\"\n      name: \"wrapped\"\n"

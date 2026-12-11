@@ -57,16 +57,16 @@ fn records_a_whitespace_span_when_it_is_the_only_edit() {
         "  - type: whitespace-added\n    scope: \"src/indent.rs:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: whitespace-added\n    scope: \"src/inside.rs:1\"\n    details:\n      new: 1\n      start: 4\n      text: \" \"\n"
+        "  - type: whitespace-added\n    scope: \"src/inside.rs:1\"\n    details:\n      new: 1\n      start: 3\n      text: \" \"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: whitespace-added\n    scope: \"src/tab.rs:1\"\n    details:\n      new: 1\n      start: 4\n      text: \"\\t\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: whitespace-added\n    scope: \"src/cafe.rs:1\"\n    details:\n      new: 1\n      start: 9\n      text: \" \"\n"
+        "  - type: whitespace-added\n    scope: \"src/cafe.rs:1\"\n    details:\n      new: 1\n      start: 8\n      text: \" \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: whitespace-added\n    scope: \"src/quote.rs:1\"\n    details:\n      new: 1\n      start: 14\n      text: \" \"\n"
+        "  - type: line-modified\n    scope: \"src/quote.rs\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"let name = \\\"a  b\\\";\"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: whitespace-removed\n    scope: \"src/outdent.rs:2\"\n    details:\n      new: 2\n      start: 0\n      count: 4\n"
@@ -75,26 +75,23 @@ fn records_a_whitespace_span_when_it_is_the_only_edit() {
         "  - type: whitespace-removed\n    scope: \"src/untab.rs:1\"\n    details:\n      new: 1\n      start: 0\n      count: 1\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: whitespace-added\n    scope: \"indent.py:2\"\n    details:\n      new: 2\n      start: 4\n      text: \"    \"\n"
+        "  - type: whitespace-added\n    scope: \"indent.py:2\"\n    details:\n      new: 2\n      start: 0\n      text: \"    \"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: whitespace-added\n    scope: \"notes.txt:1\"\n    details:\n      new: 1\n      start: 5\n      text: \" \"\n"
+        "  - type: line-modified\n    scope: \"notes.txt\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"hello \"\n"
     ), "{document}");
     assert!(document.contains(
         "  - type: line-modified\n    scope: \"src/blank.rs\"\n    details:\n      old: 2\n      lines: +0\n      new: 2\n      text: \"\\t\"\n      isWhitespace: true\n"
     ), "{document}");
-    assert!(
-        !document.contains("type: whitespace-added\n    scope: \"src/both.rs:"),
-        "{document}"
-    );
-    assert!(
-        !document.contains("type: whitespace-removed\n    scope: \"src/both.rs:"),
-        "{document}"
-    );
-    assert!(
-        !document.contains("type: whitespace-added\n    scope: \"src/mixed.rs:"),
-        "{document}"
-    );
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"src/both.rs:1\"\n    details:\n      new: 1\n      start: 0\n      text: \"  \"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"src/both.rs:1\"\n    details:\n      new: 1\n      start: 14\n      text: \" \"\n"
+    ), "{document}");
+    assert!(document.contains(
+        "  - type: whitespace-added\n    scope: \"src/mixed.rs:1\"\n    details:\n      new: 1\n      start: 0\n      text: \"    \"\n"
+    ), "{document}");
     assert!(
         document.contains("type: constant-changed\n    scope: \"src/mixed.rs:1\"\n"),
         "{document}"

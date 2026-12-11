@@ -11,7 +11,7 @@ pub(crate) const USAGE: &str = "\
 Compare two sources and write a semdif. apply replays a semdif onto a directory.
 A semdif is a list of differences, with semantic context where available.
 
-Usage: semdiff [diff] [--ignore=<file>] [--newclassifier] <left> <right> <output>
+Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
        semdiff html [<old>] <semdif> <output>
        semdiff help
@@ -106,17 +106,10 @@ Arguments
       and the same form for the other kinds. A hash that is not 64 hexadecimal
       digits is rejected as \"file-deleted has invalid hash\".
 
-  --newclassifier
-      Classifies each paired line from its changed spans. Without the flag,
-      a paired line keeps the existing classification. Added and removed
-      lines are recorded the same way either way. The flag is valid only
-      for a comparison. It may appear anywhere among those arguments. A
-      second copy is a usage error.
-
   html
       Writes one self-contained HTML file that shows a semdif. It is the
-      first argument. apply, --ignore, --ignore-hash, and --newclassifier
-      are not used with html.
+      first argument. apply, --ignore, and --ignore-hash are not used with
+      html.
       A semdif that has no header is reported as \"semdif is missing a header\".
 
       Any other argument that starts with - is a usage error. A lone - is a

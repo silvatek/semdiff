@@ -19,10 +19,13 @@ fn classifies_the_javascript_sample() {
         "  - type: line-added\n    scope: \"src/main.js\"\n    details:\n      old: 18\n      lines: +1\n      new: 18\n      text: \"// Print Fibonacci numbers.\"\n      isComment: true\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.js:38\"\n    details:\n      new: 38\n      oldname: \"zero\"\n      newname: \"one\"\n"
+        "  - type: word-changed\n    scope: \"src/main.js:38\"\n    details:\n      new: 38\n      originaltext: \"zero\"\n      updatedtext: \"one\"\n      inComment: true\n"
     ), "{javascript}");
     assert!(javascript.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.js:47-48\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
+        "  - type: word-changed\n    scope: \"src/main.js:47\"\n    details:\n      new: 47\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
+    ), "{javascript}");
+    assert!(javascript.contains(
+        "  - type: word-changed\n    scope: \"src/main.js:48\"\n    details:\n      new: 48\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
     ), "{javascript}");
     assert!(javascript.contains(
         "  - type: whitespace-added\n    scope: \"src/main.js:57\"\n    details:\n      new: 57\n      start: 0\n      text: \"    \"\n"

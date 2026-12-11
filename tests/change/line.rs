@@ -127,29 +127,33 @@ fn merges_the_adjacent_removals_in_the_rust_sample() {
         "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 53\n      lines: +2\n      new: 51\n      text: \"// This added line is first.\\n// This added line is second.\"\n      isComment: true\n"
     ));
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:1-25\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
+    ));
+    assert!(document.contains(
+        "  - type: import-moved\n    scope: \"src/main.rs:31\"\n    details:\n      new: 32\n      oldPath: \"super::fibonacci\"\n      newPath: \"super::fib\"\n"
+    ));
+    assert!(document.contains(
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:35-38\"\n    details:\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
+    ));
+    assert!(document.contains(
+        "  - type: identifier-renamed\n    scope: \"src/report.rs:3\"\n    details:\n      new: 3\n      oldname: \"fibonacci\"\n      newname: \"fib\"\n"
     ));
     assert!(
         !document.contains("scope: \"src/main.rs:1-38\""),
         "{document}"
     );
-    assert!(!document.contains("scope: \"src/report.rs:"), "{document}");
+    assert!(!document.contains("scope: \"src\"\n"), "{document}");
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:46\"\n    details:\n      new: 46\n      oldname: \"zero\"\n      newname: \"one\"\n"
+        "  - type: word-changed\n    scope: \"src/main.rs:46\"\n    details:\n      new: 46\n      originaltext: \"zero\"\n      updatedtext: \"one\"\n      inComment: true\n"
     ));
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:55-56\"\n    details:\n      oldname: \"Old\"\n      newname: \"New\"\n"
+        "  - type: word-changed\n    scope: \"src/main.rs:55\"\n    details:\n      new: 55\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
+    ));
+    assert!(document.contains(
+        "  - type: word-changed\n    scope: \"src/main.rs:56\"\n    details:\n      new: 56\n      originaltext: \"Old\"\n      updatedtext: \"New\"\n      inComment: true\n"
     ));
     assert!(
         !document.contains("scope: \"src/main.rs:25\""),
-        "{document}"
-    );
-    assert!(
-        !document.contains("scope: \"src/main.rs:35\""),
-        "{document}"
-    );
-    assert!(
-        !document.contains("scope: \"src/main.rs:56\""),
         "{document}"
     );
     assert!(!document.contains("old: 50\n"), "{document}");
