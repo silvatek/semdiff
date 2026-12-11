@@ -77,14 +77,13 @@ pub(crate) use failed;
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.operation == "outside" {
-            let path = self.paths.first().expect("a path");
-            return write!(
+            write!(
                 formatter,
-                "change path must stay inside the source directory: {}",
-                path.display()
-            );
+                "change path must stay inside the source directory:"
+            )?;
+        } else {
+            write!(formatter, "cannot {}", self.operation)?;
         }
-        write!(formatter, "cannot {}", self.operation)?;
         for (index, path) in self.paths.iter().enumerate() {
             if index == 0 {
                 write!(formatter, " {}", path.display())?;
