@@ -46,11 +46,11 @@ cp -a /tmp/semdiff-base /tmp/semdiff-applied
 diff -rq /tmp/semdiff-applied /tmp/semdiff-head
 ```
 
-`diff -rq` prints nothing when the check passes. Any other result means the change or semdiff failed. Fix the branch and run the check again.
+`diff -rq` prints nothing when the check passes. Any other result is a bug in semdiff: it did not capture the change, or the capture did not apply. Fix that bug immediately and run the check again. Leave the pull request that exposed the failure unchanged while semdiff is repaired.
 
 ## Opting out
 
-A change that semdiff cannot replay still has to be mergeable. That includes a fix to semdiff itself: the tool under repair cannot verify its own repair.
+The repair of a round-trip bug is the change that may skip the check. The tool under repair cannot verify its own repair, and the repair still has to be mergeable.
 
 Skip the check when the pull request body contains this line:
 
