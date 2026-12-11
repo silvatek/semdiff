@@ -20,29 +20,45 @@ pub enum NodeKind {
     Directory,
 }
 
+/// An underlying error a filesystem failure can keep.
+///
+/// The error can be printed for a programmer and returned as the source of the
+/// filesystem error.
+pub(crate) trait Underlying: std::error::Error + std::fmt::Debug {
+    fn as_error(&self) -> &(dyn std::error::Error + 'static);
+}
+
+impl<E> Underlying for E
+where
+    E: std::error::Error + std::fmt::Debug + 'static,
+{
+    fn as_error(&self) -> &(dyn std::error::Error + 'static) {
+        self
+    }
+}
+
+/// The underlying error a filesystem failure keeps.
+type Cause = Box<dyn Underlying + Send + Sync>;
+
 /// A filesystem operation that failed.
 ///
 /// The command prints one sentence and stops. The operation is its name, such
 /// as read or rename. The paths are the path, or the original path and the
-/// updated path. An operating-system error is kept when the operation has one.
+/// updated path. The underlying error is kept when the operation has one.
 #[derive(Debug)]
 pub struct Error {
     operation: &'static str,
     paths: Vec<PathBuf>,
-    cause: Option<io::Error>,
+    cause: Option<Cause>,
 }
 
 impl Error {
     /// Records a failed operation.
     ///
     /// `operation` is the name, such as read or rename. `cause` is the
-    /// operating-system error. A path check has none. `paths` holds that
-    /// path, or the original path and the updated path.
-    pub(crate) fn new(
-        operation: &'static str,
-        cause: Option<io::Error>,
-        paths: Vec<PathBuf>,
-    ) -> Self {
+    /// underlying error. A path check has none. `paths` holds that path, or
+    /// the original path and the updated path.
+    pub(crate) fn new(operation: &'static str, cause: Option<Cause>, paths: Vec<PathBuf>) -> Self {
         Self {
             operation,
             cause,
@@ -66,7 +82,7 @@ macro_rules! failed {
     ($operation:expr, $cause:expr, $($path:expr),+ $(,)?) => {
         $crate::filesystem::Error::new(
             $operation,
-            Some($cause),
+            Some(Box::new($cause)),
             vec![$(::std::path::PathBuf::from($path)),+],
         )
     };
@@ -93,9 +109,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.cause
-            .as_ref()
-            .map(|cause| cause as &(dyn std::error::Error + 'static))
+        self.cause.as_deref().map(Underlying::as_error)
     }
 }
 
@@ -111,7 +125,7 @@ impl From<Error> for String {
 /// a `kind` error instead of treating it as absence. `read` drains
 /// [`FileSystem::open`] and reports the filesystem failure. `read_text` decodes
 /// those bytes as UTF-8 and reports the same kind of failure. The cause is the
-/// read error, or the decode error when the bytes are not UTF-8.
+/// read error, or the UTF-8 error when the bytes are not text.
 /// [`FileSystem::ignores`] lists relative paths a source walk leaves out. An
 /// entry matches that path and everything under it. `create_dir` creates
 /// missing parents. `remove_dir` removes an empty directory and fails when the
@@ -297,19 +311,10 @@ pub trait FileSystem {
     /// The whole contents of a file, decoded as UTF-8.
     ///
     /// A failure is the filesystem error. Its cause is the error from reading
-    /// the bytes, or the decode error when those bytes are not UTF-8.
+    /// the bytes, or the UTF-8 error when those bytes are not text.
     fn read_text(&self, path: &Path) -> Result<String, Error> {
         let bytes = self.read(path)?;
-        String::from_utf8(bytes).map_err(|_| {
-            failed!(
-                "read",
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "stream did not contain valid UTF-8",
-                ),
-                path,
-            )
-        })
+        String::from_utf8(bytes).map_err(|cause| failed!("read", cause.utf8_error(), path))
     }
 }
 
@@ -984,12 +989,12 @@ mod tests {
         let error = fs.read_text(Path::new("note")).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "cannot read note: stream did not contain valid UTF-8"
+            "cannot read note: invalid utf-8 sequence of 1 bytes from index 0"
         );
-        assert_eq!(
-            std::error::Error::source(&error).unwrap().to_string(),
-            "stream did not contain valid UTF-8"
-        );
+        assert!(std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<std::str::Utf8Error>()
+            .is_some());
     }
 
     #[test]
