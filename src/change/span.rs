@@ -45,7 +45,7 @@ use crate::Strings;
 /// A line span names old lines of one file. A directory names every file under
 /// that path and records no line numbers.
 enum Extent {
-    Lines { span: Scope, new: Option<usize> },
+    Lines { scope: Scope, new: Option<usize> },
     Directory { scope: Scope },
 }
 
@@ -68,32 +68,32 @@ pub(crate) struct IdentifierRenamed {
 }
 
 impl IdentifierRenamed {
-    /// A rename of one identifier on the old line named by `span`.
+    /// A rename of one identifier on the old line named by `scope`.
     ///
     /// `new` is that line's number in the new file. `position` is the byte
     /// offset where the old name starts on that line.
     pub(crate) fn new(
-        span: Scope,
+        scope: Scope,
         new: usize,
         oldname: String,
         newname: String,
         position: usize,
     ) -> Self {
-        Self::recorded(span, Some(new), oldname, newname, Some(position))
+        Self::recorded(scope, Some(new), oldname, newname, Some(position))
     }
 
     /// A rename read from a semdif record.
     ///
     /// `new` and `position` are present for one line and absent for a run.
     pub(crate) fn recorded(
-        span: Scope,
+        scope: Scope,
         new: Option<usize>,
         oldname: String,
         newname: String,
         position: Option<usize>,
     ) -> Self {
         Self {
-            extent: Extent::Lines { span, new },
+            extent: Extent::Lines { scope, new },
             oldname,
             newname,
             position,
@@ -115,8 +115,8 @@ impl IdentifierRenamed {
         }
     }
 
-    fn merged(span: Scope, oldname: String, newname: String) -> Self {
-        Self::recorded(span, None, oldname, newname, None)
+    fn merged(scope: Scope, oldname: String, newname: String) -> Self {
+        Self::recorded(scope, None, oldname, newname, None)
     }
 }
 
@@ -139,7 +139,7 @@ impl Change for IdentifierRenamed {
 
     fn scope(&self) -> &Scope {
         match &self.extent {
-            Extent::Lines { span, .. } => span,
+            Extent::Lines { scope, .. } => scope,
             Extent::Directory { scope } => scope,
         }
     }
@@ -168,15 +168,15 @@ impl Change for IdentifierRenamed {
     }
 
     fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
-        let Extent::Lines { span, .. } = &self.extent else {
+        let Extent::Lines { scope, .. } = &self.extent else {
             return None;
         };
         Some(IdentifierRename {
-            file: span.path(),
+            file: scope.path(),
             oldname: &self.oldname,
             newname: &self.newname,
-            start: span.start(),
-            end: span.end(),
+            start: scope.start(),
+            end: scope.end(),
         })
     }
 
@@ -207,15 +207,15 @@ impl Change for IdentifierRenamed {
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
         let (file, single) = match &self.extent {
-            Extent::Lines { span, .. } => (span.path(), span.is_single()),
+            Extent::Lines { scope, .. } => (scope.path(), scope.is_single()),
             Extent::Directory { .. } => (path, false),
         };
-        if let Extent::Lines { span, .. } = &self.extent {
-            if let Some(range) = bytes_named(span, line, &self.oldname).map_err(|reason| {
+        if let Extent::Lines { scope, .. } = &self.extent {
+            if let Some(range) = bytes_named(scope, line, &self.oldname).map_err(|reason| {
                 format!(
                     "cannot rename {} on line {line_no} in {}: {reason}",
                     self.oldname,
-                    span.path()
+                    scope.path()
                 )
             })? {
                 return Ok(Some(vec![range]));
@@ -238,7 +238,7 @@ impl Change for IdentifierRenamed {
 
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
-            Extent::Lines { span, .. } => span.path() == path,
+            Extent::Lines { scope, .. } => scope.path() == path,
             Extent::Directory { scope } => scope
                 .directory_path()
                 .is_some_and(|directory| covers(directory, path)),
@@ -256,7 +256,7 @@ impl Change for IdentifierRenamed {
 impl Content for IdentifierRenamed {
     fn file(&self) -> &str {
         match &self.extent {
-            Extent::Lines { span, .. } => span.path(),
+            Extent::Lines { scope, .. } => scope.path(),
             Extent::Directory { .. } => "",
         }
     }
@@ -265,7 +265,7 @@ impl Content for IdentifierRenamed {
 impl LineEdit for IdentifierRenamed {
     fn position(&self) -> (usize, usize) {
         match &self.extent {
-            Extent::Lines { span, new } => (span.start(), new.unwrap_or(span.start())),
+            Extent::Lines { scope, new } => (scope.start(), new.unwrap_or(scope.start())),
             Extent::Directory { .. } => (0, 0),
         }
     }
@@ -278,7 +278,7 @@ impl LineEdit for IdentifierRenamed {
     ) -> Result<(), String> {
         match &self.extent {
             Extent::Directory { .. } => self.rebuild_directory(file, source_lines, plan),
-            Extent::Lines { span, .. } => self.rebuild_lines(file, span, source_lines, plan),
+            Extent::Lines { scope, .. } => self.rebuild_lines(file, scope, source_lines, plan),
         }
     }
 }
@@ -317,12 +317,12 @@ impl IdentifierRenamed {
     fn rebuild_lines(
         &self,
         file: &Path,
-        span: &Scope,
+        scope: &Scope,
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        let start = span.start();
-        let end = span.end();
+        let start = scope.start();
+        let end = scope.end();
         if start == 0 || end < start || end > source_lines.len() {
             return Err(format!(
                 "line {start}-{end} is outside {} which has {} lines",
@@ -330,7 +330,7 @@ impl IdentifierRenamed {
                 source_lines.len()
             ));
         }
-        if let Some((from, to)) = bytes_named(span, &source_lines[start - 1], &self.oldname)
+        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.oldname)
             .map_err(|reason| {
                 format!(
                     "cannot rename {} on line {start} in {}: {reason}",
@@ -341,12 +341,12 @@ impl IdentifierRenamed {
         {
             return plan.substitute(file, start, from, to, self.newname.clone());
         }
-        if span.is_single() {
+        if scope.is_single() {
             let count = substitute_name(
                 plan,
                 file,
                 start,
-                span.path(),
+                scope.path(),
                 &source_lines[start - 1],
                 &self.oldname,
                 &self.newname,
@@ -367,7 +367,7 @@ impl IdentifierRenamed {
                 plan,
                 file,
                 line_no,
-                span.path(),
+                scope.path(),
                 &source_lines[line_no - 1],
                 &self.oldname,
                 &self.newname,
@@ -409,24 +409,24 @@ pub(crate) struct ImportMoved {
 }
 
 impl ImportMoved {
-    /// A move of one import on the old line named by `span`.
+    /// A move of one import on the old line named by `scope`.
     ///
     /// `new` is that line's number in the new file.
-    pub(crate) fn new(span: Scope, new: usize, old_path: String, new_path: String) -> Self {
-        Self::recorded(span, Some(new), old_path, new_path)
+    pub(crate) fn new(scope: Scope, new: usize, old_path: String, new_path: String) -> Self {
+        Self::recorded(scope, Some(new), old_path, new_path)
     }
 
     /// A move read from a semdif record.
     ///
     /// `new` is present for one line and absent for a run.
     pub(crate) fn recorded(
-        span: Scope,
+        scope: Scope,
         new: Option<usize>,
         old_path: String,
         new_path: String,
     ) -> Self {
         Self {
-            extent: Extent::Lines { span, new },
+            extent: Extent::Lines { scope, new },
             old_path,
             new_path,
             position: None,
@@ -454,8 +454,8 @@ impl ImportMoved {
         }
     }
 
-    fn merged(span: Scope, old_path: String, new_path: String) -> Self {
-        Self::recorded(span, None, old_path, new_path)
+    fn merged(scope: Scope, old_path: String, new_path: String) -> Self {
+        Self::recorded(scope, None, old_path, new_path)
     }
 }
 
@@ -478,7 +478,7 @@ impl Change for ImportMoved {
 
     fn scope(&self) -> &Scope {
         match &self.extent {
-            Extent::Lines { span, .. } => span,
+            Extent::Lines { scope, .. } => scope,
             Extent::Directory { scope } => scope,
         }
     }
@@ -533,15 +533,15 @@ impl Change for ImportMoved {
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
         let (file, single) = match &self.extent {
-            Extent::Lines { span, .. } => (span.path(), span.is_single()),
+            Extent::Lines { scope, .. } => (scope.path(), scope.is_single()),
             Extent::Directory { .. } => (path, false),
         };
-        if let Extent::Lines { span, .. } = &self.extent {
-            if let Some(range) = bytes_named(span, line, &self.old_path).map_err(|reason| {
+        if let Extent::Lines { scope, .. } = &self.extent {
+            if let Some(range) = bytes_named(scope, line, &self.old_path).map_err(|reason| {
                 format!(
                     "cannot move import {} on line {line_no} in {}: {reason}",
                     self.old_path,
-                    span.path()
+                    scope.path()
                 )
             })? {
                 return Ok(Some(vec![range]));
@@ -564,21 +564,21 @@ impl Change for ImportMoved {
     }
 
     fn import_move(&self) -> Option<ImportMove<'_>> {
-        let Extent::Lines { span, .. } = &self.extent else {
+        let Extent::Lines { scope, .. } = &self.extent else {
             return None;
         };
         Some(ImportMove {
-            file: span.path(),
+            file: scope.path(),
             old_path: &self.old_path,
             new_path: &self.new_path,
-            start: span.start(),
-            end: span.end(),
+            start: scope.start(),
+            end: scope.end(),
         })
     }
 
     fn edits_file(&self, path: &str) -> bool {
         match &self.extent {
-            Extent::Lines { span, .. } => span.path() == path,
+            Extent::Lines { scope, .. } => scope.path() == path,
             Extent::Directory { scope } => scope
                 .directory_path()
                 .is_some_and(|directory| covers(directory, path)),
@@ -596,7 +596,7 @@ impl Change for ImportMoved {
 impl Content for ImportMoved {
     fn file(&self) -> &str {
         match &self.extent {
-            Extent::Lines { span, .. } => span.path(),
+            Extent::Lines { scope, .. } => scope.path(),
             Extent::Directory { .. } => "",
         }
     }
@@ -605,7 +605,7 @@ impl Content for ImportMoved {
 impl LineEdit for ImportMoved {
     fn position(&self) -> (usize, usize) {
         match &self.extent {
-            Extent::Lines { span, new } => (span.start(), new.unwrap_or(span.start())),
+            Extent::Lines { scope, new } => (scope.start(), new.unwrap_or(scope.start())),
             Extent::Directory { .. } => (0, 0),
         }
     }
@@ -618,7 +618,7 @@ impl LineEdit for ImportMoved {
     ) -> Result<(), String> {
         match &self.extent {
             Extent::Directory { .. } => self.rebuild_directory(file, source_lines, plan),
-            Extent::Lines { span, .. } => self.rebuild_lines(file, span, source_lines, plan),
+            Extent::Lines { scope, .. } => self.rebuild_lines(file, scope, source_lines, plan),
         }
     }
 }
@@ -662,12 +662,12 @@ impl ImportMoved {
     fn rebuild_lines(
         &self,
         file: &Path,
-        span: &Scope,
+        scope: &Scope,
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        let start = span.start();
-        let end = span.end();
+        let start = scope.start();
+        let end = scope.end();
         if start == 0 || end < start || end > source_lines.len() {
             return Err(format!(
                 "line {start}-{end} is outside {} which has {} lines",
@@ -675,7 +675,7 @@ impl ImportMoved {
                 source_lines.len()
             ));
         }
-        if let Some((from, to)) = bytes_named(span, &source_lines[start - 1], &self.old_path)
+        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.old_path)
             .map_err(|reason| {
                 format!(
                     "cannot move import {} on line {start} in {}: {reason}",
@@ -686,9 +686,9 @@ impl ImportMoved {
         {
             return plan.substitute(file, start, from, to, self.new_path.clone());
         }
-        if span.is_single() {
+        if scope.is_single() {
             let replaced = match replace_import(
-                span.path(),
+                scope.path(),
                 &source_lines[start - 1],
                 &self.old_path,
                 &self.new_path,
@@ -708,7 +708,7 @@ impl ImportMoved {
         for line_no in start..=end {
             let current = &source_lines[line_no - 1];
             let replaced =
-                match replace_import_every(span.path(), current, &self.old_path, &self.new_path) {
+                match replace_import_every(scope.path(), current, &self.old_path, &self.new_path) {
                     Ok(text) => text,
                     Err(message) => {
                         return Err(format!(
@@ -744,7 +744,7 @@ impl ImportMoved {
 /// chosen, and it is not written into the semdif. `spans` is how many spans
 /// widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
-    span: Scope,
+    scope: Scope,
     new_line: usize,
     old_value: String,
     new_value: String,
@@ -753,12 +753,12 @@ pub(crate) struct ConstantChanged {
 }
 
 impl ConstantChanged {
-    /// A change of one integer or boolean constant on the old line named by `span`.
+    /// A change of one integer or boolean constant on the old line named by `scope`.
     ///
     /// `new_line` is that line's number in the new file.
-    pub(crate) fn new(span: Scope, new_line: usize, old_value: String, new_value: String) -> Self {
+    pub(crate) fn new(scope: Scope, new_line: usize, old_value: String, new_value: String) -> Self {
         Self {
-            span,
+            scope,
             new_line,
             old_value,
             new_value,
@@ -780,18 +780,18 @@ impl ConstantChanged {
     ///
     /// A span scope names them. A line scope is the one copy of the value.
     fn place(&self, line: &str) -> Result<(usize, usize), String> {
-        if let Some(range) = bytes_named(&self.span, line, &self.old_value)? {
+        if let Some(range) = bytes_named(&self.scope, line, &self.old_value)? {
             return Ok(range);
         }
         let (kind, found) = if is_integer(&self.old_value) {
             (
                 "integer",
-                integer_matches(self.span.path(), line, &self.old_value)?,
+                integer_matches(self.scope.path(), line, &self.old_value)?,
             )
         } else {
             (
                 "boolean",
-                boolean_matches(self.span.path(), line, &self.old_value)?,
+                boolean_matches(self.scope.path(), line, &self.old_value)?,
             )
         };
         one_place(&found, &format!("{kind} {}", self.old_value))
@@ -816,7 +816,7 @@ impl Change for ConstantChanged {
     }
 
     fn scope(&self) -> &Scope {
-        &self.span
+        &self.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -839,7 +839,7 @@ impl Change for ConstantChanged {
         let Some(position) = self.position else {
             return;
         };
-        limit_placed_scope(&mut self.span, line, position, &self.old_value);
+        limit_placed_scope(&mut self.scope, line, position, &self.old_value);
     }
 
     fn old_ranges(
@@ -852,7 +852,7 @@ impl Change for ConstantChanged {
             format!(
                 "cannot change {} on line {line_no} in {}: {message}",
                 self.old_value,
-                self.span.path()
+                self.scope.path()
             )
         })?;
         Ok(Some(vec![(start, end)]))
@@ -877,19 +877,19 @@ impl Change for ConstantChanged {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.span.path() == path
+        self.scope.path() == path
     }
 }
 
 impl Content for ConstantChanged {
     fn file(&self) -> &str {
-        self.span.path()
+        self.scope.path()
     }
 }
 
 impl LineEdit for ConstantChanged {
     fn position(&self) -> (usize, usize) {
-        (self.span.start(), self.new_line)
+        (self.scope.start(), self.new_line)
     }
 
     fn rebuild(
@@ -898,8 +898,8 @@ impl LineEdit for ConstantChanged {
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        let line_no = self.span.start();
-        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
             return Err(format!(
                 "line {line_no} is outside {} which has {} lines",
                 file.display(),
@@ -941,7 +941,7 @@ impl LineEdit for ConstantChanged {
 /// into the semdif. `spans` counts the spans that widened to this expression,
 /// including the one kept.
 pub(crate) struct ExpressionChanged {
-    span: Scope,
+    scope: Scope,
     new_line: usize,
     old_text: String,
     new_text: String,
@@ -950,12 +950,12 @@ pub(crate) struct ExpressionChanged {
 }
 
 impl ExpressionChanged {
-    /// A change of one expression on the old line named by `span`.
+    /// A change of one expression on the old line named by `scope`.
     ///
     /// `new_line` is that line's number in the new file.
-    pub(crate) fn new(span: Scope, new_line: usize, old_text: String, new_text: String) -> Self {
+    pub(crate) fn new(scope: Scope, new_line: usize, old_text: String, new_text: String) -> Self {
         Self {
-            span,
+            scope,
             new_line,
             old_text,
             new_text,
@@ -977,7 +977,7 @@ impl ExpressionChanged {
     ///
     /// A span scope names them. A line scope is the one copy of the old text.
     fn place(&self, line: &str) -> Result<(usize, usize), String> {
-        if let Some(range) = bytes_named(&self.span, line, &self.old_text)? {
+        if let Some(range) = bytes_named(&self.scope, line, &self.old_text)? {
             return Ok(range);
         }
         one_place(&text_ranges(line, &self.old_text), &self.old_text)
@@ -1002,7 +1002,7 @@ impl Change for ExpressionChanged {
     }
 
     fn scope(&self) -> &Scope {
-        &self.span
+        &self.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -1025,7 +1025,7 @@ impl Change for ExpressionChanged {
         let Some(position) = self.position else {
             return;
         };
-        limit_placed_scope(&mut self.span, line, position, &self.old_text);
+        limit_placed_scope(&mut self.scope, line, position, &self.old_text);
     }
 
     fn old_ranges(
@@ -1037,7 +1037,7 @@ impl Change for ExpressionChanged {
         let (start, end) = self.place(line).map_err(|message| {
             format!(
                 "cannot change expression on line {line_no} in {}: {message}",
-                self.span.path()
+                self.scope.path()
             )
         })?;
         Ok(Some(vec![(start, end)]))
@@ -1062,19 +1062,19 @@ impl Change for ExpressionChanged {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.span.path() == path
+        self.scope.path() == path
     }
 }
 
 impl Content for ExpressionChanged {
     fn file(&self) -> &str {
-        self.span.path()
+        self.scope.path()
     }
 }
 
 impl LineEdit for ExpressionChanged {
     fn position(&self) -> (usize, usize) {
-        (self.span.start(), self.new_line)
+        (self.scope.start(), self.new_line)
     }
 
     fn rebuild(
@@ -1083,8 +1083,8 @@ impl LineEdit for ExpressionChanged {
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        let line_no = self.span.start();
-        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
             return Err(format!(
                 "line {line_no} is outside {} which has {} lines",
                 file.display(),
@@ -1300,7 +1300,7 @@ impl LineEdit for WordChanged {
 /// between tabs and spaces can share it later: the scope is still one old
 /// line, and `start` is still the character where that run begins.
 struct WhitespacePlace {
-    span: Scope,
+    scope: Scope,
     new_line: usize,
     /// How many characters of the old line come before the edit, counting from 0.
     start: usize,
@@ -1318,8 +1318,8 @@ impl WhitespacePlace {
         file: &Path,
         source_lines: &'a [String],
     ) -> Result<(usize, &'a str), String> {
-        let line_no = self.span.start();
-        if line_no == 0 || line_no != self.span.end() || line_no > source_lines.len() {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
             return Err(format!(
                 "line {line_no} is outside {} which has {} lines",
                 file.display(),
@@ -1341,15 +1341,15 @@ pub(crate) struct WhitespaceAdded {
 }
 
 impl WhitespaceAdded {
-    /// An insertion of spaces or tabs on the old line named by `span`.
+    /// An insertion of spaces or tabs on the old line named by `scope`.
     ///
     /// `new_line` is that line's number in the new file. `start` is how many
     /// characters of the old line come before the insertion. `text` is the
     /// inserted spaces and tabs.
-    pub(crate) fn new(span: Scope, new_line: usize, start: usize, text: String) -> Self {
+    pub(crate) fn new(scope: Scope, new_line: usize, start: usize, text: String) -> Self {
         Self {
             place: WhitespacePlace {
-                span,
+                scope,
                 new_line,
                 start,
             },
@@ -1376,7 +1376,7 @@ impl Change for WhitespaceAdded {
     }
 
     fn scope(&self) -> &Scope {
-        &self.place.span
+        &self.place.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -1409,7 +1409,7 @@ impl Change for WhitespaceAdded {
             whitespace_error(
                 "add whitespace",
                 line_no,
-                self.place.span.path(),
+                self.place.scope.path(),
                 "the position is outside the line",
             )
         })?;
@@ -1426,19 +1426,19 @@ impl Change for WhitespaceAdded {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.place.span.path() == path
+        self.place.scope.path() == path
     }
 }
 
 impl Content for WhitespaceAdded {
     fn file(&self) -> &str {
-        self.place.span.path()
+        self.place.scope.path()
     }
 }
 
 impl LineEdit for WhitespaceAdded {
     fn position(&self) -> (usize, usize) {
-        (self.place.span.start(), self.place.new_line)
+        (self.place.scope.start(), self.place.new_line)
     }
 
     fn rebuild(
@@ -1479,15 +1479,15 @@ pub(crate) struct WhitespaceRemoved {
 }
 
 impl WhitespaceRemoved {
-    /// A deletion of spaces or tabs on the old line named by `span`.
+    /// A deletion of spaces or tabs on the old line named by `scope`.
     ///
     /// `new_line` is that line's number in the new file. `start` is how many
     /// characters of the old line come before the deletion. `count` is how
     /// many characters were removed.
-    pub(crate) fn new(span: Scope, new_line: usize, start: usize, count: usize) -> Self {
+    pub(crate) fn new(scope: Scope, new_line: usize, start: usize, count: usize) -> Self {
         Self {
             place: WhitespacePlace {
-                span,
+                scope,
                 new_line,
                 start,
             },
@@ -1514,7 +1514,7 @@ impl Change for WhitespaceRemoved {
     }
 
     fn scope(&self) -> &Scope {
-        &self.place.span
+        &self.place.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -1543,7 +1543,12 @@ impl Change for WhitespaceRemoved {
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
         let (from, to) = removed_bytes(line, self.place.start, self.count).map_err(|reason| {
-            whitespace_error("remove whitespace", line_no, self.place.span.path(), reason)
+            whitespace_error(
+                "remove whitespace",
+                line_no,
+                self.place.scope.path(),
+                reason,
+            )
         })?;
         Ok(Some(vec![(from, to)]))
     }
@@ -1558,19 +1563,19 @@ impl Change for WhitespaceRemoved {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        self.place.span.path() == path
+        self.place.scope.path() == path
     }
 }
 
 impl Content for WhitespaceRemoved {
     fn file(&self) -> &str {
-        self.place.span.path()
+        self.place.scope.path()
     }
 }
 
 impl LineEdit for WhitespaceRemoved {
     fn position(&self) -> (usize, usize) {
-        (self.place.span.start(), self.place.new_line)
+        (self.place.scope.start(), self.place.new_line)
     }
 
     fn rebuild(
@@ -1640,10 +1645,10 @@ fn limit_placed_extent(extent: &mut Extent, line: &str, position: Option<usize>,
     let Some(position) = position else {
         return;
     };
-    let Extent::Lines { span, .. } = extent else {
+    let Extent::Lines { scope, .. } = extent else {
         return;
     };
-    limit_placed_scope(span, line, position, old_text);
+    limit_placed_scope(scope, line, position, old_text);
 }
 
 /// Replaces a one-line scope with the characters that cover `bytes`.
@@ -1903,7 +1908,7 @@ pub(crate) fn merge_identifier_spans(
         changes,
         identifier_line_move,
         occurrence_count,
-        |span, oldname, newname| Box::new(IdentifierRenamed::merged(span, oldname, newname)),
+        |scope, oldname, newname| Box::new(IdentifierRenamed::merged(scope, oldname, newname)),
     )
 }
 
@@ -1970,7 +1975,7 @@ pub(crate) fn merge_import_spans(
             })
         },
         import_occurrence,
-        |span, oldname, newname| Box::new(ImportMoved::merged(span, oldname, newname)),
+        |scope, oldname, newname| Box::new(ImportMoved::merged(scope, oldname, newname)),
     )
 }
 
