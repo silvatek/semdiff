@@ -60,48 +60,6 @@ pub(crate) fn import_occurrence(file: &str, line: &str, import_path: &str) -> Op
     }
 }
 
-/// Replaces the import path on this line when it is `old_path`.
-///
-/// A line that is not that import is an error, so apply does not write a
-/// different edit. A file with no dialect is an error for the same reason.
-pub(crate) fn replace_import(
-    file: &str,
-    line: &str,
-    old_path: &str,
-    new_path: &str,
-) -> Result<String, String> {
-    let dialect = dialect_for_path(file)
-        .ok_or_else(|| format!("{file} has no dialect for an import move"))?;
-    let Some(import) = located_import(dialect, line) else {
-        return Err(format!("{old_path} is not the import on this line"));
-    };
-    if import.path != old_path {
-        return Err(format!("{old_path} is not the import on this line"));
-    }
-    Ok(splice(line, import.start, import.end, new_path))
-}
-
-/// Replaces the import path on this line when it is `old_path`.
-///
-/// A line that is not that import stays as it is. A file with no dialect is
-/// an error, so apply does not write a different edit.
-pub(crate) fn replace_import_every(
-    file: &str,
-    line: &str,
-    old_path: &str,
-    new_path: &str,
-) -> Result<String, String> {
-    let dialect = dialect_for_path(file)
-        .ok_or_else(|| format!("{file} has no dialect for an import move"))?;
-    let Some(import) = located_import(dialect, line) else {
-        return Ok(line.to_string());
-    };
-    if import.path != old_path {
-        return Ok(line.to_string());
-    }
-    Ok(splice(line, import.start, import.end, new_path))
-}
-
 /// Where the import path sits on `line`.
 ///
 /// The pair is the byte offset where the path starts and the offset just past
