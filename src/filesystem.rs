@@ -85,15 +85,12 @@ impl std::fmt::Display for Error {
             );
         }
         write!(formatter, "cannot {}", self.operation)?;
-        match self.paths.as_slice() {
-            [path] => write!(formatter, " {}", path.display())?,
-            [original, updated] => write!(
-                formatter,
-                " {} to {}",
-                original.display(),
-                updated.display()
-            )?,
-            _ => {}
+        for (index, path) in self.paths.iter().enumerate() {
+            if index == 0 {
+                write!(formatter, " {}", path.display())?;
+            } else {
+                write!(formatter, ", {}", path.display())?;
+            }
         }
         if let Some(cause) = &self.cause {
             write!(formatter, ": {cause}")?;
@@ -946,7 +943,7 @@ mod tests {
         assert_eq!(
             stopped(fs.rename_file(root, "missing", "other")),
             format!(
-                "cannot rename {} to {}: not found",
+                "cannot rename {}, {}: not found",
                 root.join("missing").display(),
                 root.join("other").display()
             )
@@ -954,7 +951,7 @@ mod tests {
         assert_eq!(
             stopped(fs.rename_file(root, "empty", "moved")),
             format!(
-                "cannot rename {} to {}: not a file",
+                "cannot rename {}, {}: not a file",
                 root.join("empty").display(),
                 root.join("moved").display()
             )
@@ -962,7 +959,7 @@ mod tests {
         assert_eq!(
             stopped(fs.rename_file(root, "note", "empty")),
             format!(
-                "cannot rename {} to {}: not a file",
+                "cannot rename {}, {}: not a file",
                 root.join("note").display(),
                 root.join("empty").display()
             )
