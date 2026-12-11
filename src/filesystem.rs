@@ -53,20 +53,20 @@ impl Error {
 
 /// A filesystem failure for one path, or for the original path and the updated path.
 ///
-/// The operation is its name, such as read or rename. The cause comes next when
-/// the operation has one, and the paths are last.
+/// The operation is its name, such as read or rename. The cause is next, and is
+/// `None` when the operation has no underlying error. The paths are last.
 macro_rules! failed {
+    ($operation:expr, None, $($path:expr),+ $(,)?) => {
+        $crate::filesystem::Error::new(
+            $operation,
+            None,
+            vec![$(::std::path::PathBuf::from($path)),+],
+        )
+    };
     ($operation:expr, $cause:expr, $($path:expr),+ $(,)?) => {
         $crate::filesystem::Error::new(
             $operation,
             Some($cause),
-            vec![$(::std::path::PathBuf::from($path)),+],
-        )
-    };
-    ($operation:expr, $($path:expr),+ $(,)?) => {
-        $crate::filesystem::Error::new(
-            $operation,
-            None,
             vec![$(::std::path::PathBuf::from($path)),+],
         )
     };
@@ -240,7 +240,9 @@ pub trait FileSystem {
     /// A path on [`FileSystem::ignores`] is omitted, along with everything under it.
     fn collect_files(&self, root: &Path) -> Result<Strings, Error> {
         if self.is_file(root)? {
-            let name = root.file_name().ok_or_else(|| failed!("name", root))?;
+            let name = root
+                .file_name()
+                .ok_or_else(|| failed!("name", None, root))?;
             return Ok(vec![name.to_string_lossy().into_owned()]);
         }
         let mut files = Vec::new();
@@ -643,7 +645,7 @@ fn visit_directories(
 fn relative_to(root: &Path, path: &Path) -> Result<String, Error> {
     let relative = path
         .strip_prefix(root)
-        .map_err(|_| failed!("relativize", path))?;
+        .map_err(|_| failed!("relativize", None, path))?;
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
@@ -668,7 +670,7 @@ pub(crate) fn path_inside(root: &Path, relative: &str) -> Result<PathBuf, Error>
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(failed!("outside", relative));
+        return Err(failed!("outside", None, relative));
     }
     Ok(root.join(path))
 }
