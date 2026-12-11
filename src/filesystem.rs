@@ -22,31 +22,61 @@ pub enum NodeKind {
 
 /// The filesystem operation that failed.
 ///
-/// A read, write, or similar names the path it used. A rename names the
-/// original path and the updated path. A path check names the path that
-/// cannot be used.
+/// Each variant carries the sentence or fragment that failure prints. A read,
+/// write, or similar names the path it used. A rename names the original path
+/// and the updated path. A path check names the path that cannot be used.
 #[derive(Debug)]
 pub(crate) enum Operation {
     /// Reading a path failed.
-    Read,
+    Read(&'static str),
     /// Writing a path failed.
-    Write,
+    Write(&'static str),
     /// Deleting a file failed.
-    Delete,
+    Delete(&'static str),
     /// Moving a file from the original path to the updated path failed.
-    Rename,
+    Rename(&'static str),
     /// Creating a directory failed.
-    Create,
+    Create(&'static str),
     /// Removing a directory failed.
-    Remove,
+    Remove(&'static str),
     /// Hashing a file failed.
-    Hash,
+    Hash(&'static str),
     /// The path has no file name to record.
-    Name,
+    Name(&'static str),
     /// The walked path is not under the root.
-    Relativize,
+    Relativize(&'static str),
     /// The change path leaves the source directory.
-    Outside,
+    Outside(&'static str),
+}
+
+impl Operation {
+    pub(crate) const READ: Self = Self::Read("cannot read");
+    pub(crate) const WRITE: Self = Self::Write("cannot write");
+    pub(crate) const DELETE: Self = Self::Delete("cannot delete");
+    pub(crate) const RENAME: Self = Self::Rename("cannot rename");
+    pub(crate) const CREATE: Self = Self::Create("cannot create");
+    pub(crate) const REMOVE: Self = Self::Remove("cannot remove");
+    pub(crate) const HASH: Self = Self::Hash("cannot hash");
+    pub(crate) const NAME: Self = Self::Name("cannot name");
+    pub(crate) const RELATIVIZE: Self = Self::Relativize("cannot relativize");
+    pub(crate) const OUTSIDE: Self =
+        Self::Outside("change path must stay inside the source directory");
+
+    /// The sentence or fragment this operation prints.
+    fn text(&self) -> &'static str {
+        match self {
+            Self::Read(text)
+            | Self::Write(text)
+            | Self::Delete(text)
+            | Self::Rename(text)
+            | Self::Create(text)
+            | Self::Remove(text)
+            | Self::Hash(text)
+            | Self::Name(text)
+            | Self::Relativize(text)
+            | Self::Outside(text) => text,
+        }
+    }
 }
 
 /// The path or paths a filesystem failure names.
@@ -92,36 +122,59 @@ impl Error {
 /// The cause is included when the operation has one. A change path that leaves
 /// the source keeps the relative string.
 macro_rules! failed {
-    (Outside, $relative:expr) => {
-        $crate::filesystem::Error::new(
-            $crate::filesystem::Operation::Outside,
-            $crate::filesystem::Paths::Relative(($relative).to_string()),
-            None,
-        )
+    (Read, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::READ, $path, Some($source))
     };
-    ($operation:ident, $path:expr) => {
-        $crate::filesystem::Error::new(
-            $crate::filesystem::Operation::$operation,
-            $crate::filesystem::Paths::One(($path).to_path_buf()),
-            None,
-        )
+    (Write, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::WRITE, $path, Some($source))
     };
-    ($operation:ident, $path:expr, $source:expr) => {
-        $crate::filesystem::Error::new(
-            $crate::filesystem::Operation::$operation,
-            $crate::filesystem::Paths::One(($path).to_path_buf()),
-            Some($source),
-        )
+    (Delete, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::DELETE, $path, Some($source))
     };
-    ($operation:ident, $original:expr, $updated:expr, $source:expr) => {
-        $crate::filesystem::Error::new(
-            $crate::filesystem::Operation::$operation,
+    (Create, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::CREATE, $path, Some($source))
+    };
+    (Remove, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::REMOVE, $path, Some($source))
+    };
+    (Hash, $path:expr, $source:expr) => {
+        failed!(@path $crate::filesystem::Operation::HASH, $path, Some($source))
+    };
+    (Name, $path:expr) => {
+        failed!(@path $crate::filesystem::Operation::NAME, $path, None)
+    };
+    (Relativize, $path:expr) => {
+        failed!(@path $crate::filesystem::Operation::RELATIVIZE, $path, None)
+    };
+    (Rename, $original:expr, $updated:expr, $source:expr) => {
+        failed!(
+            @new
+            $crate::filesystem::Operation::RENAME,
             $crate::filesystem::Paths::Rename {
                 original: ($original).to_path_buf(),
                 updated: ($updated).to_path_buf(),
             },
-            Some($source),
+            Some($source)
         )
+    };
+    (Outside, $relative:expr) => {
+        failed!(
+            @new
+            $crate::filesystem::Operation::OUTSIDE,
+            $crate::filesystem::Paths::Relative(($relative).to_string()),
+            None
+        )
+    };
+    (@path $operation:expr, $path:expr, $source:expr) => {
+        failed!(
+            @new
+            $operation,
+            $crate::filesystem::Paths::One(($path).to_path_buf()),
+            $source
+        )
+    };
+    (@new $operation:expr, $paths:expr, $source:expr) => {
+        $crate::filesystem::Error::new($operation, $paths, $source)
     };
 }
 
@@ -129,64 +182,32 @@ pub(crate) use failed;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match (&self.operation, &self.paths) {
-            (Operation::Read, Paths::One(path)) => {
-                cannot(formatter, "read", path, self.source.as_ref())
+        let text = self.operation.text();
+        match (&self.operation, &self.paths, &self.source) {
+            (
+                Operation::Read(_)
+                | Operation::Write(_)
+                | Operation::Delete(_)
+                | Operation::Create(_)
+                | Operation::Remove(_)
+                | Operation::Hash(_),
+                Paths::One(path),
+                Some(source),
+            ) => write!(formatter, "{text} {}: {source}", path.display()),
+            (Operation::Name(_) | Operation::Relativize(_), Paths::One(path), _) => {
+                write!(formatter, "{text} {}", path.display())
             }
-            (Operation::Write, Paths::One(path)) => {
-                cannot(formatter, "write", path, self.source.as_ref())
-            }
-            (Operation::Delete, Paths::One(path)) => {
-                cannot(formatter, "delete", path, self.source.as_ref())
-            }
-            (Operation::Create, Paths::One(path)) => {
-                cannot(formatter, "create", path, self.source.as_ref())
-            }
-            (Operation::Remove, Paths::One(path)) => {
-                cannot(formatter, "remove", path, self.source.as_ref())
-            }
-            (Operation::Hash, Paths::One(path)) => {
-                cannot(formatter, "hash", path, self.source.as_ref())
-            }
-            (Operation::Name, Paths::One(path)) => cannot(formatter, "name", path, None),
-            (Operation::Relativize, Paths::One(path)) => {
-                cannot(formatter, "relativize", path, None)
-            }
-            (Operation::Rename, Paths::Rename { original, updated }) => match &self.source {
-                Some(source) => write!(
-                    formatter,
-                    "cannot rename {} to {}: {source}",
-                    original.display(),
-                    updated.display()
-                ),
-                None => write!(
-                    formatter,
-                    "cannot rename {} to {}",
-                    original.display(),
-                    updated.display()
-                ),
-            },
-            (Operation::Outside, Paths::Relative(relative)) => write!(
+            (Operation::Rename(_), Paths::Rename { original, updated }, Some(source)) => write!(
                 formatter,
-                "change path must stay inside the source directory: {relative}"
+                "{text} {} to {}: {source}",
+                original.display(),
+                updated.display()
             ),
-            _ => write!(formatter, "filesystem operation failed"),
+            (Operation::Outside(_), Paths::Relative(relative), _) => {
+                write!(formatter, "{text}: {relative}")
+            }
+            _ => formatter.write_str(text),
         }
-    }
-}
-
-/// The sentence for an operation on one path.
-///
-/// The cause is included when the operation has one.
-fn cannot(
-    formatter: &mut std::fmt::Formatter<'_>,
-    verb: &str,
-    path: &Path,
-    source: Option<&io::Error>,
-) -> std::fmt::Result {
-    match source {
-        Some(source) => write!(formatter, "cannot {verb} {}: {source}", path.display()),
-        None => write!(formatter, "cannot {verb} {}", path.display()),
     }
 }
 
