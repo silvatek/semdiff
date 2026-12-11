@@ -657,9 +657,7 @@ fn with_unchanged<'a>(
     {
         return Ok(rows.into_iter().map(Row::Line).collect());
     }
-    let Some(lines) = old.text_lines(file)? else {
-        return Ok(rows.into_iter().map(Row::Line).collect());
-    };
+    let lines = old.text_lines(file)?;
     let plan = line_plan(changes, file, &lines)?;
     Ok(abbreviate(place_rows(rows, &lines, &plan)))
 }
@@ -910,7 +908,7 @@ fn line_rows<'a>(
 /// With an old source, each line under the directory that holds the old
 /// piece is one row in that file, and only the piece is marked. Without an
 /// old source, the two pieces are one row under the directory. A file with
-/// no dialect, and a file that is not text, is left out. No occurrence of
+/// no dialect is left out. No occurrence of
 /// the piece is an error.
 fn directory_rows<'a>(
     change: &'a dyn Change,
@@ -989,9 +987,7 @@ fn rename_rows<'a>(
     summary: &str,
     class: &'static str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    let Some(lines) = old.text_lines(file)? else {
-        return Ok(Vec::new());
-    };
+    let lines = old.text_lines(file)?;
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         rows.extend(rename_row(
@@ -1509,9 +1505,7 @@ struct OldTree<'a> {
 impl OldTree<'_> {
     /// Line `number` of `file`, counted from 1.
     fn line(&mut self, file: &str, number: usize) -> Result<String, String> {
-        let lines = self
-            .text_lines(file)?
-            .ok_or_else(|| format!("cannot read {}: stream did not contain valid UTF-8", file))?;
+        let lines = self.text_lines(file)?;
         let count = lines.len();
         lines
             .get(number - 1)
@@ -1519,24 +1513,17 @@ impl OldTree<'_> {
             .ok_or_else(|| format!("line {number} is outside {file} which has {count} lines"))
     }
 
-    /// The lines of `file`, when the file is text.
+    /// The lines of `file`.
     ///
-    /// A file that is not UTF-8 is `None`, so a directory-scoped rename can
-    /// leave it out. The lines are kept so a later row reads the file once.
-    fn text_lines(&mut self, file: &str) -> Result<Option<Vec<String>>, String> {
+    /// The lines are kept so a later row reads the file once.
+    fn text_lines(&mut self, file: &str) -> Result<Vec<String>, String> {
         if let Some(lines) = self.files.get(file) {
-            return Ok(Some(lines.clone()));
+            return Ok(lines.clone());
         }
         let path = path_inside(self.root, self.previous_path(file))?;
-        match self.fs.read_text(&path) {
-            Ok(text) => {
-                let lines = source_lines(&text);
-                self.files.insert(file.to_string(), lines.clone());
-                Ok(Some(lines))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => Ok(None),
-            Err(error) => Err(format!("cannot read {}: {error}", path.display())),
-        }
+        let lines = source_lines(&self.fs.read_text(&path)?);
+        self.files.insert(file.to_string(), lines.clone());
+        Ok(lines)
     }
 
     /// Where `file` is stored in the old tree.

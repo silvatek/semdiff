@@ -110,7 +110,8 @@ impl From<Error> for String {
 /// `kind` is `Ok(None)` when the path is absent. `is_file` and `is_dir` return
 /// a `kind` error instead of treating it as absence. `read` drains
 /// [`FileSystem::open`] and reports the filesystem failure. `read_text` decodes
-/// a file as UTF-8 and returns the underlying error.
+/// those bytes as UTF-8 and reports the same kind of failure. The cause is the
+/// read error, or the decode error when the bytes are not UTF-8.
 /// [`FileSystem::ignores`] lists relative paths a source walk leaves out. An
 /// entry matches that path and everything under it. `create_dir` creates
 /// missing parents. `remove_dir` removes an empty directory and fails when the
@@ -295,15 +296,18 @@ pub trait FileSystem {
 
     /// The whole contents of a file, decoded as UTF-8.
     ///
-    /// A failure is the underlying error.
-    fn read_text(&self, path: &Path) -> io::Result<String> {
-        let mut file = self.open(path)?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+    /// A failure is the filesystem error. Its cause is the error from reading
+    /// the bytes, or the decode error when those bytes are not UTF-8.
+    fn read_text(&self, path: &Path) -> Result<String, Error> {
+        let bytes = self.read(path)?;
         String::from_utf8(bytes).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "stream did not contain valid UTF-8",
+            failed!(
+                "read",
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "stream did not contain valid UTF-8",
+                ),
+                path,
             )
         })
     }
@@ -959,22 +963,31 @@ mod tests {
     }
 
     #[test]
-    fn reading_text_returns_the_underlying_error() {
+    fn a_missing_file_cannot_be_read_as_text() {
         let fs = MemoryFileSystem::new();
         let missing = Path::new("src/note");
+        let error = fs.read_text(missing).unwrap_err();
         assert_eq!(
-            fs.read(missing).unwrap_err().to_string(),
+            error.to_string(),
             format!("cannot read {}: not found", missing.display())
         );
-        assert_eq!(fs.read_text(missing).unwrap_err().to_string(), "not found");
+        assert_eq!(
+            std::error::Error::source(&error).unwrap().to_string(),
+            "not found"
+        );
     }
 
     #[test]
     fn bytes_that_are_not_text_cannot_be_read_as_text() {
         let fs = MemoryFileSystem::new();
         fs.write(Path::new("note"), &[0xff, 0xfe]).unwrap();
+        let error = fs.read_text(Path::new("note")).unwrap_err();
         assert_eq!(
-            fs.read_text(Path::new("note")).unwrap_err().to_string(),
+            error.to_string(),
+            "cannot read note: stream did not contain valid UTF-8"
+        );
+        assert_eq!(
+            std::error::Error::source(&error).unwrap().to_string(),
             "stream did not contain valid UTF-8"
         );
     }
