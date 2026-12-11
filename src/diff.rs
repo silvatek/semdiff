@@ -132,8 +132,7 @@ fn read_content(
         }
     }
     let full = root.join(relative);
-    fs.read(&full)
-        .map_err(|error| format!("cannot read {}: {error}", full.display()))
+    Ok(fs.read(&full)?)
 }
 
 /// The old text of each file, so a rename can see every occurrence of a name.

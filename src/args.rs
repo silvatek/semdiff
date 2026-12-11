@@ -3,7 +3,7 @@
 use std::env;
 use std::path::Path;
 
-use crate::filesystem::{Error, FileSystem, NodeKind, StdFileSystem};
+use crate::filesystem::{failed, Error, FileSystem, NodeKind, StdFileSystem};
 use crate::Strings;
 
 /// The path that means the standard stream.
@@ -303,5 +303,5 @@ fn is_dir(path: &str) -> Result<bool, Error> {
 fn kind_of(path: &str) -> Result<Option<NodeKind>, Error> {
     StdFileSystem::new()
         .kind(Path::new(path))
-        .map_err(|source| Error::read(Path::new(path), source))
+        .map_err(|cause| failed!("read", cause, Path::new(path)))
 }

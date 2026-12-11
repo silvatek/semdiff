@@ -113,9 +113,7 @@ fn apply_content(
     batch: &[&dyn Change],
 ) -> Result<(), String> {
     let path = path_inside(root, relative)?;
-    let bytes = fs
-        .read(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let bytes = fs.read(&path)?;
     let digest = file_digest(batch)?;
     if let Some((old_hash, _)) = &digest {
         check_hash(&path, &bytes, old_hash, "old")?;

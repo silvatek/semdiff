@@ -197,8 +197,7 @@ fn keeps_enough_lines(left: &[u8], right: &[u8]) -> bool {
 
 fn read_file(fs: &dyn FileSystem, root: &Path, relative: &str) -> Result<Vec<u8>, String> {
     let path = root.join(relative);
-    fs.read(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))
+    Ok(fs.read(&path)?)
 }
 
 /// A content identity for one file.
@@ -206,8 +205,7 @@ fn read_file(fs: &dyn FileSystem, root: &Path, relative: &str) -> Result<Vec<u8>
 /// Rename detection can compare files by this identity instead of holding their bytes.
 fn file_hash(fs: &dyn FileSystem, root: &Path, relative: &str) -> Result<[u8; 32], String> {
     let path = root.join(relative);
-    fs.hash(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))
+    Ok(fs.hash(&path)?)
 }
 
 /// The SHA-256 identity of a file's bytes, as lowercase hex.

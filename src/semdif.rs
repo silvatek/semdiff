@@ -267,8 +267,7 @@ pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, S
             .map_err(|error| format!("cannot read {path}: {error}"))?;
         return Ok(document);
     }
-    fs.read_text(Path::new(path))
-        .map_err(|error| format!("cannot read {path}: {error}"))
+    Ok(fs.read_text(Path::new(path))?)
 }
 
 /// The header and summary of a semdif.
