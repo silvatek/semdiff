@@ -29,9 +29,7 @@ use super::{
 };
 
 use crate::dialect::dialect_for_path;
-use crate::diff::import_line::{
-    import_occurrence, import_range, replace_import, replace_import_every,
-};
+use crate::diff::import_line::{import_occurrence, import_range};
 use crate::diff::span_changes::constant::{boolean_matches, integer_matches, is_integer};
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::text_ranges;
@@ -606,7 +604,8 @@ impl ImportMoved {
     /// Replaces the old path on each line of one file under a directory scope.
     ///
     /// A file with no dialect is left alone. A line that does not import the
-    /// old path is left alone. The file's other line edits still run.
+    /// old path is left alone. Only the path bytes change, so another edit of
+    /// the line still applies.
     fn rebuild_directory(
         &self,
         file: &Path,
@@ -618,26 +617,22 @@ impl ImportMoved {
             return Ok(());
         }
         for line_no in 1..=source_lines.len() {
-            let current = &source_lines[line_no - 1];
-            let replaced =
-                match replace_import_every(&path, current, &self.old_path, &self.new_path) {
-                    Ok(text) => text,
-                    Err(message) => {
-                        return Err(format!(
-                            "cannot move import {} on line {line_no} in {}: {message}",
-                            self.old_path,
-                            file.display()
-                        ));
-                    }
-                };
-            if replaced != *current {
-                plan.replace(file, line_no, replaced)?;
-            }
+            substitute_import(
+                plan,
+                file,
+                line_no,
+                &path,
+                &source_lines[line_no - 1],
+                &self.old_path,
+                &self.new_path,
+            )?;
         }
         Ok(())
     }
 
     /// Replaces the old path on the old lines named by a line span.
+    ///
+    /// Only the path bytes change, so another edit of the line still applies.
     fn rebuild_lines(
         &self,
         file: &Path,
@@ -666,40 +661,36 @@ impl ImportMoved {
             return plan.substitute(file, start, from, to, self.new_path.clone());
         }
         if scope.is_single() {
-            let replaced = match replace_import(
+            if !substitute_import(
+                plan,
+                file,
+                start,
                 scope.path(),
                 &source_lines[start - 1],
                 &self.old_path,
                 &self.new_path,
-            ) {
-                Ok(text) => text,
-                Err(message) => {
-                    return Err(format!(
-                        "cannot move import {} on line {start} in {}: {message}",
-                        self.old_path,
-                        file.display()
-                    ));
-                }
-            };
-            return plan.replace(file, start, replaced);
+            )? {
+                return Err(format!(
+                    "cannot move import {} on line {start} in {}: {} is not the import on this line",
+                    self.old_path,
+                    scope.path(),
+                    self.old_path
+                ));
+            }
+            return Ok(());
         }
         let mut found = false;
         for line_no in start..=end {
-            let current = &source_lines[line_no - 1];
-            let replaced =
-                match replace_import_every(scope.path(), current, &self.old_path, &self.new_path) {
-                    Ok(text) => text,
-                    Err(message) => {
-                        return Err(format!(
-                            "cannot move import {} on line {line_no} in {}: {message}",
-                            self.old_path,
-                            file.display()
-                        ));
-                    }
-                };
-            if replaced != *current {
+            if substitute_import(
+                plan,
+                file,
+                line_no,
+                scope.path(),
+                &source_lines[line_no - 1],
+                &self.old_path,
+                &self.new_path,
+            )? {
                 found = true;
-                plan.replace(file, line_no, replaced)?;
             }
         }
         if !found {
@@ -1799,6 +1790,33 @@ fn quoted_blank(text: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+/// Substitutes `old_path` on this line when it is the import path.
+///
+/// `false` means the line does not import that path, and the line is left
+/// alone. The range is on the original line, so another edit of a different
+/// span can be applied with it.
+fn substitute_import(
+    plan: &mut LinePlan,
+    file: &Path,
+    line_no: usize,
+    path: &str,
+    line: &str,
+    old_path: &str,
+    new_path: &str,
+) -> Result<bool, String> {
+    let range = import_range(path, line, old_path).map_err(|message| {
+        format!(
+            "cannot move import {old_path} on line {line_no} in {}: {message}",
+            file.display()
+        )
+    })?;
+    let Some((start, end)) = range else {
+        return Ok(false);
+    };
+    plan.substitute(file, line_no, start, end, new_path.to_string())?;
+    Ok(true)
 }
 
 /// Substitutes every occurrence of `oldname` on this line.

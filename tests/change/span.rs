@@ -56,6 +56,119 @@ changes:
 }
 
 #[test]
+fn an_import_move_and_a_comment_word_both_apply() {
+    let tree = Tree::new();
+    tree.write(
+        "edited/src/main.rs",
+        "\
+use old::path::Item;
+fn keep() {}
+use old::path::Item; // keep
+",
+    );
+    tree.apply(
+        "edited",
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: import-moved
+    scope: \"src/main.rs:1-3\"
+    details:
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
+  - type: word-changed
+    scope: \"src/main.rs:3\"
+    details:
+      new: 3
+      originaltext: \"keep\"
+      updatedtext: \"changed\"
+      inComment: true
+",
+    )
+    .unwrap();
+
+    assert_eq!(
+        tree.read("edited/src/main.rs"),
+        b"\
+use new::place::Item;
+fn keep() {}
+use new::place::Item; // changed
+"
+    );
+}
+
+#[test]
+fn a_single_import_and_a_comment_word_both_apply() {
+    let tree = Tree::new();
+    tree.write("edited/src/one.rs", "use old::path::Item; // keep\n");
+    tree.apply(
+        "edited",
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: import-moved
+    scope: \"src/one.rs:1\"
+    details:
+      new: 1
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
+  - type: word-changed
+    scope: \"src/one.rs:1\"
+    details:
+      new: 1
+      originaltext: \"keep\"
+      updatedtext: \"changed\"
+      inComment: true
+",
+    )
+    .unwrap();
+
+    assert_eq!(
+        tree.read("edited/src/one.rs"),
+        b"use new::place::Item; // changed\n"
+    );
+}
+
+#[test]
+fn a_directory_import_and_a_comment_word_both_apply() {
+    let tree = Tree::new();
+    tree.write("edited/src/a.rs", "use old::path::Item; // keep\n");
+    tree.write("edited/src/b.rs", "use old::path::Item;\n");
+    tree.apply(
+        "edited",
+        "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: import-moved
+    scope: \"src\"
+    details:
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
+  - type: word-changed
+    scope: \"src/a.rs:1\"
+    details:
+      new: 1
+      originaltext: \"keep\"
+      updatedtext: \"changed\"
+      inComment: true
+",
+    )
+    .unwrap();
+
+    assert_eq!(
+        tree.read("edited/src/a.rs"),
+        b"use new::place::Item; // changed\n"
+    );
+    assert_eq!(tree.read("edited/src/b.rs"), b"use new::place::Item;\n");
+}
+
+#[test]
 fn merges_renames_of_one_name_across_files_in_one_directory() {
     let tree = Tree::new();
     tree.write("left/src/a.rs", "fn foo() {}\n");
