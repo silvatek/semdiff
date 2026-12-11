@@ -127,6 +127,7 @@ impl Scope {
     }
 
     /// What distinguishes this scope from the others.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn kind(&self) -> &ScopeKind {
         &self.kind
     }

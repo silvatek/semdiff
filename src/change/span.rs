@@ -40,27 +40,20 @@ use crate::filesystem::FileSystem;
 use crate::semdif::{write_detail, write_plain};
 use crate::Strings;
 
-/// Where an identifier rename applies.
-///
-/// A line span names old lines of one file. A directory names every file under
-/// that path and records no line numbers.
-enum Extent {
-    Lines { scope: Scope, new: Option<usize> },
-    Directory { scope: Scope },
-}
-
 /// An identifier rename on one or more old lines, or across the files in a directory.
 ///
-/// A line span's scope is that span. Apply edits that path and replaces the
-/// old name on those lines. `new` is that line in the new file when the rename
-/// is one line. A merged run does not record `new`, because the lines do not
-/// share one new line number. A directory scope names the directory that
-/// covers every file in the rename, and apply replaces the name in each of
-/// those files. `position`, when set, is the byte offset where the old name
-/// starts on that one old line. A directory and a run of lines have none.
-/// `spans` counts the spans that widened to this rename, including the one kept.
+/// The scope is the one the record was given. Apply edits the file it names
+/// and replaces the old name on those lines. `new_line` is that line in the
+/// new file when the record has one. A merged run does not record it, because
+/// the lines do not share one new line number. A directory scope names the
+/// directory that covers every file in the rename, and apply replaces the
+/// name in each of those files. `position`, when set, is the byte offset
+/// where the old name starts on that one old line. A directory and a run of
+/// lines have none. `spans` counts the spans that widened to this rename,
+/// including the one kept.
 pub(crate) struct IdentifierRenamed {
-    extent: Extent,
+    scope: Scope,
+    new_line: Option<usize>,
     oldname: String,
     newname: String,
     position: Option<usize>,
@@ -82,9 +75,10 @@ impl IdentifierRenamed {
         Self::recorded(scope, Some(new), oldname, newname, Some(position))
     }
 
-    /// A rename read from a semdif record.
+    /// A rename of one name within `scope`.
     ///
-    /// `new` and `position` are present for one line and absent for a run.
+    /// `new` is the line in the new file when the record has one. `position`
+    /// is the byte offset of the old name on that line, when it was measured.
     pub(crate) fn recorded(
         scope: Scope,
         new: Option<usize>,
@@ -93,7 +87,8 @@ impl IdentifierRenamed {
         position: Option<usize>,
     ) -> Self {
         Self {
-            extent: Extent::Lines { scope, new },
+            scope,
+            new_line: new,
             oldname,
             newname,
             position,
@@ -106,13 +101,7 @@ impl IdentifierRenamed {
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
     pub(crate) fn directory(scope: Scope, oldname: String, newname: String) -> Self {
-        Self {
-            extent: Extent::Directory { scope },
-            oldname,
-            newname,
-            position: None,
-            spans: 1,
-        }
+        Self::recorded(scope, None, oldname, newname, None)
     }
 
     fn merged(scope: Scope, oldname: String, newname: String) -> Self {
@@ -138,10 +127,7 @@ impl Change for IdentifierRenamed {
     }
 
     fn scope(&self) -> &Scope {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope,
-            Extent::Directory { scope } => scope,
-        }
+        &self.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -149,15 +135,12 @@ impl Change for IdentifierRenamed {
     }
 
     fn content(&self) -> Option<&dyn Content> {
-        match &self.extent {
-            Extent::Lines { .. } => Some(self),
-            Extent::Directory { .. } => None,
-        }
+        lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
     fn write_details(&self, document: &mut String) {
-        if let Extent::Lines { new: Some(new), .. } = &self.extent {
-            write_plain(document, "new", &new.to_string());
+        if let Some(new_line) = self.new_line {
+            write_plain(document, "new", &new_line.to_string());
         }
         write_detail(document, "oldname", &self.oldname);
         write_detail(document, "newname", &self.newname);
@@ -168,9 +151,7 @@ impl Change for IdentifierRenamed {
     }
 
     fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
-        let Extent::Lines { scope, .. } = &self.extent else {
-            return None;
-        };
+        let scope = lines_of(&self.scope)?;
         Some(IdentifierRename {
             file: scope.path(),
             oldname: &self.oldname,
@@ -189,7 +170,13 @@ impl Change for IdentifierRenamed {
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        limit_placed_extent(&mut self.extent, line, self.position, &self.oldname);
+        let Some(position) = self.position else {
+            return;
+        };
+        if lines_of(&self.scope).is_none() {
+            return;
+        }
+        limit_placed_scope(&mut self.scope, line, position, &self.oldname);
     }
 
     fn spans(&self) -> usize {
@@ -206,11 +193,11 @@ impl Change for IdentifierRenamed {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let (file, single) = match &self.extent {
-            Extent::Lines { scope, .. } => (scope.path(), scope.is_single()),
-            Extent::Directory { .. } => (path, false),
+        let (file, single) = match lines_of(&self.scope) {
+            Some(scope) => (scope.path(), scope.is_single()),
+            None => (path, false),
         };
-        if let Extent::Lines { scope, .. } = &self.extent {
+        if let Some(scope) = lines_of(&self.scope) {
             if let Some(range) = bytes_named(scope, line, &self.oldname).map_err(|reason| {
                 format!(
                     "cannot rename {} on line {line_no} in {}: {reason}",
@@ -237,36 +224,34 @@ impl Change for IdentifierRenamed {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope.path() == path,
-            Extent::Directory { scope } => scope
-                .directory_path()
-                .is_some_and(|directory| covers(directory, path)),
+        match self.scope.directory_path() {
+            Some(directory) => covers(directory, path),
+            None => self.scope.path() == path,
         }
     }
 
     fn directory_scope(&self) -> Option<&str> {
-        match &self.extent {
-            Extent::Directory { scope } => scope.directory_path(),
-            Extent::Lines { .. } => None,
-        }
+        self.scope.directory_path()
     }
 }
 
 impl Content for IdentifierRenamed {
     fn file(&self) -> &str {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope.path(),
-            Extent::Directory { .. } => "",
+        match lines_of(&self.scope) {
+            Some(scope) => scope.path(),
+            None => "",
         }
     }
 }
 
 impl LineEdit for IdentifierRenamed {
     fn position(&self) -> (usize, usize) {
-        match &self.extent {
-            Extent::Lines { scope, new } => (scope.start(), new.unwrap_or(scope.start())),
-            Extent::Directory { .. } => (0, 0),
+        match lines_of(&self.scope) {
+            Some(scope) => {
+                let old = scope.start();
+                (old, self.new_line.unwrap_or(old))
+            }
+            None => (0, 0),
         }
     }
 
@@ -276,9 +261,10 @@ impl LineEdit for IdentifierRenamed {
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        match &self.extent {
-            Extent::Directory { .. } => self.rebuild_directory(file, source_lines, plan),
-            Extent::Lines { scope, .. } => self.rebuild_lines(file, scope, source_lines, plan),
+        if lines_of(&self.scope).is_none() {
+            self.rebuild_directory(file, source_lines, plan)
+        } else {
+            self.rebuild_lines(file, &self.scope, source_lines, plan)
         }
     }
 }
@@ -392,16 +378,17 @@ impl IdentifierRenamed {
 ///
 /// A line that would otherwise be a line modification is this change when both
 /// copies start with one of the dialect's import keywords and replacing the
-/// old path produces the new line. A line span's scope is that span. Apply
-/// edits that path and replaces the import path on those lines. `new` is that
-/// line in the new file when the move is one line. A merged run does not
-/// record `new`, because the lines do not share one new line number. A
-/// directory scope names the directory that covers every file in the move,
+/// old path produces the new line. The scope is the one the record was given.
+/// Apply edits the file it names and replaces the import path on those lines.
+/// `new_line` is that line in the new file when the record has one. A merged
+/// run does not record it, because the lines do not share one new line number.
+/// A directory scope names the directory that covers every file in the move,
 /// and apply replaces the import path in each of those files. `position`, when
 /// set, is the byte offset where the path starts on the old line. `spans`
 /// counts the spans that widened to this move, including the one kept.
 pub(crate) struct ImportMoved {
-    extent: Extent,
+    scope: Scope,
+    new_line: Option<usize>,
     old_path: String,
     new_path: String,
     position: Option<usize>,
@@ -416,9 +403,9 @@ impl ImportMoved {
         Self::recorded(scope, Some(new), old_path, new_path)
     }
 
-    /// A move read from a semdif record.
+    /// A move of one import within `scope`.
     ///
-    /// `new` is present for one line and absent for a run.
+    /// `new` is the line in the new file when the record has one.
     pub(crate) fn recorded(
         scope: Scope,
         new: Option<usize>,
@@ -426,7 +413,8 @@ impl ImportMoved {
         new_path: String,
     ) -> Self {
         Self {
-            extent: Extent::Lines { scope, new },
+            scope,
+            new_line: new,
             old_path,
             new_path,
             position: None,
@@ -445,13 +433,7 @@ impl ImportMoved {
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
     pub(crate) fn directory(scope: Scope, old_path: String, new_path: String) -> Self {
-        Self {
-            extent: Extent::Directory { scope },
-            old_path,
-            new_path,
-            position: None,
-            spans: 1,
-        }
+        Self::recorded(scope, None, old_path, new_path)
     }
 
     fn merged(scope: Scope, old_path: String, new_path: String) -> Self {
@@ -477,10 +459,7 @@ impl Change for ImportMoved {
     }
 
     fn scope(&self) -> &Scope {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope,
-            Extent::Directory { scope } => scope,
-        }
+        &self.scope
     }
 
     fn line_edit(&self) -> Option<&dyn LineEdit> {
@@ -488,15 +467,12 @@ impl Change for ImportMoved {
     }
 
     fn content(&self) -> Option<&dyn Content> {
-        match &self.extent {
-            Extent::Lines { .. } => Some(self),
-            Extent::Directory { .. } => None,
-        }
+        lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
     fn write_details(&self, document: &mut String) {
-        if let Extent::Lines { new: Some(new), .. } = &self.extent {
-            write_plain(document, "new", &new.to_string());
+        if let Some(new_line) = self.new_line {
+            write_plain(document, "new", &new_line.to_string());
         }
         write_detail(document, "oldPath", &self.old_path);
         write_detail(document, "newPath", &self.new_path);
@@ -515,7 +491,13 @@ impl Change for ImportMoved {
     }
 
     fn limit_to_characters(&mut self, line: &str) {
-        limit_placed_extent(&mut self.extent, line, self.position, &self.old_path);
+        let Some(position) = self.position else {
+            return;
+        };
+        if lines_of(&self.scope).is_none() {
+            return;
+        }
+        limit_placed_scope(&mut self.scope, line, position, &self.old_path);
     }
 
     fn spans(&self) -> usize {
@@ -532,11 +514,11 @@ impl Change for ImportMoved {
         line_no: usize,
         line: &str,
     ) -> Result<Option<Vec<(usize, usize)>>, String> {
-        let (file, single) = match &self.extent {
-            Extent::Lines { scope, .. } => (scope.path(), scope.is_single()),
-            Extent::Directory { .. } => (path, false),
+        let (file, single) = match lines_of(&self.scope) {
+            Some(scope) => (scope.path(), scope.is_single()),
+            None => (path, false),
         };
-        if let Extent::Lines { scope, .. } = &self.extent {
+        if let Some(scope) = lines_of(&self.scope) {
             if let Some(range) = bytes_named(scope, line, &self.old_path).map_err(|reason| {
                 format!(
                     "cannot move import {} on line {line_no} in {}: {reason}",
@@ -564,9 +546,7 @@ impl Change for ImportMoved {
     }
 
     fn import_move(&self) -> Option<ImportMove<'_>> {
-        let Extent::Lines { scope, .. } = &self.extent else {
-            return None;
-        };
+        let scope = lines_of(&self.scope)?;
         Some(ImportMove {
             file: scope.path(),
             old_path: &self.old_path,
@@ -577,36 +557,34 @@ impl Change for ImportMoved {
     }
 
     fn edits_file(&self, path: &str) -> bool {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope.path() == path,
-            Extent::Directory { scope } => scope
-                .directory_path()
-                .is_some_and(|directory| covers(directory, path)),
+        match self.scope.directory_path() {
+            Some(directory) => covers(directory, path),
+            None => self.scope.path() == path,
         }
     }
 
     fn directory_scope(&self) -> Option<&str> {
-        match &self.extent {
-            Extent::Directory { scope } => scope.directory_path(),
-            Extent::Lines { .. } => None,
-        }
+        self.scope.directory_path()
     }
 }
 
 impl Content for ImportMoved {
     fn file(&self) -> &str {
-        match &self.extent {
-            Extent::Lines { scope, .. } => scope.path(),
-            Extent::Directory { .. } => "",
+        match lines_of(&self.scope) {
+            Some(scope) => scope.path(),
+            None => "",
         }
     }
 }
 
 impl LineEdit for ImportMoved {
     fn position(&self) -> (usize, usize) {
-        match &self.extent {
-            Extent::Lines { scope, new } => (scope.start(), new.unwrap_or(scope.start())),
-            Extent::Directory { .. } => (0, 0),
+        match lines_of(&self.scope) {
+            Some(scope) => {
+                let old = scope.start();
+                (old, self.new_line.unwrap_or(old))
+            }
+            None => (0, 0),
         }
     }
 
@@ -616,9 +594,10 @@ impl LineEdit for ImportMoved {
         source_lines: &[String],
         plan: &mut LinePlan,
     ) -> Result<(), String> {
-        match &self.extent {
-            Extent::Directory { .. } => self.rebuild_directory(file, source_lines, plan),
-            Extent::Lines { scope, .. } => self.rebuild_lines(file, scope, source_lines, plan),
+        if lines_of(&self.scope).is_none() {
+            self.rebuild_directory(file, source_lines, plan)
+        } else {
+            self.rebuild_lines(file, &self.scope, source_lines, plan)
         }
     }
 }
@@ -1637,18 +1616,16 @@ fn limit_placed_scope(scope: &mut Scope, line: &str, position: usize, old_text: 
     tighten_scope(scope, line, covered_text(position, old_text));
 }
 
-/// Tightens a one-line extent to the characters of `old_text` at `position`.
+/// The scope when it names lines of one file.
 ///
-/// A directory has no line, so it stays as it is. No `position` means the
-/// change does not record where it starts.
-fn limit_placed_extent(extent: &mut Extent, line: &str, position: Option<usize>, old_text: &str) {
-    let Some(position) = position else {
-        return;
-    };
-    let Extent::Lines { scope, .. } = extent else {
-        return;
-    };
-    limit_placed_scope(scope, line, position, old_text);
+/// A directory, including the whole tree, covers every file under it and
+/// names no lines.
+fn lines_of(scope: &Scope) -> Option<&Scope> {
+    if scope.directory_path().is_some() {
+        None
+    } else {
+        Some(scope)
+    }
 }
 
 /// Replaces a one-line scope with the characters that cover `bytes`.

@@ -29,7 +29,9 @@ pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
     LineRemoved, NamedBlockAdded, NamedBlockRemoved,
 };
-pub(crate) use scope::{Scope, ScopeKind};
+pub(crate) use scope::Scope;
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use scope::ScopeKind;
 pub(crate) use span::{
     disambiguate_file, disambiguate_line, merge_identifier_files, merge_identifier_spans,
     merge_import_files, merge_import_spans, ConstantChanged, ExpressionChanged, IdentifierRenamed,
