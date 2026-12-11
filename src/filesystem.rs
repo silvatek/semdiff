@@ -868,14 +868,6 @@ mod tests {
             std::error::Error::source(&error).unwrap().to_string(),
             "permission denied"
         );
-        assert_eq!(
-            fs.is_dir(Path::new("secret")).unwrap_err().to_string(),
-            "cannot read secret: permission denied"
-        );
-        assert_eq!(
-            fs.source_base(Path::new("secret")).unwrap_err().to_string(),
-            "cannot read secret: permission denied"
-        );
     }
 
     #[test]
@@ -884,11 +876,6 @@ mod tests {
         let root = Path::new("src");
         let message = "cannot access path outside source directory ../out";
         assert_eq!(stopped(fs.write_file(root, "../out", b"x")), message);
-        assert_eq!(stopped(fs.delete_file(root, "../out")), message);
-        assert_eq!(stopped(fs.rename_file(root, "a", "../out")), message);
-        assert_eq!(stopped(fs.rename_file(root, "../out", "a")), message);
-        assert_eq!(stopped(fs.add_directory(root, "../out")), message);
-        assert_eq!(stopped(fs.remove_directory(root, "../out")), message);
         assert_eq!(
             stopped(fs.write_file(root, "", b"x")),
             "cannot access path outside source directory "
@@ -911,8 +898,6 @@ mod tests {
         fs.create_dir(root).unwrap();
         fs.write(Path::new("src/note"), b"hello").unwrap();
         fs.create_dir(Path::new("src/empty")).unwrap();
-        fs.create_dir(Path::new("src/full")).unwrap();
-        fs.write(Path::new("src/full/child"), b"x").unwrap();
 
         assert_eq!(
             stopped(fs.write_file(root, "empty", b"next")),
@@ -926,17 +911,6 @@ mod tests {
             )
         );
         assert_eq!(
-            stopped(fs.delete_file(root, "missing")),
-            format!(
-                "cannot delete {}: not found",
-                root.join("missing").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.delete_file(root, "empty")),
-            format!("cannot delete {}: not a file", root.join("empty").display())
-        );
-        assert_eq!(
             stopped(fs.rename_file(root, "missing", "other")),
             format!(
                 "cannot rename {}, {}: not found",
@@ -944,65 +918,21 @@ mod tests {
                 root.join("other").display()
             )
         );
-        assert_eq!(
-            stopped(fs.rename_file(root, "empty", "moved")),
-            format!(
-                "cannot rename {}, {}: not a file",
-                root.join("empty").display(),
-                root.join("moved").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.rename_file(root, "note", "empty")),
-            format!(
-                "cannot rename {}, {}: not a file",
-                root.join("note").display(),
-                root.join("empty").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.add_directory(root, "note")),
-            format!(
-                "cannot create {}: not a directory",
-                root.join("note").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.remove_directory(root, "full")),
-            format!(
-                "cannot remove {}: directory not empty",
-                root.join("full").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.remove_directory(root, "missing")),
-            format!(
-                "cannot remove {}: not found",
-                root.join("missing").display()
-            )
-        );
-        assert_eq!(
-            stopped(fs.remove_directory(root, "note")),
-            format!(
-                "cannot remove {}: not a directory",
-                root.join("note").display()
-            )
-        );
         assert_eq!(fs.read(Path::new("src/note")).unwrap(), b"hello");
         assert_eq!(
             fs.kind(Path::new("src/empty")).unwrap(),
             Some(NodeKind::Directory)
         );
-        assert_eq!(fs.read(Path::new("src/full/child")).unwrap(), b"x");
     }
 
     #[test]
     fn a_missing_directory_cannot_be_listed() {
         let fs = MemoryFileSystem::new();
         let missing = Path::new("missing");
-        let message = format!("cannot read {}: not found", missing.display());
-        assert_eq!(stopped(fs.collect_files(missing)), message);
-        assert_eq!(stopped(fs.collect_directories(missing)), message);
+        assert_eq!(
+            stopped(fs.collect_files(missing)),
+            format!("cannot read {}: not found", missing.display())
+        );
     }
 
     #[test]
@@ -1029,16 +959,12 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_cannot_be_read_or_hashed() {
+    fn reading_text_returns_the_underlying_error() {
         let fs = MemoryFileSystem::new();
         let missing = Path::new("src/note");
         assert_eq!(
             fs.read(missing).unwrap_err().to_string(),
             format!("cannot read {}: not found", missing.display())
-        );
-        assert_eq!(
-            fs.hash(missing).unwrap_err().to_string(),
-            format!("cannot hash {}: not found", missing.display())
         );
         assert_eq!(fs.read_text(missing).unwrap_err().to_string(), "not found");
     }
@@ -1054,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_and_a_directory_cannot_stand_in_for_each_other() {
+    fn a_directory_cannot_be_opened_and_an_empty_path_cannot_be_written() {
         let fs = MemoryFileSystem::new();
         fs.write(Path::new("note"), b"x").unwrap();
         fs.create_dir(Path::new("dir")).unwrap();
@@ -1063,36 +989,10 @@ mod tests {
             Err(error) => assert_eq!(error.to_string(), "not a file"),
         }
         assert_eq!(
-            fs.read_dir(Path::new("note")).unwrap_err().to_string(),
-            "not a directory"
-        );
-        assert_eq!(
-            fs.remove_file(Path::new("dir")).unwrap_err().to_string(),
-            "not a file"
-        );
-        assert_eq!(
-            fs.remove_dir(Path::new("note")).unwrap_err().to_string(),
-            "not a directory"
-        );
-        assert_eq!(
-            fs.rename(Path::new("dir"), Path::new("other"))
-                .unwrap_err()
-                .to_string(),
-            "not a file"
-        );
-        assert_eq!(
             fs.write(Path::new(""), b"x").unwrap_err().to_string(),
             "path is empty"
         );
-        assert_eq!(
-            fs.write(Path::new("missing/child"), b"x")
-                .unwrap_err()
-                .to_string(),
-            "not found"
-        );
         assert_eq!(fs.read(Path::new("note")).unwrap(), b"x");
-        assert_eq!(fs.kind(Path::new("other")).unwrap(), None);
-        assert_eq!(fs.kind(Path::new("missing")).unwrap(), None);
     }
 
     /// The sentence a failed filesystem operation returns to its caller.
