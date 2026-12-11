@@ -15,16 +15,16 @@ use crate::semdif::write_detail;
 pub(crate) struct DirectoryChange {
     scope: Scope,
     path: String,
-    change: AddedOrDeleted,
+    change: Operation,
 }
 
-/// Whether the directory was added or deleted.
-enum AddedOrDeleted {
+/// What is done to the directory.
+enum Operation {
     Added,
     Deleted,
 }
 
-use AddedOrDeleted::{Added, Deleted};
+use Operation::{Added, Deleted};
 
 impl DirectoryChange {
     /// A directory that was added.
