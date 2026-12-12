@@ -916,6 +916,57 @@ fn shows_the_values_written_by_a_comparison() {
     let _ = fs::remove_dir_all(root);
 }
 
+#[test]
+fn shows_a_renamed_file_and_a_deleted_file_without_painting_them() {
+    let root = std::env::temp_dir().join(format!("semdiff-html-files-{}", std::process::id()));
+    let left = root.join("left");
+    let right = root.join("right");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    fs::write(left.join("gone.txt"), "removed line\n").unwrap();
+    fs::write(left.join("quote.txt"), "same bytes\n").unwrap();
+    fs::write(left.join("note.txt"), "before\n").unwrap();
+    fs::write(right.join("quotation.txt"), "same bytes\n").unwrap();
+    fs::write(right.join("note.txt"), "after\n").unwrap();
+    let semdif = root.join("out.yml");
+    let html = root.join("out.html");
+
+    let compared = run(&[
+        left.to_str().unwrap(),
+        right.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(compared.stderr).expect("stderr was not utf-8");
+    assert!(compared.status.success(), "{stderr}");
+    let document = fs::read_to_string(&semdif).unwrap();
+    assert!(document.contains("type: file-renamed\n"), "{document}");
+    assert!(document.contains("type: file-deleted\n"), "{document}");
+
+    let shown = run(&[
+        "html",
+        left.to_str().unwrap(),
+        semdif.to_str().unwrap(),
+        html.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(shown.stderr).expect("stderr was not utf-8");
+    assert!(shown.status.success(), "{stderr}");
+    let page = fs::read_to_string(&html).unwrap();
+    for (kind, count) in change_type_counts(&document) {
+        let field = format!("<dt>{kind}</dt>\n      <dd>{count}</dd>");
+        assert!(page.contains(&field), "{field}\n{page}");
+    }
+    assert!(page.contains("<h2>note.txt</h2>"), "{page}");
+    assert!(page.contains("<pre>before</pre>"), "{page}");
+    assert!(page.contains("<pre>after</pre>"), "{page}");
+    assert!(!page.contains("<h2>gone.txt</h2>"), "{page}");
+    assert!(!page.contains("<h2>quote.txt</h2>"), "{page}");
+    assert!(!page.contains("<h2>quotation.txt</h2>"), "{page}");
+    assert!(!page.contains("<pre>removed line</pre>"), "{page}");
+    assert!(!page.contains("<pre>same bytes</pre>"), "{page}");
+
+    let _ = fs::remove_dir_all(root);
+}
+
 /// How many records of each type the semdif's changes section holds.
 fn change_type_counts(document: &str) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
