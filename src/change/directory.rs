@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{Change, ChangeLevel, RemovedDirectory, Scope};
 
 use crate::filesystem::FileSystem;
-use crate::semdif::write_detail;
+use crate::semdif::SemdifFields;
 
 /// A directory added to the tree or deleted from it.
 ///
@@ -80,8 +80,10 @@ impl Change for DirectoryChange {
         }
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_detail(document, "path", &self.path);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("path".to_string(), self.path.clone());
+        fields
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {

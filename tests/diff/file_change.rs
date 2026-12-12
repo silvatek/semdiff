@@ -16,7 +16,7 @@ fn writes_a_file_renamed_change() {
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert_eq!(
         changes,
-        "  - type: file-deleted\n    scope: \".\"\n    details:\n      path: \"notes.txt\"\n      hash: \"7895f1404c181ccc997e89e37160d7b0b3861277cb31e918c73938d6dcf9a4fa\"\n  - type: file-added\n    scope: \".\"\n    details:\n      path: \"other.txt\"\n      hash: \"38018bc42d71ecc429f52ac65cefc8447db479ddb67eae66deb8d9fe270a497a\"\n      contents: \"right only\\n\"\n  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"quote.txt\"\n      to: \"quotation.txt\"\n      hash: \"d38c93c9206417950b787b96ff1d376cdb83fb6df5c46a58fbbeeaa4621c3c54\"\n"
+        "  - type: file-deleted\n    scope: \".\"\n    details:\n      hash: \"7895f1404c181ccc997e89e37160d7b0b3861277cb31e918c73938d6dcf9a4fa\"\n      path: \"notes.txt\"\n  - type: file-added\n    scope: \".\"\n    details:\n      contents: \"right only\\n\"\n      hash: \"38018bc42d71ecc429f52ac65cefc8447db479ddb67eae66deb8d9fe270a497a\"\n      path: \"other.txt\"\n  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"quote.txt\"\n      hash: \"d38c93c9206417950b787b96ff1d376cdb83fb6df5c46a58fbbeeaa4621c3c54\"\n      to: \"quotation.txt\"\n"
     );
 }
 
@@ -37,10 +37,10 @@ fn hashes_past_the_first_buffer() {
 
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert!(changes.contains(
-        "  - type: file-deleted\n    scope: \".\"\n    details:\n      path: \"left.bin\"\n      hash: \"1b493ec1fbe9d38ea2a56abf0ed423562af579f59c109d552e045caa98336262\"\n"
+        "  - type: file-deleted\n    scope: \".\"\n    details:\n      hash: \"1b493ec1fbe9d38ea2a56abf0ed423562af579f59c109d552e045caa98336262\"\n      path: \"left.bin\"\n"
     ));
     assert!(changes.contains(
-        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"same.bin\"\n      to: \"same-renamed.bin\"\n      hash: \"b62232a52eb1d7300a109f54fdd5a0e6a3307eac382ce4f48a4503f1cbd2d7f3\"\n"
+        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"same.bin\"\n      hash: \"b62232a52eb1d7300a109f54fdd5a0e6a3307eac382ce4f48a4503f1cbd2d7f3\"\n      to: \"same-renamed.bin\"\n"
     ));
     let contents_line = document
         .lines()
@@ -110,7 +110,7 @@ fn detects_a_rename_between_individual_files() {
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert_eq!(
         changes,
-        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"quote.txt\"\n      to: \"quotation.txt\"\n      hash: \"d38c93c9206417950b787b96ff1d376cdb83fb6df5c46a58fbbeeaa4621c3c54\"\n"
+        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"quote.txt\"\n      hash: \"d38c93c9206417950b787b96ff1d376cdb83fb6df5c46a58fbbeeaa4621c3c54\"\n      to: \"quotation.txt\"\n"
     );
 }
 
@@ -229,7 +229,7 @@ fn records_a_whole_file_when_only_the_final_newline_differs() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      old: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n      new: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n"
+        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      new: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n      old: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -250,7 +250,7 @@ fn records_a_file_moved_when_one_name_keeps_most_lines_in_order() {
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert_eq!(
         changes,
-        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      to: \"new/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n  - type: file-changed\n    scope: \"new/note.txt\"\n    details:\n      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      new: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      old: 4\n      lines: +0\n      new: 4\n      text: \"y\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
+        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      to: \"new/note.txt\"\n  - type: file-changed\n    scope: \"new/note.txt\"\n    details:\n      new: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      lines: +0\n      new: 4\n      old: 4\n      text: \"y\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
     );
 
     tree.apply("edited", &document).unwrap();
@@ -464,7 +464,7 @@ fn records_a_method_removed_from_a_moved_file() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"new/types.rs[Foo]\"\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"    fn dropped() {}\"\n      category: \"method\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"new/types.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: -1\n      name: \"dropped\"\n      new: 2\n      old: 2\n      text: \"    fn dropped() {}\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"old/types.rs"), "{document}");
 
@@ -488,7 +488,7 @@ fn joins_identifier_renames_across_moved_files() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      oldname: \"foo\"\n      newname: \"bar\"\n"
+        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      newname: \"bar\"\n      oldname: \"foo\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"new/a.rs:"), "{document}");
     assert!(!document.contains("scope: \"other/b.rs:"), "{document}");

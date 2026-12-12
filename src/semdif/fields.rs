@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
 ///
 /// Each name holds the text written for that detail. A missing name, or a
 /// value that is not the shape the record requires, is rejected.
-pub(super) struct SemdifFields {
+pub(crate) struct SemdifFields {
     values: BTreeMap<String, String>,
 }
 
 impl SemdifFields {
     /// An empty set of details.
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
         }
@@ -21,8 +21,15 @@ impl SemdifFields {
     /// Stores one named detail.
     ///
     /// A later detail with the same name replaces the earlier one.
-    pub(super) fn set(&mut self, key: String, value: String) {
+    pub(crate) fn set(&mut self, key: String, value: String) {
         self.values.insert(key, value);
+    }
+
+    /// Each stored name and its text.
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.values
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
     }
 
     /// Whether this record names `key`.

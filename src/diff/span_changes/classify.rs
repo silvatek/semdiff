@@ -676,6 +676,7 @@ fn is_identifier_character(character: char) -> bool {
 mod tests {
     use super::classify_spans;
     use crate::change::{Change, Scope};
+    use crate::semdif::write_fields;
 
     /// The file line, the new line number, the two values, and where the span starts.
     fn constant_changes(
@@ -1452,7 +1453,7 @@ mod tests {
         assert_eq!(change.covered(), Some((8, 11)));
         assert_eq!(change.spans(), 2);
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert!(!details.contains("spans"));
     }
 
@@ -1473,7 +1474,7 @@ mod tests {
         assert_eq!(change.covered(), Some((8, 12)));
         assert_eq!(change.spans(), 1);
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert!(!details.contains("spans"));
     }
 
@@ -1919,10 +1920,10 @@ mod tests {
         assert_eq!(comment[0].scope().as_str(), "src/main.rs:3");
         assert!(comment[0].is_semantic());
         let mut details = String::new();
-        comment[0].write_details(&mut details);
+        write_fields(&mut details, &comment[0]);
         assert_eq!(
             details,
-            "      new: 4\n      originaltext: \"foo\"\n      updatedtext: \"bar\"\n      inComment: true\n"
+            "      inComment: true\n      new: 4\n      originaltext: \"foo\"\n      updatedtext: \"bar\"\n"
         );
 
         assert_eq!(
@@ -1941,7 +1942,7 @@ mod tests {
             5,
         );
         let mut details = String::new();
-        string[0].write_details(&mut details);
+        write_fields(&mut details, &string[0]);
         assert!(details.contains("inString: true\n"), "{details}");
         assert!(!details.contains("inComment"), "{details}");
 
@@ -2177,10 +2178,10 @@ mod tests {
         assert_eq!(change.covered(), Some((10, 13)));
         assert_eq!(change.spans(), 1);
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 3\n      oldname: \"foo\"\n      newname: \"bar\"\n"
+            "      new: 3\n      newname: \"bar\"\n      oldname: \"foo\"\n"
         );
     }
 
@@ -2201,10 +2202,10 @@ mod tests {
         assert_eq!(change.covered(), Some((8, 13)));
         assert_eq!(change.spans(), 2);
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 9\n      oldname: \"count\"\n      newname: \"total\"\n"
+            "      new: 9\n      newname: \"total\"\n      oldname: \"count\"\n"
         );
     }
 
@@ -2240,7 +2241,7 @@ mod tests {
         let (_, new_line_no) = change.line_edit().expect("line").position();
         let (start, _) = change.covered().expect("place");
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert!(!details.contains("spans"), "{original_line}");
         assert!(!details.contains("occurrence"), "{original_line}");
         assert!(!details.contains("position"), "{original_line}");
@@ -2359,7 +2360,7 @@ mod tests {
             let (start, end) = change.covered().expect("span");
             assert_eq!(end, start + original_path.len());
             let mut details = String::new();
-            change.write_details(&mut details);
+            write_fields(&mut details, change);
             assert!(!details.contains("position"), "{details}");
             assert!(!details.contains("occurrence"), "{details}");
             values.push((
@@ -2658,10 +2659,10 @@ mod tests {
         assert_eq!(change.covered(), Some((4, 19)));
         assert_eq!(change.spans(), 3);
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 3\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+            "      new: 3\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
         );
     }
 
@@ -2972,7 +2973,7 @@ mod tests {
         assert_eq!(found[0].scope().as_str(), "src/main.rs:2");
         assert_eq!(
             written(&found[0]),
-            "      new: 3\n      start: 3\n      count: 1\n"
+            "      count: 1\n      new: 3\n      start: 3\n"
         );
 
         let indent = classify_spans(
@@ -2984,7 +2985,7 @@ mod tests {
         assert_eq!(indent.len(), 1);
         assert_eq!(
             written(&indent[0]),
-            "      new: 5\n      start: 0\n      count: 4\n"
+            "      count: 4\n      new: 5\n      start: 0\n"
         );
 
         let tab = classify_spans(
@@ -2997,7 +2998,7 @@ mod tests {
         assert_eq!(tab[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&tab[0]),
-            "      new: 6\n      start: 0\n      count: 1\n"
+            "      count: 1\n      new: 6\n      start: 0\n"
         );
 
         let shorter = classify_spans(
@@ -3010,7 +3011,7 @@ mod tests {
         assert_eq!(shorter[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&shorter[0]),
-            "      new: 8\n      start: 0\n      count: 2\n"
+            "      count: 2\n      new: 8\n      start: 0\n"
         );
     }
 
@@ -3059,7 +3060,7 @@ mod tests {
         assert_eq!(found[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&found[0]),
-            "      new: 9\n      start: 0\n      count: 4\n"
+            "      count: 4\n      new: 9\n      start: 0\n"
         );
         assert_eq!(found[1].kind(), "identifier-renamed");
         assert_eq!(found[1].replaced_text(), Some(("foo", "bar")));
@@ -3162,7 +3163,7 @@ mod tests {
 
     fn written(change: &dyn Change) -> String {
         let mut details = String::new();
-        change.write_details(&mut details);
+        write_fields(&mut details, change);
         details
     }
 }

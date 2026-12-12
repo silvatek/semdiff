@@ -21,7 +21,7 @@ use new::place::Item;
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/main.rs:1-3\"\n    details:\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:1-3\"\n    details:\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src/main.rs:1\""), "{document}");
     assert!(!document.contains("scope: \"src/main.rs:3\""), "{document}");
@@ -50,10 +50,10 @@ use new::place::Item; // three
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/main.rs:1\"\n    details:\n      new: 1\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:1\"\n    details:\n      new: 1\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/main.rs:3\"\n    details:\n      new: 3\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(
         !document.contains("scope: \"src/main.rs:1-3\""),
@@ -80,7 +80,7 @@ fn merges_import_moves_of_one_import_across_files_in_one_directory() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src\"\n    details:\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src\"\n    details:\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src/a.rs:"), "{document}");
     assert!(!document.contains("scope: \"src/b.rs:"), "{document}");
@@ -107,10 +107,10 @@ fn keeps_file_import_moves_when_the_directory_still_imports_that_name() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/a.rs:1\"\n    details:\n      new: 1\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/a.rs:1\"\n    details:\n      new: 1\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src/b.rs:1\"\n    details:\n      new: 1\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src/b.rs:1\"\n    details:\n      new: 1\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"src\""), "{document}");
 
@@ -134,7 +134,7 @@ fn keeps_an_added_files_import_when_the_directory_moves_that_import() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: import-moved\n    scope: \"src\"\n    details:\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+        "  - type: import-moved\n    scope: \"src\"\n    details:\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
     ), "{document}");
     assert!(document.contains("type: file-added"), "{document}");
 

@@ -20,107 +20,107 @@ fn records_named_blocks_in_the_samples() {
     .unwrap();
 
     assert!(rust.contains(
-        "  - type: constant-changed\n    scope: \"src/main.rs:111\"\n    details:\n      new: 112\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
+        "  - type: constant-changed\n    scope: \"src/main.rs:111\"\n    details:\n      new: 112\n      newvalue: \"20\"\n      oldvalue: \"10\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 78\n      lines: +3\n      new: 79\n      text: \"fn shifted(n: u32) -> u64 {\\n    n + 1\\n}\"\n      category: \"function\"\n      name: \"shifted\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"shifted\"\n      new: 79\n      old: 78\n      text: \"fn shifted(n: u32) -> u64 {\\n    n + 1\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 80\n      lines: +3\n      new: 84\n      text: \"struct Step {\\n    by: u32,\\n}\"\n      category: \"structure\"\n      name: \"Step\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"structure\"\n      lines: +3\n      name: \"Step\"\n      new: 84\n      old: 80\n      text: \"struct Step {\\n    by: u32,\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs[Count]\"\n    details:\n      old: 87\n      lines: +3\n      new: 94\n      text: \"    fn step(&self) -> u32 {\\n        self.by\\n    }\"\n      category: \"method\"\n      name: \"step\"\n"
-    ), "{rust}");
-    assert!(python.contains(
-        "  - type: constant-changed\n    scope: \"src/main.py:97\"\n    details:\n      new: 98\n      oldvalue: \"10\"\n      newvalue: \"20\"\n"
-    ), "{python}");
-    assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 75\n      lines: +2\n      new: 76\n      text: \"def shifted(n):\\n    return n + 1\"\n      category: \"function\"\n      name: \"shifted\"\n"
-    ), "{python}");
-    assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 77\n      lines: +2\n      new: 80\n      text: \"class Step:\\n    by = 1\"\n      category: \"class\"\n      name: \"Step\"\n"
-    ), "{python}");
-    assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py[Count]\"\n    details:\n      old: 81\n      lines: +2\n      new: 86\n      text: \"    def step(self):\\n        return self.by\"\n      category: \"method\"\n      name: \"step\"\n"
-    ), "{python}");
-    assert!(rust.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 90\n      lines: -3\n      new: 100\n      text: \"fn dropped(n: u32) -> u64 {\\n    n - 1\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
-    ), "{rust}");
-    assert!(rust.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 95\n      lines: -3\n      new: 102\n      text: \"struct Gone {\\n    gone: u32,\\n}\"\n      category: \"structure\"\n      name: \"Gone\"\n"
-    ), "{rust}");
-    assert!(rust.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.rs[Total]\"\n    details:\n      old: 105\n      lines: -3\n      new: 109\n      text: \"    fn undo(&self) -> u32 {\\n        self.left\\n    }\"\n      category: \"method\"\n      name: \"undo\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs[Count]\"\n    details:\n      category: \"method\"\n      lines: +3\n      name: \"step\"\n      new: 94\n      old: 87\n      text: \"    fn step(&self) -> u32 {\\n        self.by\\n    }\"\n"
     ), "{rust}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 83\n      lines: -2\n      new: 90\n      text: \"def dropped(n):\\n    return n - 1\"\n      category: \"function\"\n      name: \"dropped\"\n"
+        "  - type: constant-changed\n    scope: \"src/main.py:97\"\n    details:\n      new: 98\n      newvalue: \"20\"\n      oldvalue: \"10\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 87\n      lines: -2\n      new: 92\n      text: \"class Gone:\\n    gone = 2\"\n      category: \"class\"\n      name: \"Gone\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"shifted\"\n      new: 76\n      old: 75\n      text: \"def shifted(n):\\n    return n + 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py[Total]\"\n    details:\n      old: 93\n      lines: -2\n      new: 96\n      text: \"    def undo(self):\\n        return self.left\"\n      category: \"method\"\n      name: \"undo\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"class\"\n      lines: +2\n      name: \"Step\"\n      new: 80\n      old: 77\n      text: \"class Step:\\n    by = 1\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-added\n    scope: \"src/main.py[Count]\"\n    details:\n      category: \"method\"\n      lines: +2\n      name: \"step\"\n      new: 86\n      old: 81\n      text: \"    def step(self):\\n        return self.by\"\n"
     ), "{python}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 114\n      lines: +5\n      new: 115\n      text: \"fn spaced(n: u32) -> u64 {\\n    let value = n;\\n\\n    value + 1\\n}\"\n      category: \"function\"\n      name: \"spaced\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: -3\n      name: \"dropped\"\n      new: 100\n      old: 90\n      text: \"fn dropped(n: u32) -> u64 {\\n    n - 1\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 115\n      lines: +5\n      new: 121\n      text: \"fn noted(n: u32) -> u64 {\\n    let value = n;\\n    // note\\n    value + 1\\n}\"\n      category: \"function\"\n      name: \"noted\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      category: \"structure\"\n      lines: -3\n      name: \"Gone\"\n      new: 102\n      old: 95\n      text: \"struct Gone {\\n    gone: u32,\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 116\n      lines: +3\n      new: 127\n      text: \"fn outer() {\\n    fn inner() {}\\n}\"\n      category: \"function\"\n      name: \"outer\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.rs[Total]\"\n    details:\n      category: \"method\"\n      lines: -3\n      name: \"undo\"\n      new: 109\n      old: 105\n      text: \"    fn undo(&self) -> u32 {\\n        self.left\\n    }\"\n"
+    ), "{rust}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: -2\n      name: \"dropped\"\n      new: 90\n      old: 83\n      text: \"def dropped(n):\\n    return n - 1\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      category: \"class\"\n      lines: -2\n      name: \"Gone\"\n      new: 92\n      old: 87\n      text: \"class Gone:\\n    gone = 2\"\n"
+    ), "{python}");
+    assert!(python.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.py[Total]\"\n    details:\n      category: \"method\"\n      lines: -2\n      name: \"undo\"\n      new: 96\n      old: 93\n      text: \"    def undo(self):\\n        return self.left\"\n"
+    ), "{python}");
+    assert!(rust.contains(
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +5\n      name: \"spaced\"\n      new: 115\n      old: 114\n      text: \"fn spaced(n: u32) -> u64 {\\n    let value = n;\\n\\n    value + 1\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 131\n      text: \"fn one() {}\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 132\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 117\n      lines: +1\n      new: 133\n      text: \"fn two() {}\"\n      category: \"function\"\n      name: \"two\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +5\n      name: \"noted\"\n      new: 121\n      old: 115\n      text: \"fn noted(n: u32) -> u64 {\\n    let value = n;\\n    // note\\n    value + 1\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 118\n      lines: +2\n      new: 135\n      text: \"#[test]\\nfn checked() {}\"\n      category: \"function\"\n      name: \"checked\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"outer\"\n      new: 127\n      old: 116\n      text: \"fn outer() {\\n    fn inner() {}\\n}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 119\n      lines: -5\n      new: 138\n      text: \"fn gapped(n: u32) -> u64 {\\n    let value = n;\\n\\n    value - 1\\n}\"\n      category: \"function\"\n      name: \"gapped\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"one\"\n      new: 131\n      old: 117\n      text: \"fn one() {}\"\n  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      isWhitespace: true\n      lines: +1\n      new: 132\n      old: 117\n      text: \"\"\n  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"two\"\n      new: 133\n      old: 117\n      text: \"fn two() {}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      old: 133\n      lines: +3\n      new: 147\n      text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn derived() {}\"\n      category: \"function\"\n      name: \"derived\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"checked\"\n      new: 135\n      old: 118\n      text: \"#[test]\\nfn checked() {}\"\n"
     ), "{rust}");
     assert!(rust.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 134\n      lines: -2\n      new: 151\n      text: \"#[ignore]\\nfn retired() {}\"\n      category: \"function\"\n      name: \"retired\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: -5\n      name: \"gapped\"\n      new: 138\n      old: 119\n      text: \"fn gapped(n: u32) -> u64 {\\n    let value = n;\\n\\n    value - 1\\n}\"\n"
+    ), "{rust}");
+    assert!(rust.contains(
+        "  - type: named-block-added\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"derived\"\n      new: 147\n      old: 133\n      text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn derived() {}\"\n"
+    ), "{rust}");
+    assert!(rust.contains(
+        "  - type: named-block-removed\n    scope: \"src/main.rs\"\n    details:\n      category: \"function\"\n      lines: -2\n      name: \"retired\"\n      new: 151\n      old: 134\n      text: \"#[ignore]\\nfn retired() {}\"\n"
     ), "{rust}");
     assert!(!rust.contains("name: \"inner\""), "{rust}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 100\n      lines: +4\n      new: 101\n      text: \"def spaced(n):\\n    value = n\\n\\n    return value + 1\"\n      category: \"function\"\n      name: \"spaced\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"spaced\"\n      new: 101\n      old: 100\n      text: \"def spaced(n):\\n    value = n\\n\\n    return value + 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 101\n      lines: +4\n      new: 106\n      text: \"def noted(n):\\n    value = n\\n    # note\\n    return value + 1\"\n      category: \"function\"\n      name: \"noted\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"noted\"\n      new: 106\n      old: 101\n      text: \"def noted(n):\\n    value = n\\n    # note\\n    return value + 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 102\n      lines: +4\n      new: 111\n      text: \"def outer():\\n    def inner():\\n        return 1\\n    return 0\"\n      category: \"function\"\n      name: \"outer\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"outer\"\n      new: 111\n      old: 102\n      text: \"def outer():\\n    def inner():\\n        return 1\\n    return 0\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +2\n      new: 116\n      text: \"def one():\\n    return 1\"\n      category: \"function\"\n      name: \"one\"\n  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +1\n      new: 118\n      text: \"\"\n      isWhitespace: true\n  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 103\n      lines: +2\n      new: 119\n      text: \"def two():\\n    return 2\"\n      category: \"function\"\n      name: \"two\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"one\"\n      new: 116\n      old: 103\n      text: \"def one():\\n    return 1\"\n  - type: line-added\n    scope: \"src/main.py\"\n    details:\n      isWhitespace: true\n      lines: +1\n      new: 118\n      old: 103\n      text: \"\"\n  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"two\"\n      new: 119\n      old: 103\n      text: \"def two():\\n    return 2\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 104\n      lines: +3\n      new: 122\n      text: \"@checked\\ndef marked():\\n    return 1\"\n      category: \"function\"\n      name: \"marked\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"marked\"\n      new: 122\n      old: 104\n      text: \"@checked\\ndef marked():\\n    return 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 105\n      lines: -4\n      new: 126\n      text: \"def gapped(n):\\n    value = n\\n\\n    return value - 1\"\n      category: \"function\"\n      name: \"gapped\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: -4\n      name: \"gapped\"\n      new: 126\n      old: 105\n      text: \"def gapped(n):\\n    value = n\\n\\n    return value - 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 117\n      lines: +3\n      new: 134\n      text: \"@wrap(item)\\ndef wrapped():\\n    return 7\"\n      category: \"function\"\n      name: \"wrapped\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"wrapped\"\n      new: 134\n      old: 117\n      text: \"@wrap(item)\\ndef wrapped():\\n    return 7\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 118\n      lines: -3\n      new: 138\n      text: \"@retired\\ndef retired():\\n    return 9\"\n      category: \"function\"\n      name: \"retired\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: -3\n      name: \"retired\"\n      new: 138\n      old: 118\n      text: \"@retired\\ndef retired():\\n    return 9\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 122\n      lines: +2\n      new: 139\n      text: \"async def ready():\\n    return 7\"\n      category: \"function\"\n      name: \"ready\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"ready\"\n      new: 139\n      old: 122\n      text: \"async def ready():\\n    return 7\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      old: 123\n      lines: -2\n      new: 142\n      text: \"async def paused():\\n    return 9\"\n      category: \"function\"\n      name: \"paused\"\n"
+        "  - type: named-block-removed\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: -2\n      name: \"paused\"\n      new: 142\n      old: 123\n      text: \"async def paused():\\n    return 9\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py[Holder]\"\n    details:\n      old: 128\n      lines: +2\n      new: 145\n      text: \"    async def fetch(self):\\n        return 1\"\n      category: \"method\"\n      name: \"fetch\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py[Holder]\"\n    details:\n      category: \"method\"\n      lines: +2\n      name: \"fetch\"\n      new: 145\n      old: 128\n      text: \"    async def fetch(self):\\n        return 1\"\n"
     ), "{python}");
     assert!(python.contains(
-        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      old: 129\n      lines: +3\n      new: 148\n      text: \"@wrap(item)\\nasync def fetched():\\n    return 7\"\n      category: \"function\"\n      name: \"fetched\"\n"
+        "  - type: named-block-added\n    scope: \"src/main.py\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"fetched\"\n      new: 148\n      old: 129\n      text: \"@wrap(item)\\nasync def fetched():\\n    return 7\"\n"
     ), "{python}");
     assert!(!python.contains("name: \"inner\""), "{python}");
 }
@@ -148,31 +148,31 @@ fn successive_functions_are_named_blocks_and_a_blank_inside_one_stays_inside() {
 
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"src/pair.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"fn one() {}\"\n      category: \"function\"\n      name: \"one\"\n"
+            "type: named-block-added\n    scope: \"src/pair.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"one\"\n      new: 2\n      old: 2\n      text: \"fn one() {}\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"src/pair.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 3\n      text: \"fn two() {}\"\n      category: \"function\"\n      name: \"two\"\n"
+            "type: named-block-added\n    scope: \"src/pair.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"two\"\n      new: 3\n      old: 2\n      text: \"fn two() {}\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"src/split.rs\"\n    details:\n      old: 2\n      lines: +5\n      new: 2\n      text: \"fn added() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n      category: \"function\"\n      name: \"added\"\n"
+            "type: named-block-added\n    scope: \"src/split.rs\"\n    details:\n      category: \"function\"\n      lines: +5\n      name: \"added\"\n      new: 2\n      old: 2\n      text: \"fn added() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"pair.py\"\n    details:\n      old: 2\n      lines: +2\n      new: 2\n      text: \"def one():\\n    return 1\"\n      category: \"function\"\n      name: \"one\"\n"
+            "type: named-block-added\n    scope: \"pair.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"one\"\n      new: 2\n      old: 2\n      text: \"def one():\\n    return 1\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"pair.py\"\n    details:\n      old: 2\n      lines: +2\n      new: 5\n      text: \"def two():\\n    return 2\"\n      category: \"function\"\n      name: \"two\"\n"
+            "type: named-block-added\n    scope: \"pair.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"two\"\n      new: 5\n      old: 2\n      text: \"def two():\\n    return 2\"\n"
         ),
         "{document}"
     );
@@ -206,25 +206,25 @@ fn records_a_method_added_inside_a_type() {
 
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"src/types.rs[Foo]\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"    fn added() {}\"\n      category: \"method\"\n      name: \"added\"\n"
+            "type: named-block-added\n    scope: \"src/types.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: +1\n      name: \"added\"\n      new: 2\n      old: 2\n      text: \"    fn added() {}\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"src/nested.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"    fn added() {}\"\n      category: \"function\"\n      name: \"added\"\n"
+            "type: named-block-added\n    scope: \"src/nested.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"added\"\n      new: 2\n      old: 2\n      text: \"    fn added() {}\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"types.py[Foo]\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"    def added(self):\\n        return 1\"\n      category: \"method\"\n      name: \"added\"\n"
+            "type: named-block-added\n    scope: \"types.py[Foo]\"\n    details:\n      category: \"method\"\n      lines: +2\n      name: \"added\"\n      new: 3\n      old: 3\n      text: \"    def added(self):\\n        return 1\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "type: named-block-added\n    scope: \"nested.py\"\n    details:\n      old: 2\n      lines: +2\n      new: 2\n      text: \"    def added():\\n        return 1\"\n      category: \"function\"\n      name: \"added\"\n"
+            "type: named-block-added\n    scope: \"nested.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"added\"\n      new: 2\n      old: 2\n      text: \"    def added():\\n        return 1\"\n"
         ),
         "{document}"
     );
@@ -252,17 +252,17 @@ fn records_an_added_rust_function_as_a_named_block() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"src/add.rs\"\n    details:\n      old: 2\n      lines: +3\n      new: 2\n      text: \"fn added() {\\n    let value = 1;\\n}\"\n      category: \"function\"\n      name: \"added\"\n"
+        "  - type: named-block-added\n    scope: \"src/add.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"added\"\n      new: 2\n      old: 2\n      text: \"fn added() {\\n    let value = 1;\\n}\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: line-added\n    scope: \"src/add.rs\""),
         "{document}"
     );
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/note.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"let value = 1;\"\n"
+        "  - type: line-added\n    scope: \"src/note.rs\"\n    details:\n      lines: +1\n      new: 2\n      old: 2\n      text: \"let value = 1;\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"calc.py\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"def added():\\n    return 2\"\n      category: \"function\"\n      name: \"added\"\n"
+        "  - type: named-block-added\n    scope: \"calc.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"added\"\n      new: 3\n      old: 3\n      text: \"def added():\\n    return 2\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: line-added\n    scope: \"calc.py\""),
@@ -327,23 +327,23 @@ fn records_a_removed_named_block() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"src/drop.rs\"\n    details:\n      old: 2\n      lines: -3\n      new: 2\n      text: \"fn dropped() {\\n    let value = 1;\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"src/drop.rs\"\n    details:\n      category: \"function\"\n      lines: -3\n      name: \"dropped\"\n      new: 2\n      old: 2\n      text: \"fn dropped() {\\n    let value = 1;\\n}\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: line-removed\n    scope: \"src/drop.rs\""),
         "{document}"
     );
     assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/note.rs\"\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"let value = 1;\"\n"
+        "  - type: line-removed\n    scope: \"src/note.rs\"\n    details:\n      lines: -1\n      new: 2\n      old: 2\n      text: \"let value = 1;\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"calc.py\"\n    details:\n      old: 3\n      lines: -2\n      new: 3\n      text: \"def dropped():\\n    return 2\"\n      category: \"function\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"calc.py\"\n    details:\n      category: \"function\"\n      lines: -2\n      name: \"dropped\"\n      new: 3\n      old: 3\n      text: \"def dropped():\\n    return 2\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"src/types.rs[Foo]\"\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"    fn dropped() {}\"\n      category: \"method\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"src/types.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: -1\n      name: \"dropped\"\n      new: 2\n      old: 2\n      text: \"    fn dropped() {}\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"types.py[Foo]\"\n    details:\n      old: 3\n      lines: -2\n      new: 3\n      text: \"    def dropped(self):\\n        return 1\"\n      category: \"method\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"types.py[Foo]\"\n    details:\n      category: \"method\"\n      lines: -2\n      name: \"dropped\"\n      new: 3\n      old: 3\n      text: \"    def dropped(self):\\n        return 1\"\n"
     ), "{document}");
 
     tree.apply("edited", &document).unwrap();
@@ -406,26 +406,26 @@ fn records_an_async_def_as_a_named_block() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"added.py\"\n    details:\n      old: 2\n      lines: +2\n      new: 2\n      text: \"async def ready():\\n    return 7\"\n      category: \"function\"\n      name: \"ready\"\n"
+        "  - type: named-block-added\n    scope: \"added.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"ready\"\n      new: 2\n      old: 2\n      text: \"async def ready():\\n    return 7\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"dropped.py\"\n    details:\n      old: 2\n      lines: -2\n      new: 2\n      text: \"async def paused():\\n    return 9\"\n      category: \"function\"\n      name: \"paused\"\n"
+        "  - type: named-block-removed\n    scope: \"dropped.py\"\n    details:\n      category: \"function\"\n      lines: -2\n      name: \"paused\"\n      new: 2\n      old: 2\n      text: \"async def paused():\\n    return 9\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"types.py[Foo]\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"    async def fetch(self):\\n        return 1\"\n      category: \"method\"\n      name: \"fetch\"\n"
+        "  - type: named-block-added\n    scope: \"types.py[Foo]\"\n    details:\n      category: \"method\"\n      lines: +2\n      name: \"fetch\"\n      new: 3\n      old: 3\n      text: \"    async def fetch(self):\\n        return 1\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"nested.py\"\n    details:\n      old: 3\n      lines: +2\n      new: 3\n      text: \"        async def inner():\\n            return 1\"\n      category: \"function\"\n      name: \"inner\"\n"
+        "  - type: named-block-added\n    scope: \"nested.py\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"inner\"\n      new: 3\n      old: 3\n      text: \"        async def inner():\\n            return 1\"\n"
     ), "{document}");
     assert!(
         !document.contains("scope: \"nested.py[Foo]\""),
         "{document}"
     );
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"decorated.py\"\n    details:\n      old: 2\n      lines: +3\n      new: 2\n      text: \"@wrap(item)\\nasync def wrapped():\\n    return 7\"\n      category: \"function\"\n      name: \"wrapped\"\n"
+        "  - type: named-block-added\n    scope: \"decorated.py\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"wrapped\"\n      new: 2\n      old: 2\n      text: \"@wrap(item)\\nasync def wrapped():\\n    return 7\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"plain.py\"\n    details:\n      old: 2\n      lines: +4\n      new: 2\n      text: \"async for item in source:\\n    read(item)\\nasync with closing():\\n    pass\"\n"
+        "  - type: line-added\n    scope: \"plain.py\"\n    details:\n      lines: +4\n      new: 2\n      old: 2\n      text: \"async for item in source:\\n    read(item)\\nasync with closing():\\n    pass\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: named-block-added\n    scope: \"plain.py\""),

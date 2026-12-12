@@ -35,7 +35,7 @@ use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::text_ranges;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 use crate::filesystem::FileSystem;
-use crate::semdif::{write_detail, write_plain};
+use crate::semdif::SemdifFields;
 use crate::Strings;
 
 /// An identifier rename on one or more old lines, or across the files in a directory.
@@ -136,12 +136,14 @@ impl Change for IdentifierRenamed {
         lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
-    fn write_details(&self, document: &mut String) {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            write_plain(document, "new", &new_line.to_string());
+            fields.set("new".to_string(), new_line.to_string());
         }
-        write_detail(document, "oldname", &self.oldname);
-        write_detail(document, "newname", &self.newname);
+        fields.set("oldname".to_string(), self.oldname.clone());
+        fields.set("newname".to_string(), self.newname.clone());
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -468,12 +470,14 @@ impl Change for ImportMoved {
         lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
-    fn write_details(&self, document: &mut String) {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            write_plain(document, "new", &new_line.to_string());
+            fields.set("new".to_string(), new_line.to_string());
         }
-        write_detail(document, "oldPath", &self.old_path);
-        write_detail(document, "newPath", &self.new_path);
+        fields.set("oldPath".to_string(), self.old_path.clone());
+        fields.set("newPath".to_string(), self.new_path.clone());
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -828,10 +832,12 @@ impl Change for ConstantChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_detail(document, "oldvalue", &self.old_value);
-        write_detail(document, "newvalue", &self.new_value);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("new".to_string(), self.new_line.to_string());
+        fields.set("oldvalue".to_string(), self.old_value.clone());
+        fields.set("newvalue".to_string(), self.new_value.clone());
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1013,10 +1019,12 @@ impl Change for ExpressionChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_detail(document, "oldtext", &self.old_text);
-        write_detail(document, "newtext", &self.new_text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("new".to_string(), self.new_line.to_string());
+        fields.set("oldtext".to_string(), self.old_text.clone());
+        fields.set("newtext".to_string(), self.new_text.clone());
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1200,16 +1208,18 @@ impl Change for WordChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.updated_line.to_string());
-        write_detail(document, "originaltext", &self.original_text);
-        write_detail(document, "updatedtext", &self.updated_text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("new".to_string(), self.updated_line.to_string());
+        fields.set("originaltext".to_string(), self.original_text.clone());
+        fields.set("updatedtext".to_string(), self.updated_text.clone());
         if self.in_string {
-            write_plain(document, "inString", "true");
+            fields.set("inString".to_string(), "true".to_string());
         }
         if self.in_comment {
-            write_plain(document, "inComment", "true");
+            fields.set("inComment".to_string(), "true".to_string());
         }
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1277,9 +1287,12 @@ struct WhitespacePlace {
 }
 
 impl WhitespacePlace {
-    fn write(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_plain(document, "start", &self.start.to_string());
+    /// The new line and the character where the span starts.
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("new".to_string(), self.new_line.to_string());
+        fields.set("start".to_string(), self.start.to_string());
+        fields
     }
 
     /// The old line this span edits.
@@ -1386,9 +1399,10 @@ impl Change for WhitespaceAdded {
         Ok(Some(vec![(at, at)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        self.place.write(document);
-        write_detail(document, "text", &self.text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = self.place.fields();
+        fields.set("text".to_string(), self.text.clone());
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1523,9 +1537,10 @@ impl Change for WhitespaceRemoved {
         Ok(Some(vec![(from, to)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        self.place.write(document);
-        write_plain(document, "count", &self.count.to_string());
+    fn fields(&self) -> SemdifFields {
+        let mut fields = self.place.fields();
+        fields.set("count".to_string(), self.count.to_string());
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

@@ -8,7 +8,7 @@ use super::{
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
-use crate::semdif::{write_detail, write_file_contents};
+use crate::semdif::{store_contents, SemdifFields};
 
 /// A file moved to a new path without a content change.
 ///
@@ -42,10 +42,8 @@ impl Change for FileRenamed {
         (&self.from, &self.to)
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_detail(document, "from", &self.from);
-        write_detail(document, "to", &self.to);
-        write_detail(document, "hash", &self.hash);
+    fn fields(&self) -> SemdifFields {
+        path_fields(&self.from, &self.to, &self.hash)
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -102,10 +100,8 @@ impl Change for FileMoved {
         Some(self)
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_detail(document, "from", &self.from);
-        write_detail(document, "to", &self.to);
-        write_detail(document, "hash", &self.hash);
+    fn fields(&self) -> SemdifFields {
+        path_fields(&self.from, &self.to, &self.hash)
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -155,9 +151,11 @@ impl Change for FileDeleted {
         (&self.path, "")
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_detail(document, "path", &self.path);
-        write_detail(document, "hash", &self.hash);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("path".to_string(), self.path.clone());
+        fields.set("hash".to_string(), self.hash.clone());
+        fields
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -212,10 +210,12 @@ impl Change for FileAdded {
         Some(self)
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_detail(document, "path", &self.path);
-        write_detail(document, "hash", &self.hash);
-        write_file_contents(document, &self.contents);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set("path".to_string(), self.path.clone());
+        fields.set("hash".to_string(), self.hash.clone());
+        store_contents(&mut fields, &self.contents);
+        fields
     }
 
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -237,6 +237,15 @@ impl AddedFile for FileAdded {
     fn path(&self) -> &str {
         &self.path
     }
+}
+
+/// The path details of a rename or a move.
+fn path_fields(from: &str, to: &str, hash: &str) -> SemdifFields {
+    let mut fields = SemdifFields::new();
+    fields.set("from".to_string(), from.to_string());
+    fields.set("to".to_string(), to.to_string());
+    fields.set("hash".to_string(), hash.to_string());
+    fields
 }
 
 /// Rejects a tree edit whose bytes are not the recorded SHA-256.
@@ -335,16 +344,16 @@ impl Change for FileChanged {
         }
     }
 
-    fn write_details(&self, document: &mut String) {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
         match &self.body {
             FileChangedBody::Hashes(hashes) => {
-                write_detail(document, "old", &hashes.old_hash);
-                write_detail(document, "new", &hashes.new_hash);
+                fields.set("old".to_string(), hashes.old_hash.clone());
+                fields.set("new".to_string(), hashes.new_hash.clone());
             }
-            FileChangedBody::Contents(contents) => {
-                write_file_contents(document, &contents.0);
-            }
+            FileChangedBody::Contents(contents) => store_contents(&mut fields, &contents.0),
         }
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

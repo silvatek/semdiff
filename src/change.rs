@@ -2,7 +2,7 @@
 //! from one.
 //!
 //! A change record implements [`Change`]. That trait is what every record has:
-//! its semdif type, how widely it applies, the details it writes, and how it
+//! its semdif type, how widely it applies, the details it records, and how it
 //! is replayed on its own. [`ChangeList`] holds the changes from one
 //! comparison. A record that also edits lines, replaces a file, or removes a
 //! directory implements that narrower trait and reveals it from [`Change`].
@@ -41,6 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::filesystem::FileSystem;
+use crate::semdif::SemdifFields;
 use crate::Strings;
 
 /// The part of the source a change describes.
@@ -93,8 +94,11 @@ pub(crate) trait Change {
         (self.scope().as_str(), "")
     }
 
-    /// Writes the detail lines, under a `details` key the driver already opened.
-    fn write_details(&self, document: &mut String);
+    /// The named details of this change.
+    ///
+    /// The semdif writer adds each one to the record. A detail that does not
+    /// apply is left out.
+    fn fields(&self) -> SemdifFields;
 
     /// Replays this change on its own.
     ///

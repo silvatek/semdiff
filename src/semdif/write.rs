@@ -7,6 +7,7 @@ use base64::Engine;
 
 use crate::change::{Change, ChangeList};
 
+use super::fields::SemdifFields;
 use super::Summary;
 
 /// The semdif text for one comparison.
@@ -64,16 +65,41 @@ fn write_change(document: &mut String, change: &dyn Change) {
         yaml_string(change.scope().as_str())
     ));
     document.push_str("    details:\n");
-    change.write_details(document);
+    write_fields(document, change);
+}
+
+/// Adds one change's details to the semdif.
+pub(crate) fn write_fields(document: &mut String, change: &dyn Change) {
+    for (key, value) in change.fields().iter() {
+        if bare_detail(change.kind(), key) {
+            write_plain(document, key, value);
+        } else {
+            write_detail(document, key, value);
+        }
+    }
+}
+
+/// Whether this detail is written as bare text.
+///
+/// A line number, a count, and a flag are bare. `old` and `new` on a file
+/// change are hashes, so those two are quoted.
+fn bare_detail(kind: &str, key: &str) -> bool {
+    match key {
+        "lines" | "start" | "count" | "isComment" | "isWhitespace" | "inString" | "inComment" => {
+            true
+        }
+        "old" | "new" => kind != "file-changed",
+        _ => false,
+    }
 }
 
 /// One named detail whose value is quoted.
-pub(crate) fn write_detail(document: &mut String, key: &str, value: &str) {
+fn write_detail(document: &mut String, key: &str, value: &str) {
     document.push_str(&format!("      {key}: {}\n", yaml_string(value)));
 }
 
 /// One named detail whose value is already in the form the file should show.
-pub(crate) fn write_plain(document: &mut String, key: &str, value: &str) {
+fn write_plain(document: &mut String, key: &str, value: &str) {
     document.push_str(&format!("      {key}: {value}\n"));
 }
 
@@ -95,22 +121,17 @@ const TEXT_ENCODING: &str = "utf-8";
 /// with this encoding. The same name is written on that change.
 pub(super) const BINARY_ENCODING: &str = "base64";
 
-/// Stores one file's bytes inside the semdif.
+/// Stores one file's bytes as details.
 ///
-/// Text stays in the record as a quoted value, with quotes and line breaks escaped so
-/// they do not change the record. Bytes that are not text are encoded, because a YAML
-/// text value cannot hold them, and the original bytes still have to be restored.
-pub(crate) fn write_file_contents(document: &mut String, contents: &[u8]) {
+/// Text stays as text. Bytes that are not text are stored with the binary
+/// encoding, because a semdif value is text, and the original bytes still
+/// have to be restored.
+pub(crate) fn store_contents(fields: &mut SemdifFields, contents: &[u8]) {
     match std::str::from_utf8(contents) {
-        Ok(text) => {
-            document.push_str(&format!("      contents: {}\n", yaml_string(text)));
-        }
+        Ok(text) => fields.set("contents".to_string(), text.to_string()),
         Err(_) => {
-            document.push_str(&format!("      encoding: \"{BINARY_ENCODING}\"\n"));
-            document.push_str(&format!(
-                "      contents: {}\n",
-                yaml_string(&STANDARD.encode(contents))
-            ));
+            fields.set("encoding".to_string(), BINARY_ENCODING.to_string());
+            fields.set("contents".to_string(), STANDARD.encode(contents));
         }
     }
 }
