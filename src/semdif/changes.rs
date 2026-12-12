@@ -3,10 +3,10 @@
 use super::fields::SemdifFields;
 
 use crate::change::{
-    ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded, FileChanged,
-    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
-    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
-    WordChanged,
+    Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
+    FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded,
+    LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded,
+    WhitespaceRemoved, WordChanged,
 };
 /// The changes recorded in a semdif file.
 ///
@@ -79,204 +79,32 @@ impl PartialChange {
         if self.kind.is_empty() {
             return Err("change is missing a type".to_string());
         }
-        let parsers: &[(&str, Parser)] = &[
-            ("file-renamed", parse_file_renamed),
-            ("file-moved", parse_file_moved),
-            ("file-deleted", parse_file_deleted),
-            ("file-added", parse_file_added),
-            ("file-changed", file_changed),
-            ("line-added", parse_line_added),
-            ("named-block-added", parse_named_block_added),
-            ("named-block-removed", parse_named_block_removed),
-            ("line-removed", parse_line_removed),
-            ("line-modified", parse_line_modified),
-            ("identifier-renamed", parse_identifier_renamed),
-            ("import-moved", parse_import_moved),
-            ("constant-changed", parse_constant_changed),
-            ("expression-changed", parse_expression_changed),
-            ("word-changed", parse_word_changed),
-            ("whitespace-added", parse_whitespace_added),
-            ("whitespace-removed", parse_whitespace_removed),
-            ("directory-added", parse_directory_added),
-            ("directory-deleted", parse_directory_deleted),
-        ];
         let scope = Scope::parse(&self.scope)?;
-        match parsers.iter().find(|(kind, _)| *kind == self.kind) {
-            Some((_, parse)) => parse(changes, scope, self.fields),
-            None => Err(format!("unknown change type {}", self.kind)),
-        }
+        let kind = self.kind.as_str();
+        let change: Box<dyn Change> = match kind {
+            "file-renamed" => FileRenamed::from(scope, self.fields)?,
+            "file-moved" => FileMoved::from(scope, self.fields)?,
+            "file-deleted" => FileDeleted::from(scope, self.fields)?,
+            "file-added" => FileAdded::from(scope, self.fields)?,
+            "file-changed" => FileChanged::from(scope, self.fields)?,
+            "line-added" => LineAdded::from(scope, self.fields)?,
+            "named-block-added" => NamedBlockAdded::from(scope, self.fields)?,
+            "named-block-removed" => NamedBlockRemoved::from(scope, self.fields)?,
+            "line-removed" => LineRemoved::from(scope, self.fields)?,
+            "line-modified" => LineModified::from(scope, self.fields)?,
+            "identifier-renamed" => IdentifierRenamed::from(scope, self.fields)?,
+            "import-moved" => ImportMoved::from(scope, self.fields)?,
+            "constant-changed" => ConstantChanged::from(scope, self.fields)?,
+            "expression-changed" => ExpressionChanged::from(scope, self.fields)?,
+            "word-changed" => WordChanged::from(scope, self.fields)?,
+            "whitespace-added" => WhitespaceAdded::from(scope, self.fields)?,
+            "whitespace-removed" => WhitespaceRemoved::from(scope, self.fields)?,
+            "directory-added" | "directory-deleted" => {
+                DirectoryChange::from(scope, self.fields, kind)?
+            }
+            _ => return Err(format!("unknown change type {kind}")),
+        };
+        changes.add_record(change);
+        Ok(())
     }
-}
-
-type Parser = fn(&mut ChangeList, Scope, SemdifFields) -> Result<(), String>;
-
-fn parse_file_renamed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(FileRenamed::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_file_moved(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(FileMoved::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_file_deleted(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(FileDeleted::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_file_added(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(FileAdded::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_line_added(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(LineAdded::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_named_block_added(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(NamedBlockAdded::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_named_block_removed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(NamedBlockRemoved::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_line_removed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(LineRemoved::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_line_modified(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(LineModified::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_identifier_renamed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(IdentifierRenamed::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_import_moved(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(ImportMoved::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_constant_changed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(ConstantChanged::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_expression_changed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(ExpressionChanged::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_word_changed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(WordChanged::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_whitespace_added(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(WhitespaceAdded::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_whitespace_removed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(WhitespaceRemoved::from(scope, fields)?);
-    Ok(())
-}
-
-fn parse_directory_added(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(DirectoryChange::from_added(scope, fields)?);
-    Ok(())
-}
-
-fn parse_directory_deleted(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(DirectoryChange::from_deleted(scope, fields)?);
-    Ok(())
-}
-
-fn file_changed(
-    changes: &mut ChangeList,
-    scope: Scope,
-    fields: SemdifFields,
-) -> Result<(), String> {
-    changes.add(FileChanged::from(scope, fields)?);
-    Ok(())
 }

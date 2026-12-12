@@ -22,7 +22,7 @@ mod scope;
 mod span;
 
 pub(crate) use changelist::ChangeList;
-pub(crate) use directory::DirectoryChange;
+pub(crate) use directory::{DirectoryChange, Operation};
 pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed};
 pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
