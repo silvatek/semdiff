@@ -21,7 +21,7 @@ impl SemdifFields {
     /// Stores one named detail.
     ///
     /// A later detail with the same name replaces the earlier one.
-    pub(super) fn insert(&mut self, key: String, value: String) {
+    pub(super) fn set(&mut self, key: String, value: String) {
         self.values.insert(key, value);
     }
 

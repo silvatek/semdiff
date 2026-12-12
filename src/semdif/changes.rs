@@ -76,7 +76,7 @@ impl PartialChange {
             "type" => self.kind = value,
             "details" => {}
             other => {
-                self.fields.insert(other.to_string(), value);
+                self.fields.set(other.to_string(), value);
             }
         }
         Ok(())

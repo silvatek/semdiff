@@ -139,7 +139,7 @@ fn store_field(fields: &mut SemdifFields, text: &str, section: &str) -> Result<(
     if fields.contains(&key) {
         return Err(format!("{section} has duplicate {key}"));
     }
-    fields.insert(key, value);
+    fields.set(key, value);
     Ok(())
 }
 
