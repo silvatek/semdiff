@@ -84,10 +84,45 @@ pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, S
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::write::header_document;
-    use super::{parse_changes, parse_preamble, write_fields};
+    use super::{parse_changes, parse_preamble, read_document, write_fields};
     use crate::change::{
         disambiguate_file, ChangeList, ConstantChanged, IdentifierRenamed, Scope, ScopeKind,
     };
+    use crate::filesystem::{FileSystem, MemoryFileSystem};
+    use std::path::Path;
+
+    /// A record check that prints the record when `needle` is absent.
+    #[track_caller]
+    fn assert_contains(record: &str, needle: &str) {
+        assert!(record.contains(needle), "{record}");
+    }
+
+    /// A record check that prints the record when `needle` is present.
+    #[track_caller]
+    fn assert_omits(record: &str, needle: &str) {
+        assert!(!record.contains(needle), "{record}");
+    }
+
+    /// The parser error, or `accepted` when the document was accepted.
+    #[track_caller]
+    fn rejection(error: Option<String>, accepted: &str) -> String {
+        match error {
+            Some(error) => error,
+            None => panic!("{accepted}"),
+        }
+    }
+
+    /// The text a failing check prints. A passing check prints nothing.
+    fn check_text(check: &dyn Fn()) -> Option<String> {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+        std::panic::set_hook(previous);
+        match result {
+            Ok(()) => None,
+            Err(payload) => Some(*payload.downcast::<String>().expect("text")),
+        }
+    }
 
     #[test]
     fn a_span_scope_round_trips_and_old_place_fields_are_ignored() {
@@ -116,23 +151,31 @@ changes:
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1(15-16)");
         assert_eq!(changes[1].scope().as_str(), "src/main.rs:1(19-20)");
         assert_eq!(changes[2].scope().as_str(), "src/main.rs:2");
-        assert!(matches!(
-            changes[0].scope().kind(),
-            ScopeKind::Span {
-                line: 1,
-                start: 15,
-                end: 16,
-                ..
-            }
-        ));
+        let is_span = |kind: &ScopeKind| {
+            matches!(
+                kind,
+                ScopeKind::Span {
+                    line: 1,
+                    start: 15,
+                    end: 16,
+                    ..
+                }
+            )
+        };
+        let is_lines = |kind: &ScopeKind| matches!(kind, ScopeKind::Lines { .. });
+        let span = changes[0].scope().kind();
+        let lines = changes[2].scope().kind();
+        assert!(is_span(span));
+        assert!(!is_span(lines));
         assert_eq!(changes[0].scope().start(), 1);
         assert_eq!(changes[0].scope().end(), 1);
-        assert!(matches!(changes[2].scope().kind(), ScopeKind::Lines { .. }));
+        assert!(is_lines(lines));
+        assert!(!is_lines(span));
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(!details.contains("occurrence"), "{details}");
-        assert!(!details.contains("position"), "{details}");
+        assert_omits(&details, "occurrence");
+        assert_omits(&details, "position");
 
         let with_old_fields = "\
 changes:
@@ -150,8 +193,8 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(!details.contains("occurrence"), "{details}");
-        assert!(!details.contains("position"), "{details}");
+        assert_omits(&details, "occurrence");
+        assert_omits(&details, "position");
     }
 
     #[test]
@@ -194,7 +237,7 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(!details.contains("position"), "{details}");
+        assert_omits(&details, "position");
 
         let with_position = "\
 changes:
@@ -211,7 +254,7 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(!details.contains("position"), "{details}");
+        assert_omits(&details, "position");
 
         let range = "\
 changes:
@@ -356,14 +399,14 @@ changes:
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
         if is_comment {
-            assert!(details.contains("isComment: true\n"), "{details}");
+            assert_contains(&details, "isComment: true\n");
         } else {
-            assert!(!details.contains("isComment"), "{details}");
+            assert_omits(&details, "isComment");
         }
         if is_whitespace {
-            assert!(details.contains("isWhitespace: true\n"), "{details}");
+            assert_contains(&details, "isWhitespace: true\n");
         } else {
-            assert!(!details.contains("isWhitespace"), "{details}");
+            assert_omits(&details, "isWhitespace");
         }
     }
 
@@ -382,11 +425,11 @@ changes:
 
     #[test]
     fn rejects_an_invalid_comment_flag() {
-        let message = match parse_changes(&line_change("line-added", "+1", "yes", "")) {
-            Err(message) => message,
-            Ok(_) => panic!("invalid isComment was accepted"),
-        };
-        assert!(message.contains("invalid isComment yes"), "{message}");
+        let message = rejection(
+            parse_changes(&line_change("line-added", "+1", "yes", "")).err(),
+            "invalid isComment was accepted",
+        );
+        assert_contains(&message, "invalid isComment yes");
     }
 
     #[test]
@@ -404,11 +447,11 @@ changes:
 
     #[test]
     fn rejects_an_invalid_whitespace_flag() {
-        let message = match parse_changes(&line_change("line-added", "+1", "", "yes")) {
-            Err(message) => message,
-            Ok(_) => panic!("invalid isWhitespace was accepted"),
-        };
-        assert!(message.contains("invalid isWhitespace yes"), "{message}");
+        let message = rejection(
+            parse_changes(&line_change("line-added", "+1", "", "yes")).err(),
+            "invalid isWhitespace was accepted",
+        );
+        assert_contains(&message, "invalid isWhitespace yes");
     }
 
     #[test]
@@ -436,10 +479,10 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("oldvalue: \"1\"\n"), "{details}");
-        assert!(details.contains("newvalue: \"42\"\n"), "{details}");
-        assert!(!details.contains("occurrence"), "{details}");
-        assert!(!details.contains("position"), "{details}");
+        assert_contains(&details, "oldvalue: \"1\"\n");
+        assert_contains(&details, "newvalue: \"42\"\n");
+        assert_omits(&details, "occurrence");
+        assert_omits(&details, "position");
 
         let invalid = "\
 changes:
@@ -450,11 +493,11 @@ changes:
       oldvalue: \"1a\"
       newvalue: \"42\"
 ";
-        let message = match parse_changes(invalid) {
-            Err(message) => message,
-            Ok(_) => panic!("invalid oldvalue was accepted"),
-        };
-        assert!(message.contains("invalid oldvalue 1a"), "{message}");
+        let message = rejection(
+            parse_changes(invalid).err(),
+            "invalid oldvalue was accepted",
+        );
+        assert_contains(&message, "invalid oldvalue 1a");
 
         let negative = "\
 changes:
@@ -468,7 +511,7 @@ changes:
         let changes = parse_changes(negative).expect("negative integer");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("oldvalue: \"-1\"\n"), "{details}");
+        assert_contains(&details, "oldvalue: \"-1\"\n");
 
         let operator = "\
 changes:
@@ -479,11 +522,8 @@ changes:
       oldvalue: \"--1\"
       newvalue: \"2\"
 ";
-        let message = match parse_changes(operator) {
-            Err(message) => message,
-            Ok(_) => panic!("--1 was accepted"),
-        };
-        assert!(message.contains("invalid oldvalue --1"), "{message}");
+        let message = rejection(parse_changes(operator).err(), "--1 was accepted");
+        assert_contains(&message, "invalid oldvalue --1");
 
         let boolean = "\
 changes:
@@ -497,8 +537,8 @@ changes:
         let changes = parse_changes(boolean).expect("boolean");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("oldvalue: \"true\"\n"), "{details}");
-        assert!(details.contains("newvalue: \"false\"\n"), "{details}");
+        assert_contains(&details, "oldvalue: \"true\"\n");
+        assert_contains(&details, "newvalue: \"false\"\n");
 
         let python = "\
 changes:
@@ -520,11 +560,8 @@ changes:
       oldvalue: \"true\"
       newvalue: \"false\"
 ";
-        let message = match parse_changes(c_name) {
-            Err(message) => message,
-            Ok(_) => panic!("a C boolean was accepted"),
-        };
-        assert!(message.contains("invalid oldvalue true"), "{message}");
+        let message = rejection(parse_changes(c_name).err(), "a C boolean was accepted");
+        assert_contains(&message, "invalid oldvalue true");
 
         let rust_python = "\
 changes:
@@ -535,11 +572,11 @@ changes:
       oldvalue: \"True\"
       newvalue: \"False\"
 ";
-        let message = match parse_changes(rust_python) {
-            Err(message) => message,
-            Ok(_) => panic!("True was accepted for Rust"),
-        };
-        assert!(message.contains("invalid oldvalue True"), "{message}");
+        let message = rejection(
+            parse_changes(rust_python).err(),
+            "True was accepted for Rust",
+        );
+        assert_contains(&message, "invalid oldvalue True");
     }
 
     #[test]
@@ -558,13 +595,10 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("oldtext: \"return None;\"\n"), "{details}");
-        assert!(
-            details.contains("newtext: \"return Ok(None);\"\n"),
-            "{details}"
-        );
-        assert!(!details.contains("occurrence"), "{details}");
-        assert!(!details.contains("position"), "{details}");
+        assert_contains(&details, "oldtext: \"return None;\"\n");
+        assert_contains(&details, "newtext: \"return Ok(None);\"\n");
+        assert_omits(&details, "occurrence");
+        assert_omits(&details, "position");
 
         let with_position = "\
 changes:
@@ -582,8 +616,8 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(!details.contains("occurrence"), "{details}");
-        assert!(!details.contains("position"), "{details}");
+        assert_omits(&details, "occurrence");
+        assert_omits(&details, "position");
 
         let range = "\
 changes:
@@ -620,11 +654,8 @@ changes:
       oldtext: \"\"
       newtext: \"Ok(\"
 ";
-        let message = match parse_changes(empty) {
-            Err(message) => message,
-            Ok(_) => panic!("empty old text was accepted"),
-        };
-        assert!(message.contains("missing old text"), "{message}");
+        let message = rejection(parse_changes(empty).err(), "empty old text was accepted");
+        assert_contains(&message, "missing old text");
     }
 
     #[test]
@@ -643,9 +674,9 @@ changes:
         assert_eq!(changes[0].scope(), "src/main.rs:2");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("new: 4\n"), "{details}");
-        assert!(details.contains("start: 0\n"), "{details}");
-        assert!(details.contains("text: \"    \"\n"), "{details}");
+        assert_contains(&details, "new: 4\n");
+        assert_contains(&details, "start: 0\n");
+        assert_contains(&details, "text: \"    \"\n");
 
         let removed = "\
 changes:
@@ -660,8 +691,8 @@ changes:
         assert_eq!(changes[0].kind(), "whitespace-removed");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("start: 4\n"), "{details}");
-        assert!(details.contains("count: 2\n"), "{details}");
+        assert_contains(&details, "start: 4\n");
+        assert_contains(&details, "count: 2\n");
 
         let tab = "\
 changes:
@@ -675,7 +706,7 @@ changes:
         let changes = parse_changes(tab).expect("tab");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("text: \"\\t\"\n"), "{details}");
+        assert_contains(&details, "text: \"\\t\"\n");
 
         let code = "\
 changes:
@@ -686,11 +717,8 @@ changes:
       start: 0
       text: \"let\"
 ";
-        let message = match parse_changes(code) {
-            Err(message) => message,
-            Ok(_) => panic!("code was accepted as whitespace"),
-        };
-        assert!(message.contains("invalid text let"), "{message}");
+        let message = rejection(parse_changes(code).err(), "code was accepted as whitespace");
+        assert_contains(&message, "invalid text let");
 
         let blank = "\
 changes:
@@ -701,11 +729,8 @@ changes:
       start: 0
       text: \"\"
 ";
-        let message = match parse_changes(blank) {
-            Err(message) => message,
-            Ok(_) => panic!("empty whitespace was accepted"),
-        };
-        assert!(message.contains("invalid text"), "{message}");
+        let message = rejection(parse_changes(blank).err(), "empty whitespace was accepted");
+        assert_contains(&message, "invalid text");
 
         let empty = "\
 changes:
@@ -716,11 +741,8 @@ changes:
       start: 0
       count: 0
 ";
-        let message = match parse_changes(empty) {
-            Err(message) => message,
-            Ok(_) => panic!("a count of zero was accepted"),
-        };
-        assert!(message.contains("invalid count 0"), "{message}");
+        let message = rejection(parse_changes(empty).err(), "a count of zero was accepted");
+        assert_contains(&message, "invalid count 0");
 
         let range = "\
 changes:
@@ -766,8 +788,8 @@ changes:
         let changes = parse_changes(document).expect("named block");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"fib\"\n"), "{details}");
+        assert_contains(&details, "category: \"function\"\n");
+        assert_contains(&details, "name: \"fib\"\n");
 
         let missing_category = "\
 changes:
@@ -780,11 +802,11 @@ changes:
       text: \"fn fib() {}\"
       name: \"fib\"
 ";
-        let message = match parse_changes(missing_category) {
-            Err(message) => message,
-            Ok(_) => panic!("missing category was accepted"),
-        };
-        assert!(message.contains("missing category"), "{message}");
+        let message = rejection(
+            parse_changes(missing_category).err(),
+            "missing category was accepted",
+        );
+        assert_contains(&message, "missing category");
 
         let unknown = "\
 changes:
@@ -798,11 +820,11 @@ changes:
       category: \"widget\"
       name: \"fib\"
 ";
-        let message = match parse_changes(unknown) {
-            Err(message) => message,
-            Ok(_) => panic!("unknown category was accepted"),
-        };
-        assert!(message.contains("invalid category widget"), "{message}");
+        let message = rejection(
+            parse_changes(unknown).err(),
+            "unknown category was accepted",
+        );
+        assert_contains(&message, "invalid category widget");
 
         let missing_name = "\
 changes:
@@ -815,11 +837,11 @@ changes:
       text: \"fn fib() {}\"
       category: \"function\"
 ";
-        let message = match parse_changes(missing_name) {
-            Err(message) => message,
-            Ok(_) => panic!("missing name was accepted"),
-        };
-        assert!(message.contains("missing name"), "{message}");
+        let message = rejection(
+            parse_changes(missing_name).err(),
+            "missing name was accepted",
+        );
+        assert_contains(&message, "missing name");
     }
 
     #[test]
@@ -842,9 +864,9 @@ changes:
         assert_eq!(changes[0].content().expect("content").file(), "src/main.rs");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert!(details.contains("lines: -1\n"), "{details}");
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"step\"\n"), "{details}");
+        assert_contains(&details, "lines: -1\n");
+        assert_contains(&details, "category: \"method\"\n");
+        assert_contains(&details, "name: \"step\"\n");
 
         let positive = "\
 changes:
@@ -858,14 +880,11 @@ changes:
       category: \"function\"
       name: \"fib\"
 ";
-        let message = match parse_changes(positive) {
-            Err(message) => message,
-            Ok(_) => panic!("a positive line count was accepted"),
-        };
-        assert!(
-            message.contains("named-block-removed has invalid lines +1"),
-            "{message}"
+        let message = rejection(
+            parse_changes(positive).err(),
+            "a positive line count was accepted",
         );
+        assert_contains(&message, "named-block-removed has invalid lines +1");
     }
 
     #[test]
@@ -896,10 +915,7 @@ changes:
     }
 
     fn preamble_error(document: &str) -> String {
-        match parse_preamble(document) {
-            Err(message) => message,
-            Ok(_) => panic!("the semdif was accepted"),
-        }
+        rejection(parse_preamble(document).err(), "the semdif was accepted")
     }
 
     fn opening(summary: &str, after: &str) -> String {
@@ -1035,10 +1051,7 @@ changes:
       contents: \"hi\"
       note: \"abc
 ";
-        let message = match parse_changes(document) {
-            Err(message) => message,
-            Ok(_) => panic!("a broken quote was accepted"),
-        };
+        let message = rejection(parse_changes(document).err(), "a broken quote was accepted");
         assert_eq!(message, "invalid quoted value: \"abc");
     }
 
@@ -1099,5 +1112,54 @@ notes:
         );
         let message = preamble_error(&document);
         assert_eq!(message, "unexpected section in semdif: notes:");
+    }
+
+    #[test]
+    fn a_failing_check_prints_the_record_it_was_given() {
+        let record = "oldvalue: \"1a\"\n";
+        assert_eq!(
+            check_text(&|| assert_contains(record, "newvalue")),
+            Some(record.to_string())
+        );
+        assert_eq!(check_text(&|| assert_contains(record, "oldvalue")), None);
+        assert_eq!(
+            check_text(&|| assert_omits(record, "oldvalue")),
+            Some(record.to_string())
+        );
+        assert_eq!(check_text(&|| assert_omits(record, "missing")), None);
+
+        let accepted = "the document was accepted";
+        let document = "\
+changes:
+  - type: constant-changed
+    scope: \"src/main.rs:2\"
+    details:
+      new: 2
+      oldvalue: \"1\"
+      newvalue: \"42\"
+";
+        assert_eq!(
+            check_text(&|| {
+                rejection(parse_changes(document).err(), accepted);
+            }),
+            Some(accepted.to_string())
+        );
+    }
+
+    #[test]
+    fn a_failed_read_is_the_filesystem_error() {
+        let fs = MemoryFileSystem::new();
+        let missing = "missing.semdiff";
+        assert_eq!(
+            read_document(&fs, missing).unwrap_err(),
+            fs.read_text(Path::new(missing)).unwrap_err().to_string()
+        );
+
+        let bad = "bad.semdiff";
+        fs.write(Path::new(bad), &[0xff]).unwrap();
+        assert_eq!(
+            read_document(&fs, bad).unwrap_err(),
+            fs.read_text(Path::new(bad)).unwrap_err().to_string()
+        );
     }
 }
