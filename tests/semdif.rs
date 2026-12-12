@@ -2,6 +2,7 @@
 
 use crate::filesystem::Tree;
 use crate::main::{run, run_with_stdin};
+use semdiff::{FileSystem, StdFileSystem};
 use std::fs;
 
 #[test]
@@ -414,4 +415,72 @@ summary:
   lines-removed: 2
 "
     );
+}
+
+#[test]
+fn a_comparison_reports_a_semdif_that_cannot_be_saved() {
+    let root = std::env::temp_dir().join(format!("semdiff-unwritable-{}", std::process::id()));
+    let left = root.join("left");
+    let right = root.join("right");
+    let output = root.join("out");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    fs::create_dir_all(&output).unwrap();
+
+    let left = left.to_str().unwrap();
+    let right = right.to_str().unwrap();
+    let output_path = output.to_str().unwrap();
+    let write_error = StdFileSystem::new()
+        .write(output.as_path(), b"")
+        .unwrap_err();
+    let command = run(&[left, right, output_path]);
+    let stdout = String::from_utf8(command.stdout).expect("stdout was not utf-8");
+    let stderr = String::from_utf8(command.stderr).expect("stderr was not utf-8");
+
+    assert_eq!(command.status.code(), Some(1));
+    assert_eq!(stdout, "");
+    assert_eq!(
+        stderr,
+        format!("cannot write {output_path}: {write_error}\n")
+    );
+    assert!(output.is_dir());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn apply_and_html_report_a_semdif_that_cannot_be_read() {
+    let root = std::env::temp_dir().join(format!("semdiff-unreadable-{}", std::process::id()));
+    let source = root.join("source");
+    let semdif = root.join("bad.semdiff");
+    let page = root.join("out.html");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("keep.txt"), b"keep\n").unwrap();
+    fs::write(&semdif, [0xff]).unwrap();
+
+    let read_error = StdFileSystem::new()
+        .read_text(semdif.as_path())
+        .unwrap_err()
+        .to_string();
+    let semdif_path = semdif.to_str().unwrap();
+    let source_path = source.to_str().unwrap();
+    let page_path = page.to_str().unwrap();
+
+    let applied = run(&["apply", semdif_path, source_path]);
+    let apply_stdout = String::from_utf8(applied.stdout).expect("stdout was not utf-8");
+    let apply_stderr = String::from_utf8(applied.stderr).expect("stderr was not utf-8");
+    assert_eq!(applied.status.code(), Some(1));
+    assert_eq!(apply_stdout, "");
+    assert_eq!(apply_stderr, format!("{read_error}\n"));
+    assert_eq!(fs::read(source.join("keep.txt")).unwrap(), b"keep\n");
+
+    let shown = run(&["html", semdif_path, page_path]);
+    let html_stdout = String::from_utf8(shown.stdout).expect("stdout was not utf-8");
+    let html_stderr = String::from_utf8(shown.stderr).expect("stderr was not utf-8");
+    assert_eq!(shown.status.code(), Some(1));
+    assert_eq!(html_stdout, "");
+    assert_eq!(html_stderr, format!("{read_error}\n"));
+    assert!(!page.exists());
+
+    let _ = fs::remove_dir_all(&root);
 }
