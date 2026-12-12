@@ -13,7 +13,7 @@ pub(crate) use preamble::{parse_preamble, Header, Preamble, Summary};
 #[cfg(test)]
 pub(crate) use write::write_fields;
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -29,8 +29,10 @@ pub(crate) fn document(changes: &ChangeList) -> String {
 /// Saves the semdif and lists the shared paths.
 ///
 /// The semdif is the command's result. The listing shows which files were eligible
-/// for comparison. A failure to save the semdif returns exit code 1. An output path
-/// of `-` writes the semdif to standard output and the listing to standard error.
+/// for comparison. A failure to save the semdif returns exit code 1. Every output
+/// path, including `-`, is written through the filesystem. The listing goes to
+/// standard error when the output is `-`, and to standard output otherwise, so
+/// a pipe stays a semdif.
 pub(crate) fn write_output(
     fs: &dyn FileSystem,
     output: &str,
@@ -38,23 +40,15 @@ pub(crate) fn write_output(
     differences: &Differences,
 ) -> ExitCode {
     let document = document(&differences.changes);
-    if output == crate::args::STANDARD_STREAM {
-        let mut stdout = io::stdout();
-        if let Err(error) = stdout
-            .write_all(document.as_bytes())
-            .and_then(|()| stdout.flush())
-        {
-            eprintln!("cannot write {output}: {error}");
-            return ExitCode::from(1);
-        }
-        report_comparison(&mut io::stderr(), sources, differences);
-        return ExitCode::SUCCESS;
-    }
     if let Err(error) = fs.write(Path::new(output), document.as_bytes()) {
         eprintln!("cannot write {output}: {error}");
         return ExitCode::from(1);
     }
-    report_comparison(&mut io::stdout(), sources, differences);
+    if output == crate::args::STANDARD_STREAM {
+        report_comparison(&mut io::stderr(), sources, differences);
+    } else {
+        report_comparison(&mut io::stdout(), sources, differences);
+    }
     ExitCode::SUCCESS
 }
 
@@ -77,17 +71,12 @@ fn utc_timestamp() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-/// The semdif text from a file, or from standard input when `path` is `-`.
+/// The semdif text at `path`.
 ///
-/// A path of `-` is the standard stream, so that path need not exist.
+/// The filesystem reads the bytes and decodes them as UTF-8. On the operating
+/// system's filesystem, a path of `-` is standard input, so that path need not
+/// exist.
 pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, String> {
-    if path == crate::args::STANDARD_STREAM {
-        let mut document = String::new();
-        io::stdin()
-            .read_to_string(&mut document)
-            .map_err(|error| format!("cannot read {path}: {error}"))?;
-        return Ok(document);
-    }
     Ok(fs.read_text(Path::new(path))?)
 }
 
