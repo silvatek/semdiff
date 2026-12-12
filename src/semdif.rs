@@ -12,7 +12,6 @@ pub(crate) use fields::SemdifFields;
 pub(crate) use preamble::{parse_preamble, Header, Preamble, Summary};
 #[cfg(test)]
 pub(crate) use write::write_fields;
-pub(crate) use write::BINARY_ENCODING;
 
 use std::io::{self, Read, Write};
 use std::path::Path;

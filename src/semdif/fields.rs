@@ -2,6 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
+use super::write::BINARY_ENCODING;
+
 /// The named details of one semdif record.
 ///
 /// Each name holds the text written for that detail. A missing name, or a
@@ -61,6 +66,22 @@ impl SemdifFields {
             lines.to_string()
         };
         self.set(key.to_string(), text);
+    }
+
+    /// Stores file bytes under `name`.
+    ///
+    /// Text is stored as text. Bytes that are not text are stored with the
+    /// binary encoding, and that encoding's name is stored under `encoding`,
+    /// because a semdif value is text and the original bytes still have to be
+    /// restored.
+    pub(crate) fn set_bytes(&mut self, name: &str, content: &[u8], encoding: &str) {
+        match std::str::from_utf8(content) {
+            Ok(text) => self.set_string(name, text),
+            Err(_) => {
+                self.set_string(encoding, BINARY_ENCODING);
+                self.set_string(name, &STANDARD.encode(content));
+            }
+        }
     }
 
     /// The text of one string detail.
@@ -128,6 +149,32 @@ impl SemdifFields {
             Ok(hex)
         } else {
             Err(format!("{kind} has invalid {key}"))
+        }
+    }
+
+    /// The file bytes stored under `name`.
+    ///
+    /// Text is the stored characters. When `encoding` names the binary
+    /// encoding, the stored text is decoded back to those bytes. Any other
+    /// encoding is rejected.
+    pub(crate) fn get_bytes(
+        &self,
+        name: &str,
+        encoding: &str,
+        kind: &str,
+    ) -> Result<Vec<u8>, String> {
+        let content = self.get_string(name, kind)?;
+        let stored = if self.contains(encoding) {
+            Some(self.get_string(encoding, kind)?)
+        } else {
+            None
+        };
+        match stored.as_deref() {
+            None => Ok(content.into_bytes()),
+            Some(BINARY_ENCODING) => STANDARD
+                .decode(content)
+                .map_err(|_| format!("{kind} {name} are not valid {BINARY_ENCODING}")),
+            Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
         }
     }
 
