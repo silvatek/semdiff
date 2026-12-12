@@ -2,12 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
-
 use crate::change::{Change, ChangeList};
 
-use super::fields::SemdifFields;
 use super::quote::yaml_string;
 use super::Summary;
 
@@ -95,21 +91,6 @@ const TEXT_ENCODING: &str = "utf-8";
 /// Bytes that are not text cannot sit in a YAML string, so a change stores them
 /// with this encoding. The same name is written on that change.
 pub(crate) const BINARY_ENCODING: &str = "base64";
-
-/// Stores one file's bytes as details.
-///
-/// Text stays as text. Bytes that are not text are stored with the binary
-/// encoding, because a semdif value is text, and the original bytes still
-/// have to be restored.
-pub(crate) fn store_contents(fields: &mut SemdifFields, contents: &[u8]) {
-    match std::str::from_utf8(contents) {
-        Ok(text) => fields.set_string("contents", text),
-        Err(_) => {
-            fields.set_string("encoding", BINARY_ENCODING);
-            fields.set_string("contents", &STANDARD.encode(contents));
-        }
-    }
-}
 
 /// The header that identifies a semdif file.
 ///

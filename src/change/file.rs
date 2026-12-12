@@ -11,7 +11,7 @@ use super::{
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
-use crate::semdif::{store_contents, SemdifFields, BINARY_ENCODING};
+use crate::semdif::{SemdifFields, BINARY_ENCODING};
 
 /// A file moved to a new path without a content change.
 ///
@@ -240,14 +240,29 @@ pub(crate) struct FileAdded {
 impl FileAdded {
     /// The added file recorded in a semdif.
     ///
-    /// `path` and `hash` are that record's details. `contents` holds the file
-    /// bytes, decoded when the record stores an encoding.
+    /// `path`, `hash`, `contents`, and `encoding` are that record's details.
+    /// `encoding` is present when `contents` is not stored as text.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let path = fields.get_string("path", "file-added")?;
+        let hash = fields.get_hash("hash", "file-added")?;
+        let contents = fields.get_string("contents", "file-added")?;
+        let encoding = if fields.contains("encoding") {
+            Some(fields.get_string("encoding", "file-added")?)
+        } else {
+            None
+        };
+        let contents = match encoding.as_deref() {
+            None => contents.into_bytes(),
+            Some(BINARY_ENCODING) => STANDARD
+                .decode(contents)
+                .map_err(|_| format!("file-added contents are not valid {BINARY_ENCODING}"))?,
+            Some(other) => return Err(format!("file-added has unsupported encoding {other}")),
+        };
         Ok(Self {
             scope,
-            path: fields.get_string("path", "file-added")?,
-            hash: fields.get_hash("hash", "file-added")?,
-            contents: stored_bytes(&fields, "file-added")?,
+            path,
+            hash,
+            contents,
         })
     }
 }
@@ -257,7 +272,13 @@ impl Change for FileAdded {
         let mut fields = SemdifFields::new();
         fields.set_string("path", &self.path);
         fields.set_string("hash", &self.hash);
-        store_contents(&mut fields, &self.contents);
+        match std::str::from_utf8(&self.contents) {
+            Ok(contents) => fields.set_string("contents", contents),
+            Err(_) => {
+                fields.set_string("encoding", BINARY_ENCODING);
+                fields.set_string("contents", &STANDARD.encode(&self.contents));
+            }
+        }
         fields
     }
 
@@ -368,14 +389,26 @@ impl FileChanged {
 
     /// The changed file recorded in a semdif.
     ///
-    /// `old` and `new` are the hashes. A replacement has `contents` instead,
-    /// decoded when the record stores an encoding.
+    /// `old` and `new` are the hashes. A replacement records `contents`
+    /// instead, and `encoding` when `contents` is not stored as text.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
         if fields.contains("contents") {
-            return Ok(Self::contents(
-                scope,
-                stored_bytes(&fields, "file-changed")?,
-            ));
+            let contents = fields.get_string("contents", "file-changed")?;
+            let encoding = if fields.contains("encoding") {
+                Some(fields.get_string("encoding", "file-changed")?)
+            } else {
+                None
+            };
+            let contents = match encoding.as_deref() {
+                None => contents.into_bytes(),
+                Some(BINARY_ENCODING) => STANDARD.decode(contents).map_err(|_| {
+                    format!("file-changed contents are not valid {BINARY_ENCODING}")
+                })?,
+                Some(other) => {
+                    return Err(format!("file-changed has unsupported encoding {other}"))
+                }
+            };
+            return Ok(Self::contents(scope, contents));
         }
         Ok(Self::hashes(
             scope,
@@ -393,7 +426,15 @@ impl Change for FileChanged {
                 fields.set_string("old", &hashes.old_hash);
                 fields.set_string("new", &hashes.new_hash);
             }
-            FileChangedBody::Contents(contents) => store_contents(&mut fields, &contents.0),
+            FileChangedBody::Contents(FileContents(contents)) => {
+                match std::str::from_utf8(contents) {
+                    Ok(contents) => fields.set_string("contents", contents),
+                    Err(_) => {
+                        fields.set_string("encoding", BINARY_ENCODING);
+                        fields.set_string("contents", &STANDARD.encode(contents));
+                    }
+                }
+            }
         }
         fields
     }
@@ -456,25 +497,5 @@ impl Digest for FileHashes {
 impl Replacement for FileContents {
     fn bytes(&self) -> &[u8] {
         &self.0
-    }
-}
-
-/// The bytes recorded for a file, restored from the semdif value.
-///
-/// Text is stored directly. Encoded bytes are decoded so the file can be written
-/// back unchanged.
-fn stored_bytes(fields: &SemdifFields, kind: &str) -> Result<Vec<u8>, String> {
-    let contents = fields.get_string("contents", kind)?;
-    let encoding = if fields.contains("encoding") {
-        Some(fields.get_string("encoding", kind)?)
-    } else {
-        None
-    };
-    match encoding.as_deref() {
-        None => Ok(contents.into_bytes()),
-        Some(BINARY_ENCODING) => STANDARD
-            .decode(contents)
-            .map_err(|_| format!("{kind} contents are not valid {BINARY_ENCODING}")),
-        Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
     }
 }
