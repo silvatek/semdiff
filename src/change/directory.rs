@@ -44,9 +44,35 @@ impl DirectoryChange {
             change: Deleted,
         }
     }
+
+    /// The added directory recorded in a semdif.
+    ///
+    /// `path` is that record's detail.
+    pub(crate) fn from_added(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self::added(
+            scope,
+            fields.get_string("path", "directory-added")?,
+        ))
+    }
+
+    /// The deleted directory recorded in a semdif.
+    ///
+    /// `path` is that record's detail.
+    pub(crate) fn from_deleted(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self::deleted(
+            scope,
+            fields.get_string("path", "directory-deleted")?,
+        ))
+    }
 }
 
 impl Change for DirectoryChange {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("path", &self.path);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         match self.change {
             Added => "directory-added",
@@ -78,12 +104,6 @@ impl Change for DirectoryChange {
             Deleted => Some(self),
             Added => None,
         }
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_string("path", &self.path);
-        fields
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
