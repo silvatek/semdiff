@@ -76,6 +76,25 @@ Attach `/tmp/testcode.html` to the pull request. A reviewer opens that page to s
 
 Either command failing means the branch is not ready. Fix the branch and run both commands again.
 
+## Coverage report
+
+`scripts/coverage.sh` regenerates the coverage report. It requires cargo-llvm-cov 0.6.16. One run writes `coverage-annotated.html`, `coverage.html`, and `coverage-source/` under the output directory. The default output directory is `target/coverage`, which is gitignored. There is no checked-in report.
+
+When Steve asks to refresh the report, check out `origin/main`. The report is of main, not of a feature branch. Run the script, then replace the project-store pages with the three outputs.
+
+```bash
+git fetch origin main
+git checkout origin/main
+scripts/coverage.sh
+store=/cursor/stores/bc-d6d34fbd-f7aa-4506-8d6b-596e7b4c42f3/docs
+rm -rf "$store/coverage-source"
+cp target/coverage/coverage.html "$store/coverage.html"
+cp target/coverage/coverage-annotated.html "$store/coverage-annotated.html"
+cp -a target/coverage/coverage-source "$store/coverage-source"
+```
+
+Do not change product code. Do not open a pull request for the report. Report the line, function, and region totals, the commit, and the annotated page path.
+
 ## Scope of a change
 
 `docs/uncaptured-changes.md` records which gaps are fixed, still to do, deferred, or left as they are. Honor the status column. A `Leave` row stays as it is. A `Fix later` row waits.
