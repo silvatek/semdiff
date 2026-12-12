@@ -78,7 +78,7 @@ Either command failing means the branch is not ready. Fix the branch and run bot
 
 ## Coverage report
 
-`scripts/coverage.sh` regenerates the coverage report. It requires cargo-llvm-cov 0.6.16. One run writes `coverage-annotated.html`, `coverage.html`, and `coverage-source/` under the output directory. The default output directory is `target/coverage`, which is gitignored. There is no checked-in report.
+`scripts/coverage.sh` regenerates the coverage report. It requires cargo-llvm-cov 0.6.16. A refresh uses the nightly compiler. Nightly must be installed on the machine that runs the script. One run writes `coverage-annotated.html`, `coverage.html`, and `coverage-source/` under the output directory. The default output directory is `target/coverage`, which is gitignored. There is no checked-in report.
 
 When Steve asks to refresh the report, check out `origin/main`. The report is of main, not of a feature branch. Run the script, then replace the project-store pages with the three outputs.
 
