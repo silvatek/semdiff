@@ -1,6 +1,6 @@
 //! The change records read from a semdif file.
 
-use std::collections::BTreeMap;
+use super::fields::SemdifFields;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -55,7 +55,7 @@ pub(crate) fn parse_changes(document: &str) -> Result<ChangeList, String> {
 struct PartialChange {
     scope: String,
     kind: String,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 }
 
 impl PartialChange {
@@ -63,7 +63,7 @@ impl PartialChange {
         let mut record = Self {
             scope: String::new(),
             kind: String::new(),
-            fields: BTreeMap::new(),
+            fields: SemdifFields::new(),
         };
         record.read(text)?;
         Ok(record)
@@ -118,18 +118,18 @@ impl PartialChange {
     }
 }
 
-type Parser = fn(&mut ChangeList, Scope, BTreeMap<String, String>) -> Result<(), String>;
+type Parser = fn(&mut ChangeList, Scope, SemdifFields) -> Result<(), String>;
 
 fn parse_file_renamed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(FileRenamed {
         scope,
-        from: required(&fields, "from", "file-renamed")?,
-        to: required(&fields, "to", "file-renamed")?,
-        hash: required_hash(&fields, "hash", "file-renamed")?,
+        from: fields.required("from", "file-renamed")?,
+        to: fields.required("to", "file-renamed")?,
+        hash: fields.required_hash("hash", "file-renamed")?,
     });
     Ok(())
 }
@@ -137,13 +137,13 @@ fn parse_file_renamed(
 fn parse_file_moved(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(FileMoved {
         scope,
-        from: required(&fields, "from", "file-moved")?,
-        to: required(&fields, "to", "file-moved")?,
-        hash: required_hash(&fields, "hash", "file-moved")?,
+        from: fields.required("from", "file-moved")?,
+        to: fields.required("to", "file-moved")?,
+        hash: fields.required_hash("hash", "file-moved")?,
     });
     Ok(())
 }
@@ -151,12 +151,12 @@ fn parse_file_moved(
 fn parse_file_deleted(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(FileDeleted {
         scope,
-        path: required(&fields, "path", "file-deleted")?,
-        hash: required_hash(&fields, "hash", "file-deleted")?,
+        path: fields.required("path", "file-deleted")?,
+        hash: fields.required_hash("hash", "file-deleted")?,
     });
     Ok(())
 }
@@ -164,12 +164,12 @@ fn parse_file_deleted(
 fn parse_file_added(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(FileAdded {
         scope,
-        path: required(&fields, "path", "file-added")?,
-        hash: required_hash(&fields, "hash", "file-added")?,
+        path: fields.required("path", "file-added")?,
+        hash: fields.required_hash("hash", "file-added")?,
         contents: stored_bytes(&fields, "file-added")?,
     });
     Ok(())
@@ -178,17 +178,17 @@ fn parse_file_added(
 fn parse_line_added(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = required(&fields, "text", "line-added")?;
+    let text = fields.required("text", "line-added")?;
     expect_added_lines(&fields, &text, "line-added")?;
     changes.add(LineAdded::new(
         scope,
-        required_line(&fields, "old", "line-added")?,
-        required_line(&fields, "new", "line-added")?,
+        fields.required_line("old", "line-added")?,
+        fields.required_line("new", "line-added")?,
         text,
-        comment_flag(&fields, "line-added")?,
-        whitespace_flag(&fields, "line-added")?,
+        fields.comment_flag("line-added")?,
+        fields.whitespace_flag("line-added")?,
     ));
     Ok(())
 }
@@ -196,14 +196,14 @@ fn parse_line_added(
 fn parse_named_block_added(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = required(&fields, "text", "named-block-added")?;
+    let text = fields.required("text", "named-block-added")?;
     expect_added_lines(&fields, &text, "named-block-added")?;
     changes.add(NamedBlockAdded::new(
         scope,
-        required_line(&fields, "old", "named-block-added")?,
-        required_line(&fields, "new", "named-block-added")?,
+        fields.required_line("old", "named-block-added")?,
+        fields.required_line("new", "named-block-added")?,
         text,
         required_category(&fields, "named-block-added")?,
         required_name(&fields, "named-block-added")?,
@@ -214,15 +214,15 @@ fn parse_named_block_added(
 fn parse_named_block_removed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = required_line(&fields, "old", "named-block-removed")?;
-    let text = required(&fields, "text", "named-block-removed")?;
+    let old = fields.required_line("old", "named-block-removed")?;
+    let text = fields.required("text", "named-block-removed")?;
     expect_removed_lines(&fields, old, &text, "named-block-removed")?;
     changes.add(NamedBlockRemoved::new(
         scope,
         old,
-        required_line(&fields, "new", "named-block-removed")?,
+        fields.required_line("new", "named-block-removed")?,
         text,
         required_category(&fields, "named-block-removed")?,
         required_name(&fields, "named-block-removed")?,
@@ -234,29 +234,26 @@ fn parse_named_block_removed(
 ///
 /// The value has to be one of the categories every dialect shares. A missing
 /// or unknown category is rejected.
-fn required_category(
-    fields: &BTreeMap<String, String>,
-    kind: &str,
-) -> Result<BlockCategory, String> {
-    let text = required(fields, "category", kind)?;
+fn required_category(fields: &SemdifFields, kind: &str) -> Result<BlockCategory, String> {
+    let text = fields.required("category", kind)?;
     BlockCategory::parse(&text).ok_or_else(|| format!("{kind} has invalid category {text}"))
 }
 
 fn parse_line_removed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = required_line(&fields, "old", "line-removed")?;
-    let text = required(&fields, "text", "line-removed")?;
+    let old = fields.required_line("old", "line-removed")?;
+    let text = fields.required("text", "line-removed")?;
     expect_removed_lines(&fields, old, &text, "line-removed")?;
     changes.add(LineRemoved::new(
         scope,
         old,
-        required_line(&fields, "new", "line-removed")?,
+        fields.required_line("new", "line-removed")?,
         text,
-        comment_flag(&fields, "line-removed")?,
-        whitespace_flag(&fields, "line-removed")?,
+        fields.comment_flag("line-removed")?,
+        fields.whitespace_flag("line-removed")?,
     ));
     Ok(())
 }
@@ -264,17 +261,17 @@ fn parse_line_removed(
 fn parse_line_modified(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = required(&fields, "text", "line-modified")?;
+    let text = fields.required("text", "line-modified")?;
     expect_modified_lines(&fields)?;
     changes.add(LineModified::new(
         scope,
-        required_line(&fields, "old", "line-modified")?,
-        required_line(&fields, "new", "line-modified")?,
+        fields.required_line("old", "line-modified")?,
+        fields.required_line("new", "line-modified")?,
         text,
-        comment_flag(&fields, "line-modified")?,
-        whitespace_flag(&fields, "line-modified")?,
+        fields.comment_flag("line-modified")?,
+        fields.whitespace_flag("line-modified")?,
     ));
     Ok(())
 }
@@ -282,13 +279,13 @@ fn parse_line_modified(
 fn parse_identifier_renamed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(IdentifierRenamed::recorded(
         scope,
-        optional_line(&fields, "new", "identifier-renamed")?,
-        required(&fields, "oldname", "identifier-renamed")?,
-        required(&fields, "newname", "identifier-renamed")?,
+        fields.optional_line("new", "identifier-renamed")?,
+        fields.required("oldname", "identifier-renamed")?,
+        fields.required("newname", "identifier-renamed")?,
         None,
     ));
     Ok(())
@@ -297,13 +294,13 @@ fn parse_identifier_renamed(
 fn parse_import_moved(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(ImportMoved::recorded(
         scope,
-        optional_line(&fields, "new", "import-moved")?,
-        required(&fields, "oldPath", "import-moved")?,
-        required(&fields, "newPath", "import-moved")?,
+        fields.optional_line("new", "import-moved")?,
+        fields.required("oldPath", "import-moved")?,
+        fields.required("newPath", "import-moved")?,
     ));
     Ok(())
 }
@@ -311,10 +308,10 @@ fn parse_import_moved(
 fn parse_constant_changed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_value = required(&fields, "oldvalue", "constant-changed")?;
-    let new_value = required(&fields, "newvalue", "constant-changed")?;
+    let old_value = fields.required("oldvalue", "constant-changed")?;
+    let new_value = fields.required("newvalue", "constant-changed")?;
     if !constant_pair(scope.path(), &old_value, &new_value) {
         if !constant_value(scope.path(), &old_value) {
             return Err(format!("constant-changed has invalid oldvalue {old_value}"));
@@ -323,7 +320,7 @@ fn parse_constant_changed(
     }
     changes.add(ConstantChanged::new(
         scope,
-        required_line(&fields, "new", "constant-changed")?,
+        fields.required_line("new", "constant-changed")?,
         old_value,
         new_value,
     ));
@@ -333,10 +330,10 @@ fn parse_constant_changed(
 fn parse_expression_changed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_text = required(&fields, "oldtext", "expression-changed")?;
-    let new_text = required(&fields, "newtext", "expression-changed")?;
+    let old_text = fields.required("oldtext", "expression-changed")?;
+    let new_text = fields.required("newtext", "expression-changed")?;
     if old_text.is_empty() {
         return Err("expression-changed is missing old text".to_string());
     }
@@ -345,7 +342,7 @@ fn parse_expression_changed(
     }
     changes.add(ExpressionChanged::new(
         scope,
-        required_line(&fields, "new", "expression-changed")?,
+        fields.required_line("new", "expression-changed")?,
         old_text,
         new_text,
     ));
@@ -355,10 +352,10 @@ fn parse_expression_changed(
 fn parse_word_changed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let original_text = required(&fields, "originaltext", "word-changed")?;
-    let updated_text = required(&fields, "updatedtext", "word-changed")?;
+    let original_text = fields.required("originaltext", "word-changed")?;
+    let updated_text = fields.required("updatedtext", "word-changed")?;
     if original_text.is_empty() || updated_text.is_empty() {
         return Err("word-changed is missing a word".to_string());
     }
@@ -367,11 +364,11 @@ fn parse_word_changed(
     }
     changes.add(WordChanged::new(
         scope,
-        required_line(&fields, "new", "word-changed")?,
+        fields.required_line("new", "word-changed")?,
         original_text,
         updated_text,
-        recorded_flag(&fields, "word-changed", "inString")?,
-        recorded_flag(&fields, "word-changed", "inComment")?,
+        fields.recorded_flag("word-changed", "inString")?,
+        fields.recorded_flag("word-changed", "inComment")?,
     ));
     Ok(())
 }
@@ -379,16 +376,16 @@ fn parse_word_changed(
 fn parse_whitespace_added(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = required(&fields, "text", "whitespace-added")?;
+    let text = fields.required("text", "whitespace-added")?;
     if text.is_empty() || !only_ascii_blank(&text) {
         return Err(format!("whitespace-added has invalid text {text}"));
     }
     changes.add(WhitespaceAdded::new(
         scope,
-        required_line(&fields, "new", "whitespace-added")?,
-        required_offset(&fields, "start", "whitespace-added")?,
+        fields.required_line("new", "whitespace-added")?,
+        fields.required_offset("start", "whitespace-added")?,
         text,
     ));
     Ok(())
@@ -397,32 +394,19 @@ fn parse_whitespace_added(
 fn parse_whitespace_removed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    let count = required_offset(&fields, "count", "whitespace-removed")?;
+    let count = fields.required_offset("count", "whitespace-removed")?;
     if count == 0 {
         return Err("whitespace-removed has invalid count 0".to_string());
     }
     changes.add(WhitespaceRemoved::new(
         scope,
-        required_line(&fields, "new", "whitespace-removed")?,
-        required_offset(&fields, "start", "whitespace-removed")?,
+        fields.required_line("new", "whitespace-removed")?,
+        fields.required_offset("start", "whitespace-removed")?,
         count,
     ));
     Ok(())
-}
-
-/// A byte offset recorded on a span.
-///
-/// Zero is the start of the line. A value that is not a whole number is rejected.
-fn required_offset(
-    fields: &BTreeMap<String, String>,
-    key: &str,
-    kind: &str,
-) -> Result<usize, String> {
-    let text = required(fields, key, kind)?;
-    text.parse::<usize>()
-        .map_err(|_| format!("{kind} has invalid {key} {text}"))
 }
 
 /// Whether both values are integers, or both are boolean spellings for `path`.
@@ -441,11 +425,11 @@ fn constant_value(path: &str, text: &str) -> bool {
 fn parse_directory_added(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(DirectoryChange::added(
         scope,
-        required(&fields, "path", "directory-added")?,
+        fields.required("path", "directory-added")?,
     ));
     Ok(())
 }
@@ -453,11 +437,11 @@ fn parse_directory_added(
 fn parse_directory_deleted(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
     changes.add(DirectoryChange::deleted(
         scope,
-        required(&fields, "path", "directory-deleted")?,
+        fields.required("path", "directory-deleted")?,
     ));
     Ok(())
 }
@@ -469,9 +453,9 @@ fn parse_directory_deleted(
 fn file_changed(
     changes: &mut ChangeList,
     scope: Scope,
-    fields: BTreeMap<String, String>,
+    fields: SemdifFields,
 ) -> Result<(), String> {
-    if fields.contains_key("contents") {
+    if fields.contains("contents") {
         changes.add(FileChanged::contents(
             scope,
             stored_bytes(&fields, "file-changed")?,
@@ -480,34 +464,19 @@ fn file_changed(
     }
     changes.add(FileChanged::hashes(
         scope,
-        required_hash(&fields, "old", "file-changed")?,
-        required_hash(&fields, "new", "file-changed")?,
+        fields.required_hash("old", "file-changed")?,
+        fields.required_hash("new", "file-changed")?,
     ));
     Ok(())
-}
-
-/// A SHA-256 hex digest recorded on a change.
-fn required_hash(
-    fields: &BTreeMap<String, String>,
-    key: &str,
-    kind: &str,
-) -> Result<String, String> {
-    let text = required(fields, key, kind)?;
-    let hex = text.to_ascii_lowercase();
-    if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        Ok(hex)
-    } else {
-        Err(format!("{kind} has invalid {key}"))
-    }
 }
 
 /// The bytes recorded for a file, restored from the semdif value.
 ///
 /// Text is stored directly. Encoded bytes are decoded so the file can be written
 /// back unchanged.
-fn stored_bytes(fields: &BTreeMap<String, String>, kind: &str) -> Result<Vec<u8>, String> {
-    let contents = required(fields, "contents", kind)?;
-    match fields.get("encoding").map(String::as_str) {
+fn stored_bytes(fields: &SemdifFields, kind: &str) -> Result<Vec<u8>, String> {
+    let contents = fields.required("contents", kind)?;
+    match fields.get("encoding") {
         None => Ok(contents.into_bytes()),
         Some(BINARY_ENCODING) => STANDARD
             .decode(contents)
@@ -521,7 +490,7 @@ fn stored_bytes(fields: &BTreeMap<String, String>, kind: &str) -> Result<Vec<u8>
 /// `lines: -1` removes one line. `lines: -2` removes two. The text holds
 /// that many lines. `kind` is `line-removed` or `named-block-removed`.
 fn expect_removed_lines(
-    fields: &BTreeMap<String, String>,
+    fields: &SemdifFields,
     old: usize,
     text: &str,
     kind: &str,
@@ -542,11 +511,7 @@ fn expect_removed_lines(
 }
 
 /// Checks that an addition's `lines` is the positive count of lines in `text`.
-fn expect_added_lines(
-    fields: &BTreeMap<String, String>,
-    text: &str,
-    kind: &str,
-) -> Result<(), String> {
+fn expect_added_lines(fields: &SemdifFields, text: &str, kind: &str) -> Result<(), String> {
     let lines = required_lines(fields, kind)?;
     if lines <= 0 || text.split('\n').count() != lines as usize {
         return Err(invalid_lines(kind, fields));
@@ -558,8 +523,8 @@ fn expect_added_lines(
 ///
 /// The name is the identifier that follows the dialect's keyword. An empty
 /// name is rejected so apply is not asked to replay a block that has none.
-fn required_name(fields: &BTreeMap<String, String>, kind: &str) -> Result<String, String> {
-    let name = required(fields, "name", kind)?;
+fn required_name(fields: &SemdifFields, kind: &str) -> Result<String, String> {
+    let name = fields.required("name", kind)?;
     if name.is_empty() {
         return Err(format!("{kind} has invalid name"));
     }
@@ -570,7 +535,7 @@ fn required_name(fields: &BTreeMap<String, String>, kind: &str) -> Result<String
 ///
 /// The text holds the replacement lines. Several updated lines are still `+0`,
 /// because a modification does not change how many lines the file has.
-fn expect_modified_lines(fields: &BTreeMap<String, String>) -> Result<(), String> {
+fn expect_modified_lines(fields: &SemdifFields) -> Result<(), String> {
     let lines = required_lines(fields, "line-modified")?;
     if lines != 0 {
         return Err(invalid_lines("line-modified", fields));
@@ -578,88 +543,15 @@ fn expect_modified_lines(fields: &BTreeMap<String, String>) -> Result<(), String
     Ok(())
 }
 
-fn required_lines(fields: &BTreeMap<String, String>, kind: &str) -> Result<isize, String> {
-    let text = required(fields, "lines", kind)?;
+fn required_lines(fields: &SemdifFields, kind: &str) -> Result<isize, String> {
+    let text = fields.required("lines", kind)?;
     text.parse::<isize>()
         .map_err(|_| format!("{kind} has invalid lines {text}"))
 }
 
-fn invalid_lines(kind: &str, fields: &BTreeMap<String, String>) -> String {
+fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
     match fields.get("lines") {
         Some(text) => format!("{kind} has invalid lines {text}"),
         None => format!("{kind} is missing lines"),
     }
-}
-
-/// The `isComment` detail on a line change.
-///
-/// A full-line comment sets `true`. The attribute is left out when the change
-/// is not a comment, so a missing value is false. An explicit `false` is the
-/// same. Any other value is rejected.
-fn comment_flag(fields: &BTreeMap<String, String>, kind: &str) -> Result<bool, String> {
-    recorded_flag(fields, kind, "isComment")
-}
-
-/// The `isWhitespace` detail on a line change.
-///
-/// Insignificant whitespace sets `true`. The attribute is left out when the
-/// change is not whitespace, so a missing value is false. An explicit `false`
-/// is the same. Any other value is rejected. This is separate from
-/// `isComment`, and a line may carry both.
-fn whitespace_flag(fields: &BTreeMap<String, String>, kind: &str) -> Result<bool, String> {
-    recorded_flag(fields, kind, "isWhitespace")
-}
-
-/// A boolean detail that defaults to false.
-///
-/// Missing and `false` are false. `true` is true. Any other value is rejected.
-fn recorded_flag(
-    fields: &BTreeMap<String, String>,
-    kind: &str,
-    name: &str,
-) -> Result<bool, String> {
-    match fields.get(name).map(String::as_str) {
-        None | Some("false") => Ok(false),
-        Some("true") => Ok(true),
-        Some(other) => Err(format!("{kind} has invalid {name} {other}")),
-    }
-}
-
-/// A 1-based line number when the record includes one.
-///
-/// A missing field is none. A value that is not a line number is rejected.
-fn optional_line(
-    fields: &BTreeMap<String, String>,
-    key: &str,
-    kind: &str,
-) -> Result<Option<usize>, String> {
-    if !fields.contains_key(key) {
-        return Ok(None);
-    }
-    required_line(fields, key, kind).map(Some)
-}
-
-/// A 1-based line number recorded for a line change.
-fn required_line(
-    fields: &BTreeMap<String, String>,
-    key: &str,
-    kind: &str,
-) -> Result<usize, String> {
-    let text = required(fields, key, kind)?;
-    match text.parse::<usize>() {
-        Ok(line) if line >= 1 => Ok(line),
-        _ => Err(format!("{kind} has invalid {key} {text}")),
-    }
-}
-
-/// One detail that a change kind requires.
-pub(super) fn required(
-    fields: &BTreeMap<String, String>,
-    key: &str,
-    kind: &str,
-) -> Result<String, String> {
-    fields
-        .get(key)
-        .cloned()
-        .ok_or_else(|| format!("{kind} is missing {key}"))
 }

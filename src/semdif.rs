@@ -2,6 +2,7 @@
 //! change records.
 
 mod changes;
+mod fields;
 mod preamble;
 mod quote;
 mod write;
