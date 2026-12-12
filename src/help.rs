@@ -315,6 +315,7 @@ pub(crate) fn print_help() {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{details_by_language, details_for, help_text, DEFAULT_LANGUAGE, DETAILS_EN, USAGE};
 

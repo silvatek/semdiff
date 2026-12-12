@@ -350,6 +350,7 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{is_boolean, is_integer, replace_boolean, replace_integer};
 

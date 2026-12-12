@@ -504,6 +504,7 @@ pub(crate) enum BlockEdge {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{
         dialect_for_path, BlockCategory, ANSI_C, BLOCK_CATEGORIES, GO, JAVA, JAVASCRIPT, PYTHON,

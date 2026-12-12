@@ -841,6 +841,7 @@ pub(crate) fn before_line_comment<'a>(mark: &str, line: &'a str) -> &'a str {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{
         character_is_escaped, characters_acceptor, directive_at, find_changed_spans, keyword_at,

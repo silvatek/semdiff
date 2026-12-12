@@ -673,6 +673,7 @@ fn is_identifier_character(character: char) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::classify_spans;
     use crate::change::{Change, Scope};

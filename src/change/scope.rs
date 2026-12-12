@@ -473,6 +473,7 @@ fn lines_scope_error(scope: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{
         is_lines, parse_block, parse_directory, parse_file, parse_lines, Scope, ScopeKind,

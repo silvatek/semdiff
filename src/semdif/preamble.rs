@@ -177,6 +177,7 @@ fn required_count(fields: &SemdifFields, key: &str) -> Result<usize, String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::parse_preamble;
 

@@ -261,6 +261,7 @@ fn common_line_count(left: &[String], right: &[String]) -> usize {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::common_line_proportion;
 

@@ -2599,6 +2599,7 @@ fn directory_occurrences_covered(
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{
         merge_identifier_files, merge_identifier_spans, merge_import_files, merge_import_spans,
