@@ -2,13 +2,16 @@
 
 use std::path::Path;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
 use super::{
     applied_with_its_file, AddedFile, Change, ChangeLevel, Content, Digest, Replacement, Scope,
 };
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
-use crate::semdif::{store_contents, SemdifFields};
+use crate::semdif::{store_contents, SemdifFields, BINARY_ENCODING};
 
 /// A file moved to a new path without a content change.
 ///
@@ -21,7 +24,29 @@ pub(crate) struct FileRenamed {
     pub(crate) hash: String,
 }
 
+impl FileRenamed {
+    /// The renamed file recorded in a semdif.
+    ///
+    /// `from`, `to`, and `hash` are that record's details.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self {
+            scope,
+            from: fields.get_string("from", "file-renamed")?,
+            to: fields.get_string("to", "file-renamed")?,
+            hash: fields.get_hash("hash", "file-renamed")?,
+        })
+    }
+}
+
 impl Change for FileRenamed {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("from", &self.from);
+        fields.set_string("to", &self.to);
+        fields.set_string("hash", &self.hash);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "file-renamed"
     }
@@ -40,10 +65,6 @@ impl Change for FileRenamed {
 
     fn sort_key(&self) -> (&str, &str) {
         (&self.from, &self.to)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        path_fields(&self.from, &self.to, &self.hash)
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -75,7 +96,29 @@ pub(crate) struct FileMoved {
     pub(crate) hash: String,
 }
 
+impl FileMoved {
+    /// The moved file recorded in a semdif.
+    ///
+    /// `from`, `to`, and `hash` are that record's details.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self {
+            scope,
+            from: fields.get_string("from", "file-moved")?,
+            to: fields.get_string("to", "file-moved")?,
+            hash: fields.get_hash("hash", "file-moved")?,
+        })
+    }
+}
+
 impl Change for FileMoved {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("from", &self.from);
+        fields.set_string("to", &self.to);
+        fields.set_string("hash", &self.hash);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "file-moved"
     }
@@ -98,10 +141,6 @@ impl Change for FileMoved {
 
     fn file_move(&self) -> Option<&FileMoved> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        path_fields(&self.from, &self.to, &self.hash)
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -130,7 +169,27 @@ pub(crate) struct FileDeleted {
     pub(crate) hash: String,
 }
 
+impl FileDeleted {
+    /// The deleted file recorded in a semdif.
+    ///
+    /// `path` and `hash` are that record's details.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self {
+            scope,
+            path: fields.get_string("path", "file-deleted")?,
+            hash: fields.get_hash("hash", "file-deleted")?,
+        })
+    }
+}
+
 impl Change for FileDeleted {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("path", &self.path);
+        fields.set_string("hash", &self.hash);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "file-deleted"
     }
@@ -149,13 +208,6 @@ impl Change for FileDeleted {
 
     fn sort_key(&self) -> (&str, &str) {
         (&self.path, "")
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_string("path", &self.path);
-        fields.set_string("hash", &self.hash);
-        fields
     }
 
     fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -185,7 +237,30 @@ pub(crate) struct FileAdded {
     pub(crate) contents: Vec<u8>,
 }
 
+impl FileAdded {
+    /// The added file recorded in a semdif.
+    ///
+    /// `path` and `hash` are that record's details. `contents` holds the file
+    /// bytes, decoded when the record stores an encoding.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self {
+            scope,
+            path: fields.get_string("path", "file-added")?,
+            hash: fields.get_hash("hash", "file-added")?,
+            contents: stored_bytes(&fields, "file-added")?,
+        })
+    }
+}
+
 impl Change for FileAdded {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("path", &self.path);
+        fields.set_string("hash", &self.hash);
+        store_contents(&mut fields, &self.contents);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "file-added"
     }
@@ -210,14 +285,6 @@ impl Change for FileAdded {
         Some(self)
     }
 
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_string("path", &self.path);
-        fields.set_string("hash", &self.hash);
-        store_contents(&mut fields, &self.contents);
-        fields
-    }
-
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         let path = path_inside(source, &self.path)?;
         require_recorded_hash(&path, &self.contents, &self.hash)
@@ -237,15 +304,6 @@ impl AddedFile for FileAdded {
     fn path(&self) -> &str {
         &self.path
     }
-}
-
-/// The path details of a rename or a move.
-fn path_fields(from: &str, to: &str, hash: &str) -> SemdifFields {
-    let mut fields = SemdifFields::new();
-    fields.set_string("from", from);
-    fields.set_string("to", to);
-    fields.set_string("hash", hash);
-    fields
 }
 
 /// Rejects a tree edit whose bytes are not the recorded SHA-256.
@@ -307,9 +365,39 @@ impl FileChanged {
             body: FileChangedBody::Contents(FileContents(contents)),
         }
     }
+
+    /// The changed file recorded in a semdif.
+    ///
+    /// `old` and `new` are the hashes. A replacement has `contents` instead,
+    /// decoded when the record stores an encoding.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        if fields.contains("contents") {
+            return Ok(Self::contents(
+                scope,
+                stored_bytes(&fields, "file-changed")?,
+            ));
+        }
+        Ok(Self::hashes(
+            scope,
+            fields.get_hash("old", "file-changed")?,
+            fields.get_hash("new", "file-changed")?,
+        ))
+    }
 }
 
 impl Change for FileChanged {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        match &self.body {
+            FileChangedBody::Hashes(hashes) => {
+                fields.set_string("old", &hashes.old_hash);
+                fields.set_string("new", &hashes.new_hash);
+            }
+            FileChangedBody::Contents(contents) => store_contents(&mut fields, &contents.0),
+        }
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "file-changed"
     }
@@ -344,18 +432,6 @@ impl Change for FileChanged {
         }
     }
 
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        match &self.body {
-            FileChangedBody::Hashes(hashes) => {
-                fields.set_string("old", &hashes.old_hash);
-                fields.set_string("new", &hashes.new_hash);
-            }
-            FileChangedBody::Contents(contents) => store_contents(&mut fields, &contents.0),
-        }
-        fields
-    }
-
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         applied_with_its_file(self.kind())
     }
@@ -380,5 +456,25 @@ impl Digest for FileHashes {
 impl Replacement for FileContents {
     fn bytes(&self) -> &[u8] {
         &self.0
+    }
+}
+
+/// The bytes recorded for a file, restored from the semdif value.
+///
+/// Text is stored directly. Encoded bytes are decoded so the file can be written
+/// back unchanged.
+fn stored_bytes(fields: &SemdifFields, kind: &str) -> Result<Vec<u8>, String> {
+    let contents = fields.get_string("contents", kind)?;
+    let encoding = if fields.contains("encoding") {
+        Some(fields.get_string("encoding", kind)?)
+    } else {
+        None
+    };
+    match encoding.as_deref() {
+        None => Ok(contents.into_bytes()),
+        Some(BINARY_ENCODING) => STANDARD
+            .decode(contents)
+            .map_err(|_| format!("{kind} contents are not valid {BINARY_ENCODING}")),
+        Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
     }
 }

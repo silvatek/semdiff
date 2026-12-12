@@ -94,7 +94,7 @@ const TEXT_ENCODING: &str = "utf-8";
 ///
 /// Bytes that are not text cannot sit in a YAML string, so a change stores them
 /// with this encoding. The same name is written on that change.
-pub(super) const BINARY_ENCODING: &str = "base64";
+pub(crate) const BINARY_ENCODING: &str = "base64";
 
 /// Stores one file's bytes as details.
 ///

@@ -2,11 +2,6 @@
 
 use super::fields::SemdifFields;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
-
-use super::write::BINARY_ENCODING;
-
 use crate::change::{
     ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded, FileChanged,
     FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
@@ -124,12 +119,7 @@ fn parse_file_renamed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(FileRenamed {
-        scope,
-        from: fields.get_string("from", "file-renamed")?,
-        to: fields.get_string("to", "file-renamed")?,
-        hash: fields.get_hash("hash", "file-renamed")?,
-    });
+    changes.add(FileRenamed::from(scope, fields)?);
     Ok(())
 }
 
@@ -138,12 +128,7 @@ fn parse_file_moved(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(FileMoved {
-        scope,
-        from: fields.get_string("from", "file-moved")?,
-        to: fields.get_string("to", "file-moved")?,
-        hash: fields.get_hash("hash", "file-moved")?,
-    });
+    changes.add(FileMoved::from(scope, fields)?);
     Ok(())
 }
 
@@ -152,11 +137,7 @@ fn parse_file_deleted(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(FileDeleted {
-        scope,
-        path: fields.get_string("path", "file-deleted")?,
-        hash: fields.get_hash("hash", "file-deleted")?,
-    });
+    changes.add(FileDeleted::from(scope, fields)?);
     Ok(())
 }
 
@@ -165,12 +146,7 @@ fn parse_file_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(FileAdded {
-        scope,
-        path: fields.get_string("path", "file-added")?,
-        hash: fields.get_hash("hash", "file-added")?,
-        contents: stored_bytes(&fields, "file-added")?,
-    });
+    changes.add(FileAdded::from(scope, fields)?);
     Ok(())
 }
 
@@ -445,48 +421,13 @@ fn parse_directory_deleted(
     Ok(())
 }
 
-/// A `file-changed` change: the old and new hashes, or bytes that replace the file.
-///
-/// The file path is the change's scope. Hashes are `old` and `new`. A
-/// replacement has `contents` instead. Both are the same change type.
 fn file_changed(
     changes: &mut ChangeList,
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    if fields.contains("contents") {
-        changes.add(FileChanged::contents(
-            scope,
-            stored_bytes(&fields, "file-changed")?,
-        ));
-        return Ok(());
-    }
-    changes.add(FileChanged::hashes(
-        scope,
-        fields.get_hash("old", "file-changed")?,
-        fields.get_hash("new", "file-changed")?,
-    ));
+    changes.add(FileChanged::from(scope, fields)?);
     Ok(())
-}
-
-/// The bytes recorded for a file, restored from the semdif value.
-///
-/// Text is stored directly. Encoded bytes are decoded so the file can be written
-/// back unchanged.
-fn stored_bytes(fields: &SemdifFields, kind: &str) -> Result<Vec<u8>, String> {
-    let contents = fields.get_string("contents", kind)?;
-    let encoding = if fields.contains("encoding") {
-        Some(fields.get_string("encoding", kind)?)
-    } else {
-        None
-    };
-    match encoding.as_deref() {
-        None => Ok(contents.into_bytes()),
-        Some(BINARY_ENCODING) => STANDARD
-            .decode(contents)
-            .map_err(|_| format!("{kind} contents are not valid {BINARY_ENCODING}")),
-        Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
-    }
 }
 
 /// Checks that a removal's `lines` is the negative count of lines in `text`.
