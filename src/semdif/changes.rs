@@ -113,11 +113,53 @@ impl PartialChange {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::parse_changes;
+    use super::SemdifFields;
+    use crate::change::{FileDeleted, FileMoved, FileRenamed, Scope};
 
     fn rejected(document: &str) -> String {
         match parse_changes(document) {
             Err(message) => message,
             Ok(_) => panic!("the changes were accepted"),
+        }
+    }
+
+    /// One change record, with the detail lines written under it.
+    ///
+    /// A line is the text the semdif shows for that detail, including its quotes.
+    fn record(kind: &str, lines: &[&str]) -> String {
+        let mut document = format!("changes:\n  - type: {kind}\n    scope: \".\"\n");
+        for line in lines {
+            document.push_str("    ");
+            document.push_str(line);
+            document.push('\n');
+        }
+        document
+    }
+
+    /// The details a file record reads, still in the form the semdif stores.
+    ///
+    /// Each value is the text after the name. Quotes stay in that text.
+    fn details(pairs: &[(&str, &str)]) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        for (key, value) in pairs {
+            fields.set((*key).to_string(), (*value).to_string());
+        }
+        fields
+    }
+
+    /// The error from reading one file record's stored details.
+    fn rejected_details(kind: &str, pairs: &[(&str, &str)]) -> String {
+        let fields = details(pairs);
+        let scope = Scope::global();
+        let parsed = match kind {
+            "file-renamed" => FileRenamed::from(scope, fields),
+            "file-moved" => FileMoved::from(scope, fields),
+            "file-deleted" => FileDeleted::from(scope, fields),
+            _ => panic!("unexpected kind {kind}"),
+        };
+        match parsed {
+            Err(message) => message,
+            Ok(_) => panic!("{kind} was accepted"),
         }
     }
 
@@ -274,6 +316,122 @@ changes:
         ];
         for (document, message) in cases {
             assert_eq!(rejected(document), message);
+        }
+    }
+
+    #[test]
+    fn a_file_record_rejects_a_missing_or_malformed_detail() {
+        let hash = "a".repeat(64);
+        let bad_hash = "z".repeat(64);
+        let old = format!("old: \"{hash}\"");
+        let valid_hash = format!("hash: \"{hash}\"");
+        let invalid_hash = format!("hash: \"{bad_hash}\"");
+        let invalid_new = format!("new: \"{bad_hash}\"");
+        let cases = [
+            (
+                record("file-renamed", &["from: \"old.txt\""]),
+                "file-renamed is missing to",
+            ),
+            (
+                record(
+                    "file-renamed",
+                    &["from: \"old.txt\"", "to: \"new.txt\"", &invalid_hash],
+                ),
+                "file-renamed has invalid hash",
+            ),
+            (
+                record("file-moved", &["to: \"new.txt\""]),
+                "file-moved is missing from",
+            ),
+            (
+                record("file-moved", &["from: \"old.txt\""]),
+                "file-moved is missing to",
+            ),
+            (record("file-deleted", &[]), "file-deleted is missing path"),
+            (
+                record("file-added", &["path: \"new.txt\""]),
+                "file-added is missing hash",
+            ),
+            (
+                record("file-added", &["path: \"new.txt\"", &invalid_hash]),
+                "file-added has invalid hash",
+            ),
+            (
+                record(
+                    "file-added",
+                    &[
+                        "path: \"new.txt\"",
+                        &valid_hash,
+                        "contents: \"hi\"",
+                        "encoding: \"rot13\"",
+                    ],
+                ),
+                "file-added has unsupported encoding rot13",
+            ),
+            (
+                record(
+                    "file-added",
+                    &[
+                        "path: \"new.txt\"",
+                        &valid_hash,
+                        "contents: \"!!!\"",
+                        "encoding: \"base64\"",
+                    ],
+                ),
+                "file-added contents are not valid base64",
+            ),
+            (
+                record("file-changed", &["contents: \"hi\"", "encoding: \"rot13\""]),
+                "file-changed has unsupported encoding rot13",
+            ),
+            (
+                record(
+                    "file-changed",
+                    &["contents: \"!!!\"", "encoding: \"base64\""],
+                ),
+                "file-changed contents are not valid base64",
+            ),
+            (
+                record("file-changed", &[&old]),
+                "file-changed is missing new",
+            ),
+            (
+                record("file-changed", &[&old, &invalid_new]),
+                "file-changed has invalid new",
+            ),
+        ];
+        for (document, message) in cases {
+            assert_eq!(rejected(&document), message);
+        }
+    }
+
+    #[test]
+    fn a_broken_quote_on_a_file_detail_is_rejected() {
+        let quoted = "\"old.txt\"";
+        let cases: &[(&str, &[(&str, &str)], &str)] = &[
+            (
+                "file-renamed",
+                &[("from", quoted), ("to", "\"to-broken")],
+                "invalid quoted value: \"to-broken",
+            ),
+            (
+                "file-moved",
+                &[("from", "\"from-broken")],
+                "invalid quoted value: \"from-broken",
+            ),
+            (
+                "file-moved",
+                &[("from", quoted), ("to", "\"to-broken")],
+                "invalid quoted value: \"to-broken",
+            ),
+            (
+                "file-deleted",
+                &[("path", "\"path-broken")],
+                "invalid quoted value: \"path-broken",
+            ),
+        ];
+        for (kind, pairs, message) in cases {
+            assert_eq!(rejected_details(kind, pairs), *message);
         }
     }
 }
