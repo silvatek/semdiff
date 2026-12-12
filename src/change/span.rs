@@ -35,7 +35,7 @@ use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::text_ranges;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 use crate::filesystem::FileSystem;
-use crate::semdif::{write_detail, write_plain};
+use crate::semdif::SemdifFields;
 use crate::Strings;
 
 /// An identifier rename on one or more old lines, or across the files in a directory.
@@ -136,12 +136,14 @@ impl Change for IdentifierRenamed {
         lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
-    fn write_details(&self, document: &mut String) {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            write_plain(document, "new", &new_line.to_string());
+            fields.set_line("new", new_line);
         }
-        write_detail(document, "oldname", &self.oldname);
-        write_detail(document, "newname", &self.newname);
+        fields.set_string("oldname", &self.oldname);
+        fields.set_string("newname", &self.newname);
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -468,12 +470,14 @@ impl Change for ImportMoved {
         lines_of(&self.scope).map(|_| self as &dyn Content)
     }
 
-    fn write_details(&self, document: &mut String) {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            write_plain(document, "new", &new_line.to_string());
+            fields.set_line("new", new_line);
         }
-        write_detail(document, "oldPath", &self.old_path);
-        write_detail(document, "newPath", &self.new_path);
+        fields.set_string("oldPath", &self.old_path);
+        fields.set_string("newPath", &self.new_path);
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -828,10 +832,12 @@ impl Change for ConstantChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_detail(document, "oldvalue", &self.old_value);
-        write_detail(document, "newvalue", &self.new_value);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldvalue", &self.old_value);
+        fields.set_string("newvalue", &self.new_value);
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1013,10 +1019,12 @@ impl Change for ExpressionChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_detail(document, "oldtext", &self.old_text);
-        write_detail(document, "newtext", &self.new_text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldtext", &self.old_text);
+        fields.set_string("newtext", &self.new_text);
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1200,16 +1208,18 @@ impl Change for WordChanged {
         Ok(Some(vec![(start, end)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        write_plain(document, "new", &self.updated_line.to_string());
-        write_detail(document, "originaltext", &self.original_text);
-        write_detail(document, "updatedtext", &self.updated_text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.updated_line);
+        fields.set_string("originaltext", &self.original_text);
+        fields.set_string("updatedtext", &self.updated_text);
         if self.in_string {
-            write_plain(document, "inString", "true");
+            fields.set_boolean("inString", true);
         }
         if self.in_comment {
-            write_plain(document, "inComment", "true");
+            fields.set_boolean("inComment", true);
         }
+        fields
     }
 
     fn spans(&self) -> usize {
@@ -1277,9 +1287,12 @@ struct WhitespacePlace {
 }
 
 impl WhitespacePlace {
-    fn write(&self, document: &mut String) {
-        write_plain(document, "new", &self.new_line.to_string());
-        write_plain(document, "start", &self.start.to_string());
+    /// The new line and the character where the span starts.
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.new_line);
+        fields.set_number("start", self.start);
+        fields
     }
 
     /// The old line this span edits.
@@ -1386,9 +1399,10 @@ impl Change for WhitespaceAdded {
         Ok(Some(vec![(at, at)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        self.place.write(document);
-        write_detail(document, "text", &self.text);
+    fn fields(&self) -> SemdifFields {
+        let mut fields = self.place.fields();
+        fields.set_string("text", &self.text);
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1523,9 +1537,10 @@ impl Change for WhitespaceRemoved {
         Ok(Some(vec![(from, to)]))
     }
 
-    fn write_details(&self, document: &mut String) {
-        self.place.write(document);
-        write_plain(document, "count", &self.count.to_string());
+    fn fields(&self) -> SemdifFields {
+        let mut fields = self.place.fields();
+        fields.set_number("count", self.count);
+        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

@@ -135,7 +135,7 @@ fn read_fields(lines: &mut SemdifLines<'_>, section: &str) -> Result<SemdifField
 
 /// Stores one field, rejecting a second copy of the same name.
 fn store_field(fields: &mut SemdifFields, text: &str, section: &str) -> Result<(), String> {
-    let (key, value) = super::quote::field(text)?;
+    let (key, value) = super::quote::written_field(text)?;
     if fields.contains(&key) {
         return Err(format!("{section} has duplicate {key}"));
     }
@@ -146,11 +146,11 @@ fn store_field(fields: &mut SemdifFields, text: &str, section: &str) -> Result<(
 /// The header recorded at the top of the semdif.
 fn header_from(fields: &SemdifFields) -> Result<Header, String> {
     Ok(Header {
-        semdiff: fields.required("semdiff", "header")?,
-        timestamp: fields.required("timestamp", "header")?,
-        hash: fields.required("hash", "header")?,
-        text_encoding: fields.required("text-encoding", "header")?,
-        binary_encoding: fields.required("binary-encoding", "header")?,
+        semdiff: fields.get_string("semdiff", "header")?,
+        timestamp: fields.get_string("timestamp", "header")?,
+        hash: fields.get_string("hash", "header")?,
+        text_encoding: fields.get_string("text-encoding", "header")?,
+        binary_encoding: fields.get_string("binary-encoding", "header")?,
     })
 }
 
@@ -168,7 +168,7 @@ fn summary_from(fields: &SemdifFields) -> Result<Summary, String> {
 
 /// One summary count.
 fn required_count(fields: &SemdifFields, key: &str) -> Result<usize, String> {
-    let text = fields.required(key, "summary")?;
+    let text = fields.get_string(key, "summary")?;
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(format!("summary has invalid {key} {text}"));
     }

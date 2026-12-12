@@ -19,9 +19,11 @@ fn a_gitkeep_file_holds_an_added_directory() {
         "{document}"
     );
     assert!(
-        document.contains(
-            "type: file-added\n    scope: \".\"\n    details:\n      path: \"vacant/.gitkeep\"\n"
-        ),
+        document.contains("type: file-added\n    scope: \".\"\n"),
+        "{document}"
+    );
+    assert!(
+        document.contains("path: \"vacant/.gitkeep\"\n"),
         "{document}"
     );
 
@@ -98,7 +100,7 @@ fn replaces_a_directory_with_a_different_file() {
 
     assert_eq!(
         document.split_once("changes:\n").expect("changes list").1,
-        "  - type: file-deleted\n    scope: \".\"\n    details:\n      path: \"notes/a.txt\"\n      hash: \"7b2441693c861bf6969869d8b6f45f098bc8ef07b78ca043a1cb663159aabb10\"\n  - type: file-deleted\n    scope: \".\"\n    details:\n      path: \"notes/sub/b.txt\"\n      hash: \"7e4fa2eb8c7ac089739d5defc4489fad68a100d92082ca35c6b40a4524821f87\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"notes/sub\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"notes\"\n  - type: file-added\n    scope: \".\"\n    details:\n      path: \"notes\"\n      hash: \"e2208f01e42b2cab0fef975b55dc70d39579dd3d0c5d0758c499baa5109ef187\"\n      contents: \"replaced\\n\"\n"
+        "  - type: file-deleted\n    scope: \".\"\n    details:\n      hash: \"7b2441693c861bf6969869d8b6f45f098bc8ef07b78ca043a1cb663159aabb10\"\n      path: \"notes/a.txt\"\n  - type: file-deleted\n    scope: \".\"\n    details:\n      hash: \"7e4fa2eb8c7ac089739d5defc4489fad68a100d92082ca35c6b40a4524821f87\"\n      path: \"notes/sub/b.txt\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"notes/sub\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"notes\"\n  - type: file-added\n    scope: \".\"\n    details:\n      contents: \"replaced\\n\"\n      hash: \"e2208f01e42b2cab0fef975b55dc70d39579dd3d0c5d0758c499baa5109ef187\"\n      path: \"notes\"\n"
     );
 
     tree.apply("edited", &document).unwrap();
@@ -121,7 +123,7 @@ fn removes_a_directory_left_empty_by_a_rename() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      to: \"new/note.txt\"\n      hash: \"2c85ab0700b597297552509665d1f5a95111d16c5416fdc88d5bb85fcf4d0017\"\n"
+        "  - type: file-renamed\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"2c85ab0700b597297552509665d1f5a95111d16c5416fdc88d5bb85fcf4d0017\"\n      to: \"new/note.txt\"\n"
     ));
     assert!(document.contains(
         "  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"

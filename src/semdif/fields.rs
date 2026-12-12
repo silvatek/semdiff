@@ -6,109 +6,153 @@ use std::collections::BTreeMap;
 ///
 /// Each name holds the text written for that detail. A missing name, or a
 /// value that is not the shape the record requires, is rejected.
-pub(super) struct SemdifFields {
+pub(crate) struct SemdifFields {
     values: BTreeMap<String, String>,
 }
 
 impl SemdifFields {
     /// An empty set of details.
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
         }
     }
 
-    /// Stores one named detail.
+    /// Stores the text written for one detail.
     ///
-    /// A later detail with the same name replaces the earlier one.
+    /// That text is what the semdif shows after the name. A later detail with
+    /// the same name replaces the earlier one.
     pub(super) fn set(&mut self, key: String, value: String) {
         self.values.insert(key, value);
     }
 
-    /// Whether this record names `key`.
-    pub(super) fn contains(&self, key: &str) -> bool {
-        self.values.contains_key(key)
+    /// Stores one string as the quoted text the semdif shows.
+    pub(crate) fn set_string(&mut self, key: &str, value: &str) {
+        self.set(key.to_string(), super::quote::yaml_string(value));
     }
 
-    /// The text stored for `key`, when the record has that name.
-    pub(super) fn get(&self, key: &str) -> Option<&str> {
-        self.values.get(key).map(String::as_str)
+    /// Stores one flag as `true` or `false`.
+    pub(crate) fn set_boolean(&mut self, key: &str, value: bool) {
+        self.set(key.to_string(), value.to_string());
     }
 
-    /// One detail that the record requires.
-    pub(super) fn required(&self, key: &str, kind: &str) -> Result<String, String> {
-        self.values
-            .get(key)
-            .cloned()
-            .ok_or_else(|| format!("{kind} is missing {key}"))
+    /// Stores one whole number as digits.
+    ///
+    /// Zero is `0`.
+    pub(crate) fn set_number(&mut self, key: &str, value: usize) {
+        self.set(key.to_string(), value.to_string());
     }
 
-    /// A boolean detail that defaults to false.
+    /// Stores one 1-based line number as digits.
+    pub(crate) fn set_line(&mut self, key: &str, line: usize) {
+        self.set_number(key, line);
+    }
+
+    /// Stores a line count as the semdif shows it.
+    ///
+    /// A positive count has a plus sign. Zero is `+0`. A negative count is the
+    /// number of lines removed.
+    pub(crate) fn set_lines(&mut self, key: &str, lines: isize) {
+        let text = if lines > 0 {
+            format!("+{lines}")
+        } else if lines == 0 {
+            "+0".to_string()
+        } else {
+            lines.to_string()
+        };
+        self.set(key.to_string(), text);
+    }
+
+    /// The text of one string detail.
+    ///
+    /// Quotes and escapes are removed. A missing name is rejected.
+    pub(super) fn get_string(&self, key: &str, kind: &str) -> Result<String, String> {
+        let raw = self.written(key, kind)?;
+        super::quote::unquote(raw)
+    }
+
+    /// A flag that defaults to false.
     ///
     /// Missing and `false` are false. `true` is true. Any other value is rejected.
-    pub(super) fn recorded_flag(&self, kind: &str, name: &str) -> Result<bool, String> {
-        match self.get(name) {
-            None | Some("false") => Ok(false),
-            Some("true") => Ok(true),
-            Some(other) => Err(format!("{kind} has invalid {name} {other}")),
+    /// A full-line comment and insignificant whitespace use this, and a line may
+    /// carry both. A word in a string or a comment uses it too.
+    pub(super) fn get_boolean(&self, key: &str, kind: &str) -> Result<bool, String> {
+        let Some(raw) = self.values.get(key) else {
+            return Ok(false);
+        };
+        match super::quote::unquote(raw)?.as_str() {
+            "false" => Ok(false),
+            "true" => Ok(true),
+            other => Err(format!("{kind} has invalid {key} {other}")),
         }
     }
 
-    /// The `isComment` detail on a line change.
-    ///
-    /// A full-line comment sets `true`. The attribute is left out when the change
-    /// is not a comment, so a missing value is false. An explicit `false` is the
-    /// same. Any other value is rejected.
-    pub(super) fn comment_flag(&self, kind: &str) -> Result<bool, String> {
-        self.recorded_flag(kind, "isComment")
+    /// A whole number, including zero.
+    pub(super) fn get_number(&self, key: &str, kind: &str) -> Result<usize, String> {
+        let text = self.logical(key, kind)?;
+        text.parse::<usize>()
+            .map_err(|_| format!("{kind} has invalid {key} {text}"))
     }
 
-    /// The `isWhitespace` detail on a line change.
-    ///
-    /// Insignificant whitespace sets `true`. The attribute is left out when the
-    /// change is not whitespace, so a missing value is false. An explicit `false`
-    /// is the same. Any other value is rejected. This is separate from
-    /// `isComment`, and a line may carry both.
-    pub(super) fn whitespace_flag(&self, kind: &str) -> Result<bool, String> {
-        self.recorded_flag(kind, "isWhitespace")
-    }
-
-    /// A 1-based line number when the record includes one.
-    ///
-    /// A missing field is none. A value that is not a line number is rejected.
-    pub(super) fn optional_line(&self, key: &str, kind: &str) -> Result<Option<usize>, String> {
-        if !self.contains(key) {
-            return Ok(None);
-        }
-        self.required_line(key, kind).map(Some)
-    }
-
-    /// A 1-based line number recorded for a line change.
-    pub(super) fn required_line(&self, key: &str, kind: &str) -> Result<usize, String> {
-        let text = self.required(key, kind)?;
+    /// A 1-based line number.
+    pub(super) fn get_line(&self, key: &str, kind: &str) -> Result<usize, String> {
+        let text = self.logical(key, kind)?;
         match text.parse::<usize>() {
             Ok(line) if line >= 1 => Ok(line),
             _ => Err(format!("{kind} has invalid {key} {text}")),
         }
     }
 
-    /// A byte offset recorded on a span.
+    /// A 1-based line number when the record includes one.
     ///
-    /// Zero is the start of the line. A value that is not a whole number is rejected.
-    pub(super) fn required_offset(&self, key: &str, kind: &str) -> Result<usize, String> {
-        let text = self.required(key, kind)?;
-        text.parse::<usize>()
+    /// A missing field is none. A value that is not a line number is rejected.
+    pub(super) fn get_optional_line(&self, key: &str, kind: &str) -> Result<Option<usize>, String> {
+        if !self.contains(key) {
+            return Ok(None);
+        }
+        self.get_line(key, kind).map(Some)
+    }
+
+    /// A line count, written with a plus sign when it is not negative.
+    pub(super) fn get_lines(&self, key: &str, kind: &str) -> Result<isize, String> {
+        let text = self.logical(key, kind)?;
+        text.parse::<isize>()
             .map_err(|_| format!("{kind} has invalid {key} {text}"))
     }
 
-    /// A SHA-256 hex digest recorded on a change.
-    pub(super) fn required_hash(&self, key: &str, kind: &str) -> Result<String, String> {
-        let text = self.required(key, kind)?;
+    /// A SHA-256 hex digest stored as a string.
+    pub(super) fn get_hash(&self, key: &str, kind: &str) -> Result<String, String> {
+        let text = self.get_string(key, kind)?;
         let hex = text.to_ascii_lowercase();
         if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             Ok(hex)
         } else {
             Err(format!("{kind} has invalid {key}"))
         }
+    }
+
+    /// The text written for `key`, when the record has that name.
+    fn written(&self, key: &str, kind: &str) -> Result<&str, String> {
+        self.values
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("{kind} is missing {key}"))
+    }
+
+    /// The detail text with quotes and escapes removed.
+    fn logical(&self, key: &str, kind: &str) -> Result<String, String> {
+        super::quote::unquote(self.written(key, kind)?)
+    }
+
+    /// Each stored name and the text written for it.
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.values
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+    }
+
+    /// Whether this record names `key`.
+    pub(super) fn contains(&self, key: &str) -> bool {
+        self.values.contains_key(key)
     }
 }

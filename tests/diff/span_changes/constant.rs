@@ -14,13 +14,13 @@ fn repeated_constants_name_their_characters() {
 
     assert!(
         document.contains(
-            "  - type: constant-changed\n    scope: \"src/main.rs:2(15-16)\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n"
+            "  - type: constant-changed\n    scope: \"src/main.rs:2(15-16)\"\n    details:\n      new: 2\n      newvalue: \"3\"\n      oldvalue: \"1\"\n"
         ),
         "{document}"
     );
     assert!(
         document.contains(
-            "  - type: constant-changed\n    scope: \"src/main.rs:2(19-20)\"\n    details:\n      new: 2\n      oldvalue: \"2\"\n      newvalue: \"4\"\n"
+            "  - type: constant-changed\n    scope: \"src/main.rs:2(19-20)\"\n    details:\n      new: 2\n      newvalue: \"4\"\n      oldvalue: \"2\"\n"
         ),
         "{document}"
     );

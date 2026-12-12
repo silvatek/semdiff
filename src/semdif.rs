@@ -8,8 +8,11 @@ mod quote;
 mod write;
 
 pub(crate) use changes::parse_changes;
+pub(crate) use fields::SemdifFields;
 pub(crate) use preamble::{parse_preamble, Header, Preamble, Summary};
-pub(crate) use write::{write_detail, write_file_contents, write_plain};
+pub(crate) use write::store_contents;
+#[cfg(test)]
+pub(crate) use write::write_fields;
 
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -92,7 +95,7 @@ pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, S
 #[cfg(test)]
 mod tests {
     use super::write::header_document;
-    use super::{parse_changes, parse_preamble};
+    use super::{parse_changes, parse_preamble, write_fields};
     use crate::change::{
         disambiguate_file, ChangeList, ConstantChanged, IdentifierRenamed, Scope, ScopeKind,
     };
@@ -138,7 +141,7 @@ changes:
         assert!(matches!(changes[2].scope().kind(), ScopeKind::Lines { .. }));
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(!details.contains("occurrence"), "{details}");
         assert!(!details.contains("position"), "{details}");
 
@@ -157,7 +160,7 @@ changes:
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(!details.contains("occurrence"), "{details}");
         assert!(!details.contains("position"), "{details}");
     }
@@ -201,7 +204,7 @@ changes:
         let changes = parse_changes(document).expect("rename");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(!details.contains("position"), "{details}");
 
         let with_position = "\
@@ -218,7 +221,7 @@ changes:
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:1");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(!details.contains("position"), "{details}");
 
         let range = "\
@@ -362,7 +365,7 @@ changes:
         assert_eq!(line.is_comment(), is_comment);
         assert_eq!(line.is_whitespace(), is_whitespace);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         if is_comment {
             assert!(details.contains("isComment: true\n"), "{details}");
         } else {
@@ -443,7 +446,7 @@ changes:
         assert_eq!(changes[0].kind(), "constant-changed");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("oldvalue: \"1\"\n"), "{details}");
         assert!(details.contains("newvalue: \"42\"\n"), "{details}");
         assert!(!details.contains("occurrence"), "{details}");
@@ -475,7 +478,7 @@ changes:
 ";
         let changes = parse_changes(negative).expect("negative integer");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("oldvalue: \"-1\"\n"), "{details}");
 
         let operator = "\
@@ -504,7 +507,7 @@ changes:
 ";
         let changes = parse_changes(boolean).expect("boolean");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("oldvalue: \"true\"\n"), "{details}");
         assert!(details.contains("newvalue: \"false\"\n"), "{details}");
 
@@ -565,7 +568,7 @@ changes:
         assert_eq!(changes[0].kind(), "expression-changed");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("oldtext: \"return None;\"\n"), "{details}");
         assert!(
             details.contains("newtext: \"return Ok(None);\"\n"),
@@ -589,7 +592,7 @@ changes:
         assert_eq!(changes[0].scope().as_str(), "src/main.rs:4");
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(!details.contains("occurrence"), "{details}");
         assert!(!details.contains("position"), "{details}");
 
@@ -650,7 +653,7 @@ changes:
         assert_eq!(changes[0].kind(), "whitespace-added");
         assert_eq!(changes[0].scope(), "src/main.rs:2");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("new: 4\n"), "{details}");
         assert!(details.contains("start: 0\n"), "{details}");
         assert!(details.contains("text: \"    \"\n"), "{details}");
@@ -667,7 +670,7 @@ changes:
         let changes = parse_changes(removed).expect("removed");
         assert_eq!(changes[0].kind(), "whitespace-removed");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("start: 4\n"), "{details}");
         assert!(details.contains("count: 2\n"), "{details}");
 
@@ -682,7 +685,7 @@ changes:
 ";
         let changes = parse_changes(tab).expect("tab");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("text: \"\\t\"\n"), "{details}");
 
         let code = "\
@@ -773,7 +776,7 @@ changes:
 ";
         let changes = parse_changes(document).expect("named block");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("category: \"function\"\n"), "{details}");
         assert!(details.contains("name: \"fib\"\n"), "{details}");
 
@@ -849,7 +852,7 @@ changes:
         assert_eq!(changes[0].scope(), "src/main.rs[Count]");
         assert_eq!(changes[0].content().expect("content").file(), "src/main.rs");
         let mut details = String::new();
-        changes[0].write_details(&mut details);
+        write_fields(&mut details, &changes[0]);
         assert!(details.contains("lines: -1\n"), "{details}");
         assert!(details.contains("category: \"method\"\n"), "{details}");
         assert!(details.contains("name: \"step\"\n"), "{details}");

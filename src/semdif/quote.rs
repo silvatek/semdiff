@@ -1,17 +1,52 @@
 //! The key and the text of one semdif line.
 
 /// One key and its value from a semdif line.
+#[cfg(test)]
 pub(super) fn field(text: &str) -> Result<(String, String), String> {
+    let (key, raw) = written_field(text)?;
+    Ok((key, unquote(&raw)?))
+}
+
+/// One key and the text written for that detail.
+///
+/// The text is the value as it appears after the colon. A quoted value is
+/// checked, so a broken quote is rejected before the detail is stored.
+pub(super) fn written_field(text: &str) -> Result<(String, String), String> {
     let (key, value) = text
         .split_once(':')
         .ok_or_else(|| format!("invalid semdif line: {text}"))?;
-    Ok((key.trim().to_string(), unquote(value.trim())?))
+    let raw = value.trim();
+    unquote(raw)?;
+    Ok((key.trim().to_string(), raw.to_string()))
+}
+
+/// A YAML-safe form of a text value.
+///
+/// Paths and file contents must stay literal when they are written into the semdif
+/// file, including when the text contains quotes or line breaks.
+pub(super) fn yaml_string(value: &str) -> String {
+    let mut escaped = String::from("\"");
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            c if (c as u32) < 0x20 || matches!(c, '\u{0085}' | '\u{2028}' | '\u{2029}') => {
+                escaped.push_str(&format!("\\u{code:04x}", code = c as u32));
+            }
+            c => escaped.push(c),
+        }
+    }
+    escaped.push('"');
+    escaped
 }
 
 /// The text stored in a semdif value.
 ///
 /// A quoted value can contain characters that would otherwise change the record.
-fn unquote(value: &str) -> Result<String, String> {
+pub(super) fn unquote(value: &str) -> Result<String, String> {
     let Some(inner) = value.strip_prefix('"') else {
         return Ok(value.to_string());
     };

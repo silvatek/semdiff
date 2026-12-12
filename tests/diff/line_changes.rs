@@ -28,16 +28,16 @@ fn records_line_changes_for_a_pair_whose_contents_differ() {
 
     assert!(!document.contains("same.txt"), "{document}");
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"drop.txt\"\n    details:\n      old: \"3282251a9b2bf054b863c3712910d292ff2f0c57d0fb16bb43c50157b20cce56\"\n      new: \"f660a7996deacfbc7560e4240054a8ad82eb02fe25a95064257e07084bcacb85\"\n  - type: line-removed\n    scope: \"drop.txt\"\n    details:\n      old: 2\n      lines: -1\n      new: 2\n      text: \"gone\"\n"
+        "  - type: file-changed\n    scope: \"drop.txt\"\n    details:\n      new: \"f660a7996deacfbc7560e4240054a8ad82eb02fe25a95064257e07084bcacb85\"\n      old: \"3282251a9b2bf054b863c3712910d292ff2f0c57d0fb16bb43c50157b20cce56\"\n  - type: line-removed\n    scope: \"drop.txt\"\n    details:\n      lines: -1\n      new: 2\n      old: 2\n      text: \"gone\"\n"
     ));
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      old: \"9e9894bfcaf8d63b9898e90db0fe05f5a0388d45bcf60a0a208ad31153072142\"\n      new: \"f77de5e87174686ce6fca0e3d03893b38dc6020febaa55578a8b20b289b5c362\"\n"
+        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      new: \"f77de5e87174686ce6fca0e3d03893b38dc6020febaa55578a8b20b289b5c362\"\n      old: \"9e9894bfcaf8d63b9898e90db0fe05f5a0388d45bcf60a0a208ad31153072142\"\n"
     ));
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"data.bin\"\n    details:\n      old: \"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\"\n      new: \"06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8\"\n"
+        "  - type: file-changed\n    scope: \"data.bin\"\n    details:\n      new: \"06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8\"\n      old: \"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-modified\n    scope: \"note.txt\"\n    details:\n      old: 1\n      lines: +0\n      new: 1\n      text: \"He said \\\"hello\\\"\"\n  - type: line-added\n    scope: \"note.txt\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"Next line\"\n"
+        "  - type: line-modified\n    scope: \"note.txt\"\n    details:\n      lines: +0\n      new: 1\n      old: 1\n      text: \"He said \\\"hello\\\"\"\n  - type: line-added\n    scope: \"note.txt\"\n    details:\n      lines: +1\n      new: 2\n      old: 2\n      text: \"Next line\"\n"
     ));
     assert!(document.contains("scope: \"data.bin\""));
     assert!(document.contains("encoding: \"base64\""));
@@ -77,29 +77,29 @@ fn flags_a_line_that_opens_with_the_dialect_line_comment() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 1\n      lines: +1\n      new: 1\n      text: \"// header\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      isComment: true\n      lines: +1\n      new: 1\n      old: 1\n      text: \"// header\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 3\n      text: \"    // note\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      isComment: true\n      lines: +1\n      new: 3\n      old: 2\n      text: \"    // note\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      old: 4\n      lines: -1\n      new: 7\n      text: \"// gone\"\n      isComment: true\n"
+        "  - type: line-removed\n    scope: \"src/main.rs\"\n    details:\n      isComment: true\n      lines: -1\n      new: 7\n      old: 4\n      text: \"// gone\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      old: 3\n      lines: +1\n      new: 5\n      text: \"    /* block */\"\n"
+        "  - type: line-added\n    scope: \"src/main.rs\"\n    details:\n      lines: +1\n      new: 5\n      old: 3\n      text: \"    /* block */\"\n"
     ));
     assert!(!document.contains("/* block */\"\n      isComment:"));
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 1\n      lines: +1\n      new: 1\n      text: \"#[allow(dead_code)]\"\n"
+        "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      lines: +1\n      new: 1\n      old: 1\n      text: \"#[allow(dead_code)]\"\n"
     ));
     assert!(!document.contains("#[allow(dead_code)]\"\n      isComment:"));
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"calc.py\"\n    details:\n      old: 1\n      lines: +1\n      new: 1\n      text: \"# note\"\n      isComment: true\n"
+        "  - type: line-added\n    scope: \"calc.py\"\n    details:\n      isComment: true\n      lines: +1\n      new: 1\n      old: 1\n      text: \"# note\"\n"
     ));
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"notes.txt\"\n    details:\n      old: 1\n      lines: +1\n      new: 1\n      text: \"// note\"\n"
+        "  - type: line-added\n    scope: \"notes.txt\"\n    details:\n      lines: +1\n      new: 1\n      old: 1\n      text: \"// note\"\n"
     ));
-    assert!(!document.contains("type: line-added\n    scope: \"notes.txt\"\n    details:\n      old: 1\n      lines: +1\n      new: 1\n      text: \"// note\"\n      isComment:"));
+    assert!(!document.contains("type: line-added\n    scope: \"notes.txt\"\n    details:\n      lines: +1\n      new: 1\n      old: 1\n      text: \"// note\"\n      isComment:"));
 
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/src/main.rs"), rust_after.as_bytes());
@@ -135,13 +135,13 @@ impl FileRenamed {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/shared.rs\"\n    details:\n      old: 5\n      lines: +1\n      new: 5\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: line-added\n    scope: \"src/shared.rs\"\n    details:\n      isWhitespace: true\n      lines: +1\n      new: 5\n      old: 5\n      text: \"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"src/shared.rs[FileRenamed]\"\n    details:\n      old: 5\n      lines: +3\n      new: 6\n      text: \"    fn changed_file(&self) -> Option<&str> {\\n        Some(&self.to)\\n    }\"\n      category: \"method\"\n      name: \"changed_file\"\n"
+        "  - type: named-block-added\n    scope: \"src/shared.rs[FileRenamed]\"\n    details:\n      category: \"method\"\n      lines: +3\n      name: \"changed_file\"\n      new: 6\n      old: 5\n      text: \"    fn changed_file(&self) -> Option<&str> {\\n        Some(&self.to)\\n    }\"\n"
     ), "{document}");
     assert!(!document.contains(
-        "type: line-added\n    scope: \"src/shared.rs\"\n    details:\n      old: 5\n      lines: +1\n      new: 4\n      text: \"    }\""
+        "type: line-added\n    scope: \"src/shared.rs\"\n    details:\n      lines: +1\n      new: 4\n      old: 5\n      text: \"    }\""
     ), "{document}");
 
     tree.apply("edited", &document).unwrap();
@@ -172,10 +172,10 @@ fn keep(&self) -> i32 {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/dropped.rs\"\n    details:\n      old: 4\n      lines: -1\n      new: 4\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: line-removed\n    scope: \"src/dropped.rs\"\n    details:\n      isWhitespace: true\n      lines: -1\n      new: 4\n      old: 4\n      text: \"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"src/dropped.rs\"\n    details:\n      old: 5\n      lines: -3\n      new: 4\n      text: \"fn dropped(&self) -> i32 {\\n    2\\n}\"\n      category: \"function\"\n      name: \"dropped\"\n"
+        "  - type: named-block-removed\n    scope: \"src/dropped.rs\"\n    details:\n      category: \"function\"\n      lines: -3\n      name: \"dropped\"\n      new: 4\n      old: 5\n      text: \"fn dropped(&self) -> i32 {\\n    2\\n}\"\n"
     ), "{document}");
 
     tree.apply("edited", &document).unwrap();
@@ -206,13 +206,13 @@ fn added(&self) -> i32 {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/edited.rs:2\"\n    details:\n      new: 2\n      oldvalue: \"1\"\n      newvalue: \"3\"\n"
+        "  - type: constant-changed\n    scope: \"src/edited.rs:2\"\n    details:\n      new: 2\n      newvalue: \"3\"\n      oldvalue: \"1\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/edited.rs\"\n    details:\n      old: 4\n      lines: +1\n      new: 4\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: line-added\n    scope: \"src/edited.rs\"\n    details:\n      isWhitespace: true\n      lines: +1\n      new: 4\n      old: 4\n      text: \"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"src/edited.rs\"\n    details:\n      old: 4\n      lines: +3\n      new: 5\n      text: \"fn added(&self) -> i32 {\\n    2\\n}\"\n      category: \"function\"\n      name: \"added\"\n"
+        "  - type: named-block-added\n    scope: \"src/edited.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"added\"\n      new: 5\n      old: 4\n      text: \"fn added(&self) -> i32 {\\n    2\\n}\"\n"
     ), "{document}");
 
     tree.apply("edited", &document).unwrap();
@@ -236,10 +236,10 @@ fn added() {}
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +1\n      new: 2\n      text: \"\"\n      isWhitespace: true\n"
+        "  - type: line-added\n    scope: \"src/attr.rs\"\n    details:\n      isWhitespace: true\n      lines: +1\n      new: 2\n      old: 2\n      text: \"\"\n"
     ), "{document}");
     assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"src/attr.rs\"\n    details:\n      old: 2\n      lines: +2\n      new: 3\n      text: \"#[test]\\nfn added() {}\"\n      category: \"function\"\n      name: \"added\"\n"
+        "  - type: named-block-added\n    scope: \"src/attr.rs\"\n    details:\n      category: \"function\"\n      lines: +2\n      name: \"added\"\n      new: 3\n      old: 2\n      text: \"#[test]\\nfn added() {}\"\n"
     ), "{document}");
     assert!(!document.contains("text: \"#[test]\"\n"), "{document}");
 
