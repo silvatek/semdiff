@@ -45,30 +45,22 @@ impl DirectoryChange {
         }
     }
 
-    /// The added directory recorded in a semdif.
+    /// The directory recorded in a semdif.
     ///
-    /// `path` is that record's detail.
-    pub(crate) fn from_added(
+    /// `path` is that record's detail. `kind` is `directory-added` or
+    /// `directory-deleted`.
+    pub(crate) fn from(
         scope: Scope,
         fields: SemdifFields,
+        kind: &str,
     ) -> Result<Box<dyn Change>, String> {
-        Ok(Box::new(Self::added(
-            scope,
-            fields.get_string("path", "directory-added")?,
-        )))
-    }
-
-    /// The deleted directory recorded in a semdif.
-    ///
-    /// `path` is that record's detail.
-    pub(crate) fn from_deleted(
-        scope: Scope,
-        fields: SemdifFields,
-    ) -> Result<Box<dyn Change>, String> {
-        Ok(Box::new(Self::deleted(
-            scope,
-            fields.get_string("path", "directory-deleted")?,
-        )))
+        let path = fields.get_string("path", kind)?;
+        let record = match kind {
+            "directory-added" => Self::added(scope, path),
+            "directory-deleted" => Self::deleted(scope, path),
+            _ => return Err(format!("unknown change type {kind}")),
+        };
+        Ok(Box::new(record))
     }
 }
 

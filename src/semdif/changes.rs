@@ -80,7 +80,8 @@ impl PartialChange {
             return Err("change is missing a type".to_string());
         }
         let scope = Scope::parse(&self.scope)?;
-        let change: Box<dyn Change> = match self.kind.as_str() {
+        let kind = self.kind.as_str();
+        let change: Box<dyn Change> = match kind {
             "file-renamed" => FileRenamed::from(scope, self.fields)?,
             "file-moved" => FileMoved::from(scope, self.fields)?,
             "file-deleted" => FileDeleted::from(scope, self.fields)?,
@@ -98,9 +99,10 @@ impl PartialChange {
             "word-changed" => WordChanged::from(scope, self.fields)?,
             "whitespace-added" => WhitespaceAdded::from(scope, self.fields)?,
             "whitespace-removed" => WhitespaceRemoved::from(scope, self.fields)?,
-            "directory-added" => DirectoryChange::from_added(scope, self.fields)?,
-            "directory-deleted" => DirectoryChange::from_deleted(scope, self.fields)?,
-            _ => return Err(format!("unknown change type {}", self.kind)),
+            "directory-added" | "directory-deleted" => {
+                DirectoryChange::from(scope, self.fields, kind)?
+            }
+            _ => return Err(format!("unknown change type {kind}")),
         };
         changes.add_record(change);
         Ok(())
