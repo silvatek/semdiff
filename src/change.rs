@@ -489,18 +489,12 @@ impl LinePlan {
     /// that line is kept, and the two are applied together.
     pub(super) fn substitute(
         &mut self,
-        file: &Path,
+        _file: &Path,
         line_no: usize,
         start: usize,
         end: usize,
         text: String,
     ) -> Result<(), String> {
-        if start > end {
-            return Err(format!(
-                "line {line_no} has overlapping edits in {}",
-                file.display()
-            ));
-        }
         self.substitutions.push(Substitution {
             line: line_no,
             start,
@@ -531,12 +525,6 @@ impl LinePlan {
         old: usize,
         old_end: usize,
     ) -> Result<(), String> {
-        if old_end < old {
-            return Err(format!(
-                "line {old}-{old_end} is not a removal range in {}",
-                file.display()
-            ));
-        }
         for line in old..=old_end {
             if !self.removed.insert(line) {
                 return Err(format!(
@@ -550,16 +538,13 @@ impl LinePlan {
 
     pub(super) fn insert(
         &mut self,
-        file: &Path,
+        _file: &Path,
         old: usize,
         new: usize,
         text: &str,
     ) -> Result<(), String> {
         for (offset, line) in text.split('\n').enumerate() {
-            let line_no = new
-                .checked_add(offset)
-                .ok_or_else(|| format!("cannot insert before line {old} in {}", file.display()))?;
-            self.added.push((old, line_no, line.to_string()));
+            self.added.push((old, new + offset, line.to_string()));
         }
         Ok(())
     }
