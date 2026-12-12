@@ -113,27 +113,17 @@ fn append_line(body: &mut LineBody, text: &str) {
 /// The line numbers, the text, and the comment and whitespace flags.
 fn line_fields(body: &LineBody, lines: isize) -> SemdifFields {
     let mut fields = SemdifFields::new();
-    fields.set("old".to_string(), body.old.to_string());
-    fields.set("lines".to_string(), format_lines(lines));
-    fields.set("new".to_string(), body.new.to_string());
-    fields.set("text".to_string(), body.text.clone());
+    fields.set_line("old", body.old);
+    fields.set_lines("lines", lines);
+    fields.set_line("new", body.new);
+    fields.set_string("text", &body.text);
     if body.is_comment {
-        fields.set("isComment".to_string(), "true".to_string());
+        fields.set_boolean("isComment", true);
     }
     if body.is_whitespace {
-        fields.set("isWhitespace".to_string(), "true".to_string());
+        fields.set_boolean("isWhitespace", true);
     }
     fields
-}
-
-fn format_lines(lines: isize) -> String {
-    if lines > 0 {
-        format!("+{lines}")
-    } else if lines == 0 {
-        "+0".to_string()
-    } else {
-        lines.to_string()
-    }
 }
 
 fn line_start(body: &LineBody) -> LineStart {
@@ -991,8 +981,8 @@ impl Change for NamedBlockAdded {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = line_fields(&self.body, line_count(&self.body.text) as isize);
-        fields.set("category".to_string(), self.category.as_str().to_string());
-        fields.set("name".to_string(), self.name.clone());
+        fields.set_string("category", self.category.as_str());
+        fields.set_string("name", &self.name);
         fields
     }
 
@@ -1123,8 +1113,8 @@ impl Change for NamedBlockRemoved {
     fn fields(&self) -> SemdifFields {
         let count = line_count(&self.body.text) as isize;
         let mut fields = line_fields(&self.body, -count);
-        fields.set("category".to_string(), self.category.as_str().to_string());
-        fields.set("name".to_string(), self.name.clone());
+        fields.set_string("category", self.category.as_str());
+        fields.set_string("name", &self.name);
         fields
     }
 

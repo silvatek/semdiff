@@ -82,7 +82,7 @@ impl Change for DirectoryChange {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("path".to_string(), self.path.clone());
+        fields.set_string("path", &self.path);
         fields
     }
 

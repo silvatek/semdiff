@@ -70,14 +70,13 @@ impl PartialChange {
     }
 
     fn read(&mut self, text: &str) -> Result<(), String> {
-        let (key, value) = super::quote::field(text)?;
+        let (key, raw) = super::quote::written_field(text)?;
+        let value = super::quote::unquote(&raw)?;
         match key.as_str() {
             "scope" => self.scope = value,
             "type" => self.kind = value,
             "details" => {}
-            other => {
-                self.fields.set(other.to_string(), value);
-            }
+            other => self.fields.set(other.to_string(), raw),
         }
         Ok(())
     }
@@ -127,9 +126,9 @@ fn parse_file_renamed(
 ) -> Result<(), String> {
     changes.add(FileRenamed {
         scope,
-        from: fields.required("from", "file-renamed")?,
-        to: fields.required("to", "file-renamed")?,
-        hash: fields.required_hash("hash", "file-renamed")?,
+        from: fields.get_string("from", "file-renamed")?,
+        to: fields.get_string("to", "file-renamed")?,
+        hash: fields.get_hash("hash", "file-renamed")?,
     });
     Ok(())
 }
@@ -141,9 +140,9 @@ fn parse_file_moved(
 ) -> Result<(), String> {
     changes.add(FileMoved {
         scope,
-        from: fields.required("from", "file-moved")?,
-        to: fields.required("to", "file-moved")?,
-        hash: fields.required_hash("hash", "file-moved")?,
+        from: fields.get_string("from", "file-moved")?,
+        to: fields.get_string("to", "file-moved")?,
+        hash: fields.get_hash("hash", "file-moved")?,
     });
     Ok(())
 }
@@ -155,8 +154,8 @@ fn parse_file_deleted(
 ) -> Result<(), String> {
     changes.add(FileDeleted {
         scope,
-        path: fields.required("path", "file-deleted")?,
-        hash: fields.required_hash("hash", "file-deleted")?,
+        path: fields.get_string("path", "file-deleted")?,
+        hash: fields.get_hash("hash", "file-deleted")?,
     });
     Ok(())
 }
@@ -168,8 +167,8 @@ fn parse_file_added(
 ) -> Result<(), String> {
     changes.add(FileAdded {
         scope,
-        path: fields.required("path", "file-added")?,
-        hash: fields.required_hash("hash", "file-added")?,
+        path: fields.get_string("path", "file-added")?,
+        hash: fields.get_hash("hash", "file-added")?,
         contents: stored_bytes(&fields, "file-added")?,
     });
     Ok(())
@@ -180,15 +179,15 @@ fn parse_line_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.required("text", "line-added")?;
+    let text = fields.get_string("text", "line-added")?;
     expect_added_lines(&fields, &text, "line-added")?;
     changes.add(LineAdded::new(
         scope,
-        fields.required_line("old", "line-added")?,
-        fields.required_line("new", "line-added")?,
+        fields.get_line("old", "line-added")?,
+        fields.get_line("new", "line-added")?,
         text,
-        fields.comment_flag("line-added")?,
-        fields.whitespace_flag("line-added")?,
+        fields.get_boolean("isComment", "line-added")?,
+        fields.get_boolean("isWhitespace", "line-added")?,
     ));
     Ok(())
 }
@@ -198,12 +197,12 @@ fn parse_named_block_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.required("text", "named-block-added")?;
+    let text = fields.get_string("text", "named-block-added")?;
     expect_added_lines(&fields, &text, "named-block-added")?;
     changes.add(NamedBlockAdded::new(
         scope,
-        fields.required_line("old", "named-block-added")?,
-        fields.required_line("new", "named-block-added")?,
+        fields.get_line("old", "named-block-added")?,
+        fields.get_line("new", "named-block-added")?,
         text,
         required_category(&fields, "named-block-added")?,
         required_name(&fields, "named-block-added")?,
@@ -216,13 +215,13 @@ fn parse_named_block_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = fields.required_line("old", "named-block-removed")?;
-    let text = fields.required("text", "named-block-removed")?;
+    let old = fields.get_line("old", "named-block-removed")?;
+    let text = fields.get_string("text", "named-block-removed")?;
     expect_removed_lines(&fields, old, &text, "named-block-removed")?;
     changes.add(NamedBlockRemoved::new(
         scope,
         old,
-        fields.required_line("new", "named-block-removed")?,
+        fields.get_line("new", "named-block-removed")?,
         text,
         required_category(&fields, "named-block-removed")?,
         required_name(&fields, "named-block-removed")?,
@@ -235,7 +234,7 @@ fn parse_named_block_removed(
 /// The value has to be one of the categories every dialect shares. A missing
 /// or unknown category is rejected.
 fn required_category(fields: &SemdifFields, kind: &str) -> Result<BlockCategory, String> {
-    let text = fields.required("category", kind)?;
+    let text = fields.get_string("category", kind)?;
     BlockCategory::parse(&text).ok_or_else(|| format!("{kind} has invalid category {text}"))
 }
 
@@ -244,16 +243,16 @@ fn parse_line_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = fields.required_line("old", "line-removed")?;
-    let text = fields.required("text", "line-removed")?;
+    let old = fields.get_line("old", "line-removed")?;
+    let text = fields.get_string("text", "line-removed")?;
     expect_removed_lines(&fields, old, &text, "line-removed")?;
     changes.add(LineRemoved::new(
         scope,
         old,
-        fields.required_line("new", "line-removed")?,
+        fields.get_line("new", "line-removed")?,
         text,
-        fields.comment_flag("line-removed")?,
-        fields.whitespace_flag("line-removed")?,
+        fields.get_boolean("isComment", "line-removed")?,
+        fields.get_boolean("isWhitespace", "line-removed")?,
     ));
     Ok(())
 }
@@ -263,15 +262,15 @@ fn parse_line_modified(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.required("text", "line-modified")?;
+    let text = fields.get_string("text", "line-modified")?;
     expect_modified_lines(&fields)?;
     changes.add(LineModified::new(
         scope,
-        fields.required_line("old", "line-modified")?,
-        fields.required_line("new", "line-modified")?,
+        fields.get_line("old", "line-modified")?,
+        fields.get_line("new", "line-modified")?,
         text,
-        fields.comment_flag("line-modified")?,
-        fields.whitespace_flag("line-modified")?,
+        fields.get_boolean("isComment", "line-modified")?,
+        fields.get_boolean("isWhitespace", "line-modified")?,
     ));
     Ok(())
 }
@@ -283,9 +282,9 @@ fn parse_identifier_renamed(
 ) -> Result<(), String> {
     changes.add(IdentifierRenamed::recorded(
         scope,
-        fields.optional_line("new", "identifier-renamed")?,
-        fields.required("oldname", "identifier-renamed")?,
-        fields.required("newname", "identifier-renamed")?,
+        fields.get_optional_line("new", "identifier-renamed")?,
+        fields.get_string("oldname", "identifier-renamed")?,
+        fields.get_string("newname", "identifier-renamed")?,
         None,
     ));
     Ok(())
@@ -298,9 +297,9 @@ fn parse_import_moved(
 ) -> Result<(), String> {
     changes.add(ImportMoved::recorded(
         scope,
-        fields.optional_line("new", "import-moved")?,
-        fields.required("oldPath", "import-moved")?,
-        fields.required("newPath", "import-moved")?,
+        fields.get_optional_line("new", "import-moved")?,
+        fields.get_string("oldPath", "import-moved")?,
+        fields.get_string("newPath", "import-moved")?,
     ));
     Ok(())
 }
@@ -310,8 +309,8 @@ fn parse_constant_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_value = fields.required("oldvalue", "constant-changed")?;
-    let new_value = fields.required("newvalue", "constant-changed")?;
+    let old_value = fields.get_string("oldvalue", "constant-changed")?;
+    let new_value = fields.get_string("newvalue", "constant-changed")?;
     if !constant_pair(scope.path(), &old_value, &new_value) {
         if !constant_value(scope.path(), &old_value) {
             return Err(format!("constant-changed has invalid oldvalue {old_value}"));
@@ -320,7 +319,7 @@ fn parse_constant_changed(
     }
     changes.add(ConstantChanged::new(
         scope,
-        fields.required_line("new", "constant-changed")?,
+        fields.get_line("new", "constant-changed")?,
         old_value,
         new_value,
     ));
@@ -332,8 +331,8 @@ fn parse_expression_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_text = fields.required("oldtext", "expression-changed")?;
-    let new_text = fields.required("newtext", "expression-changed")?;
+    let old_text = fields.get_string("oldtext", "expression-changed")?;
+    let new_text = fields.get_string("newtext", "expression-changed")?;
     if old_text.is_empty() {
         return Err("expression-changed is missing old text".to_string());
     }
@@ -342,7 +341,7 @@ fn parse_expression_changed(
     }
     changes.add(ExpressionChanged::new(
         scope,
-        fields.required_line("new", "expression-changed")?,
+        fields.get_line("new", "expression-changed")?,
         old_text,
         new_text,
     ));
@@ -354,8 +353,8 @@ fn parse_word_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let original_text = fields.required("originaltext", "word-changed")?;
-    let updated_text = fields.required("updatedtext", "word-changed")?;
+    let original_text = fields.get_string("originaltext", "word-changed")?;
+    let updated_text = fields.get_string("updatedtext", "word-changed")?;
     if original_text.is_empty() || updated_text.is_empty() {
         return Err("word-changed is missing a word".to_string());
     }
@@ -364,11 +363,11 @@ fn parse_word_changed(
     }
     changes.add(WordChanged::new(
         scope,
-        fields.required_line("new", "word-changed")?,
+        fields.get_line("new", "word-changed")?,
         original_text,
         updated_text,
-        fields.recorded_flag("word-changed", "inString")?,
-        fields.recorded_flag("word-changed", "inComment")?,
+        fields.get_boolean("inString", "word-changed")?,
+        fields.get_boolean("inComment", "word-changed")?,
     ));
     Ok(())
 }
@@ -378,14 +377,14 @@ fn parse_whitespace_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.required("text", "whitespace-added")?;
+    let text = fields.get_string("text", "whitespace-added")?;
     if text.is_empty() || !only_ascii_blank(&text) {
         return Err(format!("whitespace-added has invalid text {text}"));
     }
     changes.add(WhitespaceAdded::new(
         scope,
-        fields.required_line("new", "whitespace-added")?,
-        fields.required_offset("start", "whitespace-added")?,
+        fields.get_line("new", "whitespace-added")?,
+        fields.get_number("start", "whitespace-added")?,
         text,
     ));
     Ok(())
@@ -396,14 +395,14 @@ fn parse_whitespace_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let count = fields.required_offset("count", "whitespace-removed")?;
+    let count = fields.get_number("count", "whitespace-removed")?;
     if count == 0 {
         return Err("whitespace-removed has invalid count 0".to_string());
     }
     changes.add(WhitespaceRemoved::new(
         scope,
-        fields.required_line("new", "whitespace-removed")?,
-        fields.required_offset("start", "whitespace-removed")?,
+        fields.get_line("new", "whitespace-removed")?,
+        fields.get_number("start", "whitespace-removed")?,
         count,
     ));
     Ok(())
@@ -429,7 +428,7 @@ fn parse_directory_added(
 ) -> Result<(), String> {
     changes.add(DirectoryChange::added(
         scope,
-        fields.required("path", "directory-added")?,
+        fields.get_string("path", "directory-added")?,
     ));
     Ok(())
 }
@@ -441,7 +440,7 @@ fn parse_directory_deleted(
 ) -> Result<(), String> {
     changes.add(DirectoryChange::deleted(
         scope,
-        fields.required("path", "directory-deleted")?,
+        fields.get_string("path", "directory-deleted")?,
     ));
     Ok(())
 }
@@ -464,8 +463,8 @@ fn file_changed(
     }
     changes.add(FileChanged::hashes(
         scope,
-        fields.required_hash("old", "file-changed")?,
-        fields.required_hash("new", "file-changed")?,
+        fields.get_hash("old", "file-changed")?,
+        fields.get_hash("new", "file-changed")?,
     ));
     Ok(())
 }
@@ -475,8 +474,13 @@ fn file_changed(
 /// Text is stored directly. Encoded bytes are decoded so the file can be written
 /// back unchanged.
 fn stored_bytes(fields: &SemdifFields, kind: &str) -> Result<Vec<u8>, String> {
-    let contents = fields.required("contents", kind)?;
-    match fields.get("encoding") {
+    let contents = fields.get_string("contents", kind)?;
+    let encoding = if fields.contains("encoding") {
+        Some(fields.get_string("encoding", kind)?)
+    } else {
+        None
+    };
+    match encoding.as_deref() {
         None => Ok(contents.into_bytes()),
         Some(BINARY_ENCODING) => STANDARD
             .decode(contents)
@@ -524,7 +528,7 @@ fn expect_added_lines(fields: &SemdifFields, text: &str, kind: &str) -> Result<(
 /// The name is the identifier that follows the dialect's keyword. An empty
 /// name is rejected so apply is not asked to replay a block that has none.
 fn required_name(fields: &SemdifFields, kind: &str) -> Result<String, String> {
-    let name = fields.required("name", kind)?;
+    let name = fields.get_string("name", kind)?;
     if name.is_empty() {
         return Err(format!("{kind} has invalid name"));
     }
@@ -544,14 +548,12 @@ fn expect_modified_lines(fields: &SemdifFields) -> Result<(), String> {
 }
 
 fn required_lines(fields: &SemdifFields, kind: &str) -> Result<isize, String> {
-    let text = fields.required("lines", kind)?;
-    text.parse::<isize>()
-        .map_err(|_| format!("{kind} has invalid lines {text}"))
+    fields.get_lines("lines", kind)
 }
 
 fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
-    match fields.get("lines") {
-        Some(text) => format!("{kind} has invalid lines {text}"),
-        None => format!("{kind} is missing lines"),
+    match fields.get_string("lines", kind) {
+        Ok(text) => format!("{kind} has invalid lines {text}"),
+        Err(message) => message,
     }
 }

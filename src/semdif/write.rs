@@ -8,6 +8,7 @@ use base64::Engine;
 use crate::change::{Change, ChangeList};
 
 use super::fields::SemdifFields;
+use super::quote::yaml_string;
 use super::Summary;
 
 /// The semdif text for one comparison.
@@ -69,38 +70,12 @@ fn write_change(document: &mut String, change: &dyn Change) {
 }
 
 /// Adds one change's details to the semdif.
+///
+/// Each stored value is already the text the semdif shows.
 pub(crate) fn write_fields(document: &mut String, change: &dyn Change) {
     for (key, value) in change.fields().iter() {
-        if bare_detail(change.kind(), key) {
-            write_plain(document, key, value);
-        } else {
-            write_detail(document, key, value);
-        }
+        document.push_str(&format!("      {key}: {value}\n"));
     }
-}
-
-/// Whether this detail is written as bare text.
-///
-/// A line number, a count, and a flag are bare. `old` and `new` on a file
-/// change are hashes, so those two are quoted.
-fn bare_detail(kind: &str, key: &str) -> bool {
-    match key {
-        "lines" | "start" | "count" | "isComment" | "isWhitespace" | "inString" | "inComment" => {
-            true
-        }
-        "old" | "new" => kind != "file-changed",
-        _ => false,
-    }
-}
-
-/// One named detail whose value is quoted.
-fn write_detail(document: &mut String, key: &str, value: &str) {
-    document.push_str(&format!("      {key}: {}\n", yaml_string(value)));
-}
-
-/// One named detail whose value is already in the form the file should show.
-fn write_plain(document: &mut String, key: &str, value: &str) {
-    document.push_str(&format!("      {key}: {value}\n"));
 }
 
 /// The hash named in a semdif header.
@@ -128,10 +103,10 @@ pub(super) const BINARY_ENCODING: &str = "base64";
 /// have to be restored.
 pub(crate) fn store_contents(fields: &mut SemdifFields, contents: &[u8]) {
     match std::str::from_utf8(contents) {
-        Ok(text) => fields.set("contents".to_string(), text.to_string()),
+        Ok(text) => fields.set_string("contents", text),
         Err(_) => {
-            fields.set("encoding".to_string(), BINARY_ENCODING.to_string());
-            fields.set("contents".to_string(), STANDARD.encode(contents));
+            fields.set_string("encoding", BINARY_ENCODING);
+            fields.set_string("contents", &STANDARD.encode(contents));
         }
     }
 }
@@ -152,29 +127,6 @@ header:
   binary-encoding: \"{BINARY_ENCODING}\"
 "
     )
-}
-
-/// A YAML-safe form of a text value.
-///
-/// Paths and file contents must stay literal when they are written into the semdif
-/// file, including when the text contains quotes or line breaks.
-fn yaml_string(value: &str) -> String {
-    let mut escaped = String::from("\"");
-    for character in value.chars() {
-        match character {
-            '\\' => escaped.push_str("\\\\"),
-            '"' => escaped.push_str("\\\""),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            c if (c as u32) < 0x20 || matches!(c, '\u{0085}' | '\u{2028}' | '\u{2029}') => {
-                escaped.push_str(&format!("\\u{code:04x}", code = c as u32));
-            }
-            c => escaped.push(c),
-        }
-    }
-    escaped.push('"');
-    escaped
 }
 
 #[cfg(test)]

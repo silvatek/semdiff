@@ -153,8 +153,8 @@ impl Change for FileDeleted {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("path".to_string(), self.path.clone());
-        fields.set("hash".to_string(), self.hash.clone());
+        fields.set_string("path", &self.path);
+        fields.set_string("hash", &self.hash);
         fields
     }
 
@@ -212,8 +212,8 @@ impl Change for FileAdded {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("path".to_string(), self.path.clone());
-        fields.set("hash".to_string(), self.hash.clone());
+        fields.set_string("path", &self.path);
+        fields.set_string("hash", &self.hash);
         store_contents(&mut fields, &self.contents);
         fields
     }
@@ -242,9 +242,9 @@ impl AddedFile for FileAdded {
 /// The path details of a rename or a move.
 fn path_fields(from: &str, to: &str, hash: &str) -> SemdifFields {
     let mut fields = SemdifFields::new();
-    fields.set("from".to_string(), from.to_string());
-    fields.set("to".to_string(), to.to_string());
-    fields.set("hash".to_string(), hash.to_string());
+    fields.set_string("from", from);
+    fields.set_string("to", to);
+    fields.set_string("hash", hash);
     fields
 }
 
@@ -348,8 +348,8 @@ impl Change for FileChanged {
         let mut fields = SemdifFields::new();
         match &self.body {
             FileChangedBody::Hashes(hashes) => {
-                fields.set("old".to_string(), hashes.old_hash.clone());
-                fields.set("new".to_string(), hashes.new_hash.clone());
+                fields.set_string("old", &hashes.old_hash);
+                fields.set_string("new", &hashes.new_hash);
             }
             FileChangedBody::Contents(contents) => store_contents(&mut fields, &contents.0),
         }

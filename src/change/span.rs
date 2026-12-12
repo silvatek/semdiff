@@ -139,10 +139,10 @@ impl Change for IdentifierRenamed {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            fields.set("new".to_string(), new_line.to_string());
+            fields.set_line("new", new_line);
         }
-        fields.set("oldname".to_string(), self.oldname.clone());
-        fields.set("newname".to_string(), self.newname.clone());
+        fields.set_string("oldname", &self.oldname);
+        fields.set_string("newname", &self.newname);
         fields
     }
 
@@ -473,10 +473,10 @@ impl Change for ImportMoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
         if let Some(new_line) = self.new_line {
-            fields.set("new".to_string(), new_line.to_string());
+            fields.set_line("new", new_line);
         }
-        fields.set("oldPath".to_string(), self.old_path.clone());
-        fields.set("newPath".to_string(), self.new_path.clone());
+        fields.set_string("oldPath", &self.old_path);
+        fields.set_string("newPath", &self.new_path);
         fields
     }
 
@@ -834,9 +834,9 @@ impl Change for ConstantChanged {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("new".to_string(), self.new_line.to_string());
-        fields.set("oldvalue".to_string(), self.old_value.clone());
-        fields.set("newvalue".to_string(), self.new_value.clone());
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldvalue", &self.old_value);
+        fields.set_string("newvalue", &self.new_value);
         fields
     }
 
@@ -1021,9 +1021,9 @@ impl Change for ExpressionChanged {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("new".to_string(), self.new_line.to_string());
-        fields.set("oldtext".to_string(), self.old_text.clone());
-        fields.set("newtext".to_string(), self.new_text.clone());
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldtext", &self.old_text);
+        fields.set_string("newtext", &self.new_text);
         fields
     }
 
@@ -1210,14 +1210,14 @@ impl Change for WordChanged {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("new".to_string(), self.updated_line.to_string());
-        fields.set("originaltext".to_string(), self.original_text.clone());
-        fields.set("updatedtext".to_string(), self.updated_text.clone());
+        fields.set_line("new", self.updated_line);
+        fields.set_string("originaltext", &self.original_text);
+        fields.set_string("updatedtext", &self.updated_text);
         if self.in_string {
-            fields.set("inString".to_string(), "true".to_string());
+            fields.set_boolean("inString", true);
         }
         if self.in_comment {
-            fields.set("inComment".to_string(), "true".to_string());
+            fields.set_boolean("inComment", true);
         }
         fields
     }
@@ -1290,8 +1290,8 @@ impl WhitespacePlace {
     /// The new line and the character where the span starts.
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set("new".to_string(), self.new_line.to_string());
-        fields.set("start".to_string(), self.start.to_string());
+        fields.set_line("new", self.new_line);
+        fields.set_number("start", self.start);
         fields
     }
 
@@ -1401,7 +1401,7 @@ impl Change for WhitespaceAdded {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = self.place.fields();
-        fields.set("text".to_string(), self.text.clone());
+        fields.set_string("text", &self.text);
         fields
     }
 
@@ -1539,7 +1539,7 @@ impl Change for WhitespaceRemoved {
 
     fn fields(&self) -> SemdifFields {
         let mut fields = self.place.fields();
-        fields.set("count".to_string(), self.count.to_string());
+        fields.set_number("count", self.count);
         fields
     }
 
