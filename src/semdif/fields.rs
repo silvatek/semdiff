@@ -2,6 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
+use super::write::BINARY_ENCODING;
+
 /// The named details of one semdif record.
 ///
 /// Each name holds the text written for that detail. A missing name, or a
@@ -63,10 +68,26 @@ impl SemdifFields {
         self.set(key.to_string(), text);
     }
 
+    /// Stores file bytes under `name`.
+    ///
+    /// Text is stored as text. Bytes that are not text are stored with the
+    /// binary encoding, and that encoding's name is stored under `encoding`,
+    /// because a semdif value is text and the original bytes still have to be
+    /// restored.
+    pub(crate) fn set_bytes(&mut self, name: &str, content: &[u8], encoding: &str) {
+        match std::str::from_utf8(content) {
+            Ok(text) => self.set_string(name, text),
+            Err(_) => {
+                self.set_string(encoding, BINARY_ENCODING);
+                self.set_string(name, &STANDARD.encode(content));
+            }
+        }
+    }
+
     /// The text of one string detail.
     ///
     /// Quotes and escapes are removed. A missing name is rejected.
-    pub(super) fn get_string(&self, key: &str, kind: &str) -> Result<String, String> {
+    pub(crate) fn get_string(&self, key: &str, kind: &str) -> Result<String, String> {
         let raw = self.written(key, kind)?;
         super::quote::unquote(raw)
     }
@@ -76,7 +97,7 @@ impl SemdifFields {
     /// Missing and `false` are false. `true` is true. Any other value is rejected.
     /// A full-line comment and insignificant whitespace use this, and a line may
     /// carry both. A word in a string or a comment uses it too.
-    pub(super) fn get_boolean(&self, key: &str, kind: &str) -> Result<bool, String> {
+    pub(crate) fn get_boolean(&self, key: &str, kind: &str) -> Result<bool, String> {
         let Some(raw) = self.values.get(key) else {
             return Ok(false);
         };
@@ -88,14 +109,14 @@ impl SemdifFields {
     }
 
     /// A whole number, including zero.
-    pub(super) fn get_number(&self, key: &str, kind: &str) -> Result<usize, String> {
+    pub(crate) fn get_number(&self, key: &str, kind: &str) -> Result<usize, String> {
         let text = self.logical(key, kind)?;
         text.parse::<usize>()
             .map_err(|_| format!("{kind} has invalid {key} {text}"))
     }
 
     /// A 1-based line number.
-    pub(super) fn get_line(&self, key: &str, kind: &str) -> Result<usize, String> {
+    pub(crate) fn get_line(&self, key: &str, kind: &str) -> Result<usize, String> {
         let text = self.logical(key, kind)?;
         match text.parse::<usize>() {
             Ok(line) if line >= 1 => Ok(line),
@@ -106,7 +127,7 @@ impl SemdifFields {
     /// A 1-based line number when the record includes one.
     ///
     /// A missing field is none. A value that is not a line number is rejected.
-    pub(super) fn get_optional_line(&self, key: &str, kind: &str) -> Result<Option<usize>, String> {
+    pub(crate) fn get_optional_line(&self, key: &str, kind: &str) -> Result<Option<usize>, String> {
         if !self.contains(key) {
             return Ok(None);
         }
@@ -114,20 +135,46 @@ impl SemdifFields {
     }
 
     /// A line count, written with a plus sign when it is not negative.
-    pub(super) fn get_lines(&self, key: &str, kind: &str) -> Result<isize, String> {
+    pub(crate) fn get_lines(&self, key: &str, kind: &str) -> Result<isize, String> {
         let text = self.logical(key, kind)?;
         text.parse::<isize>()
             .map_err(|_| format!("{kind} has invalid {key} {text}"))
     }
 
     /// A SHA-256 hex digest stored as a string.
-    pub(super) fn get_hash(&self, key: &str, kind: &str) -> Result<String, String> {
+    pub(crate) fn get_hash(&self, key: &str, kind: &str) -> Result<String, String> {
         let text = self.get_string(key, kind)?;
         let hex = text.to_ascii_lowercase();
         if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             Ok(hex)
         } else {
             Err(format!("{kind} has invalid {key}"))
+        }
+    }
+
+    /// The file bytes stored under `name`.
+    ///
+    /// Text is the stored characters. When `encoding` names the binary
+    /// encoding, the stored text is decoded back to those bytes. Any other
+    /// encoding is rejected.
+    pub(crate) fn get_bytes(
+        &self,
+        name: &str,
+        encoding: &str,
+        kind: &str,
+    ) -> Result<Vec<u8>, String> {
+        let content = self.get_string(name, kind)?;
+        let stored = if self.contains(encoding) {
+            Some(self.get_string(encoding, kind)?)
+        } else {
+            None
+        };
+        match stored.as_deref() {
+            None => Ok(content.into_bytes()),
+            Some(BINARY_ENCODING) => STANDARD
+                .decode(content)
+                .map_err(|_| format!("{kind} {name} are not valid {BINARY_ENCODING}")),
+            Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
         }
     }
 
@@ -152,7 +199,7 @@ impl SemdifFields {
     }
 
     /// Whether this record names `key`.
-    pub(super) fn contains(&self, key: &str) -> bool {
+    pub(crate) fn contains(&self, key: &str) -> bool {
         self.values.contains_key(key)
     }
 }

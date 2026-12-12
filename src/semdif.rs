@@ -10,7 +10,6 @@ mod write;
 pub(crate) use changes::parse_changes;
 pub(crate) use fields::SemdifFields;
 pub(crate) use preamble::{parse_preamble, Header, Preamble, Summary};
-pub(crate) use write::store_contents;
 #[cfg(test)]
 pub(crate) use write::write_fields;
 
