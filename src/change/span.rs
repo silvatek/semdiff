@@ -30,7 +30,9 @@ use super::{
 
 use crate::dialect::dialect_for_path;
 use crate::diff::import_line::{import_occurrence, import_range};
-use crate::diff::span_changes::constant::{boolean_matches, integer_matches, is_integer};
+use crate::diff::span_changes::constant::{
+    boolean_matches, integer_matches, is_boolean, is_integer,
+};
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::text_ranges;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
@@ -105,9 +107,33 @@ impl IdentifierRenamed {
     fn merged(scope: Scope, oldname: String, newname: String) -> Self {
         Self::recorded(scope, None, oldname, newname, None)
     }
+
+    /// The renamed identifier recorded in a semdif.
+    ///
+    /// `new`, when the record has one, `oldname`, and `newname` are that
+    /// record's details.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self::recorded(
+            scope,
+            fields.get_optional_line("new", "identifier-renamed")?,
+            fields.get_string("oldname", "identifier-renamed")?,
+            fields.get_string("newname", "identifier-renamed")?,
+            None,
+        ))
+    }
 }
 
 impl Change for IdentifierRenamed {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        if let Some(new_line) = self.new_line {
+            fields.set_line("new", new_line);
+        }
+        fields.set_string("oldname", &self.oldname);
+        fields.set_string("newname", &self.newname);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "identifier-renamed"
     }
@@ -134,16 +160,6 @@ impl Change for IdentifierRenamed {
 
     fn content(&self) -> Option<&dyn Content> {
         lines_of(&self.scope).map(|_| self as &dyn Content)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        if let Some(new_line) = self.new_line {
-            fields.set_line("new", new_line);
-        }
-        fields.set_string("oldname", &self.oldname);
-        fields.set_string("newname", &self.newname);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -439,9 +455,32 @@ impl ImportMoved {
     fn merged(scope: Scope, old_path: String, new_path: String) -> Self {
         Self::recorded(scope, None, old_path, new_path)
     }
+
+    /// The moved import recorded in a semdif.
+    ///
+    /// `new`, when the record has one, `oldPath`, and `newPath` are that
+    /// record's details.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        Ok(Self::recorded(
+            scope,
+            fields.get_optional_line("new", "import-moved")?,
+            fields.get_string("oldPath", "import-moved")?,
+            fields.get_string("newPath", "import-moved")?,
+        ))
+    }
 }
 
 impl Change for ImportMoved {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        if let Some(new_line) = self.new_line {
+            fields.set_line("new", new_line);
+        }
+        fields.set_string("oldPath", &self.old_path);
+        fields.set_string("newPath", &self.new_path);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "import-moved"
     }
@@ -468,16 +507,6 @@ impl Change for ImportMoved {
 
     fn content(&self) -> Option<&dyn Content> {
         lines_of(&self.scope).map(|_| self as &dyn Content)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        if let Some(new_line) = self.new_line {
-            fields.set_line("new", new_line);
-        }
-        fields.set_string("oldPath", &self.old_path);
-        fields.set_string("newPath", &self.new_path);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -709,6 +738,19 @@ impl ImportMoved {
     }
 }
 
+/// Whether both values are integers, or both are boolean spellings for `path`.
+fn constant_pair(path: &str, old_value: &str, new_value: &str) -> bool {
+    if is_integer(old_value) && is_integer(new_value) {
+        return true;
+    }
+    is_boolean(path, old_value) && is_boolean(path, new_value)
+}
+
+/// Whether `text` is an integer or a boolean spelling for `path`.
+fn constant_value(path: &str, text: &str) -> bool {
+    is_integer(text) || is_boolean(path, text)
+}
+
 /// An integer or boolean constant changed on one old line.
 ///
 /// The scope is that line when the value occurs once, and the characters of
@@ -770,9 +812,34 @@ impl ConstantChanged {
         };
         one_place(&found, &format!("{kind} {}", self.old_value))
     }
+
+    /// The changed constant recorded in a semdif.
+    ///
+    /// `new`, `oldvalue`, and `newvalue` are that record's details. Both
+    /// values are integers, or both are boolean spellings for the file.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let new_line = fields.get_line("new", "constant-changed")?;
+        let old_value = fields.get_string("oldvalue", "constant-changed")?;
+        let new_value = fields.get_string("newvalue", "constant-changed")?;
+        if !constant_pair(scope.path(), &old_value, &new_value) {
+            if !constant_value(scope.path(), &old_value) {
+                return Err(format!("constant-changed has invalid oldvalue {old_value}"));
+            }
+            return Err(format!("constant-changed has invalid newvalue {new_value}"));
+        }
+        Ok(Self::new(scope, new_line, old_value, new_value))
+    }
 }
 
 impl Change for ConstantChanged {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldvalue", &self.old_value);
+        fields.set_string("newvalue", &self.new_value);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "constant-changed"
     }
@@ -830,14 +897,6 @@ impl Change for ConstantChanged {
             )
         })?;
         Ok(Some(vec![(start, end)]))
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_line("new", self.new_line);
-        fields.set_string("oldvalue", &self.old_value);
-        fields.set_string("newvalue", &self.new_value);
-        fields
     }
 
     fn spans(&self) -> usize {
@@ -958,9 +1017,34 @@ impl ExpressionChanged {
         }
         one_place(&text_ranges(line, &self.old_text), &self.old_text)
     }
+
+    /// The changed expression recorded in a semdif.
+    ///
+    /// `new`, `oldtext`, and `newtext` are that record's details. The old
+    /// text is present, and the two texts differ.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let new_line = fields.get_line("new", "expression-changed")?;
+        let old_text = fields.get_string("oldtext", "expression-changed")?;
+        let new_text = fields.get_string("newtext", "expression-changed")?;
+        if old_text.is_empty() {
+            return Err("expression-changed is missing old text".to_string());
+        }
+        if old_text == new_text {
+            return Err("expression-changed has the same text".to_string());
+        }
+        Ok(Self::new(scope, new_line, old_text, new_text))
+    }
 }
 
 impl Change for ExpressionChanged {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.new_line);
+        fields.set_string("oldtext", &self.old_text);
+        fields.set_string("newtext", &self.new_text);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "expression-changed"
     }
@@ -1017,14 +1101,6 @@ impl Change for ExpressionChanged {
             )
         })?;
         Ok(Some(vec![(start, end)]))
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_line("new", self.new_line);
-        fields.set_string("oldtext", &self.old_text);
-        fields.set_string("newtext", &self.new_text);
-        fields
     }
 
     fn spans(&self) -> usize {
@@ -1143,9 +1219,49 @@ impl WordChanged {
         }
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
+
+    /// The changed word recorded in a semdif.
+    ///
+    /// `new`, `originaltext`, `updatedtext`, `inString`, and `inComment` are
+    /// that record's details. Both words are present, and they differ.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let updated_line = fields.get_line("new", "word-changed")?;
+        let original_text = fields.get_string("originaltext", "word-changed")?;
+        let updated_text = fields.get_string("updatedtext", "word-changed")?;
+        let in_string = fields.get_boolean("inString", "word-changed")?;
+        let in_comment = fields.get_boolean("inComment", "word-changed")?;
+        if original_text.is_empty() || updated_text.is_empty() {
+            return Err("word-changed is missing a word".to_string());
+        }
+        if original_text == updated_text {
+            return Err("word-changed has the same text".to_string());
+        }
+        Ok(Self::new(
+            scope,
+            updated_line,
+            original_text,
+            updated_text,
+            in_string,
+            in_comment,
+        ))
+    }
 }
 
 impl Change for WordChanged {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.updated_line);
+        fields.set_string("originaltext", &self.original_text);
+        fields.set_string("updatedtext", &self.updated_text);
+        if self.in_string {
+            fields.set_boolean("inString", true);
+        }
+        if self.in_comment {
+            fields.set_boolean("inComment", true);
+        }
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "word-changed"
     }
@@ -1206,20 +1322,6 @@ impl Change for WordChanged {
             )
         })?;
         Ok(Some(vec![(start, end)]))
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_line("new", self.updated_line);
-        fields.set_string("originaltext", &self.original_text);
-        fields.set_string("updatedtext", &self.updated_text);
-        if self.in_string {
-            fields.set_boolean("inString", true);
-        }
-        if self.in_comment {
-            fields.set_boolean("inComment", true);
-        }
-        fields
     }
 
     fn spans(&self) -> usize {
@@ -1287,14 +1389,6 @@ struct WhitespacePlace {
 }
 
 impl WhitespacePlace {
-    /// The new line and the character where the span starts.
-    fn fields(&self) -> SemdifFields {
-        let mut fields = SemdifFields::new();
-        fields.set_line("new", self.new_line);
-        fields.set_number("start", self.start);
-        fields
-    }
-
     /// The old line this span edits.
     fn line<'a>(
         &self,
@@ -1339,9 +1433,31 @@ impl WhitespaceAdded {
             text,
         }
     }
+
+    /// The inserted spaces or tabs recorded in a semdif.
+    ///
+    /// `new`, `start`, and `text` are that record's details. `text` is spaces
+    /// or tabs.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let new_line = fields.get_line("new", "whitespace-added")?;
+        let start = fields.get_number("start", "whitespace-added")?;
+        let text = fields.get_string("text", "whitespace-added")?;
+        if text.is_empty() || !only_ascii_blank(&text) {
+            return Err(format!("whitespace-added has invalid text {text}"));
+        }
+        Ok(Self::new(scope, new_line, start, text))
+    }
 }
 
 impl Change for WhitespaceAdded {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.place.new_line);
+        fields.set_number("start", self.place.start);
+        fields.set_string("text", &self.text);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "whitespace-added"
     }
@@ -1397,12 +1513,6 @@ impl Change for WhitespaceAdded {
             )
         })?;
         Ok(Some(vec![(at, at)]))
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = self.place.fields();
-        fields.set_string("text", &self.text);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1478,9 +1588,31 @@ impl WhitespaceRemoved {
             count,
         }
     }
+
+    /// The deleted spaces or tabs recorded in a semdif.
+    ///
+    /// `new`, `start`, and `count` are that record's details. `count` is how
+    /// many characters were removed.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let new_line = fields.get_line("new", "whitespace-removed")?;
+        let start = fields.get_number("start", "whitespace-removed")?;
+        let count = fields.get_number("count", "whitespace-removed")?;
+        if count == 0 {
+            return Err("whitespace-removed has invalid count 0".to_string());
+        }
+        Ok(Self::new(scope, new_line, start, count))
+    }
 }
 
 impl Change for WhitespaceRemoved {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("new", self.place.new_line);
+        fields.set_number("start", self.place.start);
+        fields.set_number("count", self.count);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "whitespace-removed"
     }
@@ -1535,12 +1667,6 @@ impl Change for WhitespaceRemoved {
             )
         })?;
         Ok(Some(vec![(from, to)]))
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = self.place.fields();
-        fields.set_number("count", self.count);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {

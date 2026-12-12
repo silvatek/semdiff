@@ -8,9 +8,6 @@ use crate::change::{
     LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
     WordChanged,
 };
-use crate::diff::span_changes::constant::{is_boolean, is_integer};
-use crate::diff::span_changes::whitespace::only_ascii_blank;
-
 /// The changes recorded in a semdif file.
 ///
 /// The header and the summary are not needed to replay the edits. A change
@@ -199,13 +196,7 @@ fn parse_identifier_renamed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(IdentifierRenamed::recorded(
-        scope,
-        fields.get_optional_line("new", "identifier-renamed")?,
-        fields.get_string("oldname", "identifier-renamed")?,
-        fields.get_string("newname", "identifier-renamed")?,
-        None,
-    ));
+    changes.add(IdentifierRenamed::from(scope, fields)?);
     Ok(())
 }
 
@@ -214,12 +205,7 @@ fn parse_import_moved(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(ImportMoved::recorded(
-        scope,
-        fields.get_optional_line("new", "import-moved")?,
-        fields.get_string("oldPath", "import-moved")?,
-        fields.get_string("newPath", "import-moved")?,
-    ));
+    changes.add(ImportMoved::from(scope, fields)?);
     Ok(())
 }
 
@@ -228,20 +214,7 @@ fn parse_constant_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_value = fields.get_string("oldvalue", "constant-changed")?;
-    let new_value = fields.get_string("newvalue", "constant-changed")?;
-    if !constant_pair(scope.path(), &old_value, &new_value) {
-        if !constant_value(scope.path(), &old_value) {
-            return Err(format!("constant-changed has invalid oldvalue {old_value}"));
-        }
-        return Err(format!("constant-changed has invalid newvalue {new_value}"));
-    }
-    changes.add(ConstantChanged::new(
-        scope,
-        fields.get_line("new", "constant-changed")?,
-        old_value,
-        new_value,
-    ));
+    changes.add(ConstantChanged::from(scope, fields)?);
     Ok(())
 }
 
@@ -250,20 +223,7 @@ fn parse_expression_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old_text = fields.get_string("oldtext", "expression-changed")?;
-    let new_text = fields.get_string("newtext", "expression-changed")?;
-    if old_text.is_empty() {
-        return Err("expression-changed is missing old text".to_string());
-    }
-    if old_text == new_text {
-        return Err("expression-changed has the same text".to_string());
-    }
-    changes.add(ExpressionChanged::new(
-        scope,
-        fields.get_line("new", "expression-changed")?,
-        old_text,
-        new_text,
-    ));
+    changes.add(ExpressionChanged::from(scope, fields)?);
     Ok(())
 }
 
@@ -272,22 +232,7 @@ fn parse_word_changed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let original_text = fields.get_string("originaltext", "word-changed")?;
-    let updated_text = fields.get_string("updatedtext", "word-changed")?;
-    if original_text.is_empty() || updated_text.is_empty() {
-        return Err("word-changed is missing a word".to_string());
-    }
-    if original_text == updated_text {
-        return Err("word-changed has the same text".to_string());
-    }
-    changes.add(WordChanged::new(
-        scope,
-        fields.get_line("new", "word-changed")?,
-        original_text,
-        updated_text,
-        fields.get_boolean("inString", "word-changed")?,
-        fields.get_boolean("inComment", "word-changed")?,
-    ));
+    changes.add(WordChanged::from(scope, fields)?);
     Ok(())
 }
 
@@ -296,16 +241,7 @@ fn parse_whitespace_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.get_string("text", "whitespace-added")?;
-    if text.is_empty() || !only_ascii_blank(&text) {
-        return Err(format!("whitespace-added has invalid text {text}"));
-    }
-    changes.add(WhitespaceAdded::new(
-        scope,
-        fields.get_line("new", "whitespace-added")?,
-        fields.get_number("start", "whitespace-added")?,
-        text,
-    ));
+    changes.add(WhitespaceAdded::from(scope, fields)?);
     Ok(())
 }
 
@@ -314,30 +250,8 @@ fn parse_whitespace_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let count = fields.get_number("count", "whitespace-removed")?;
-    if count == 0 {
-        return Err("whitespace-removed has invalid count 0".to_string());
-    }
-    changes.add(WhitespaceRemoved::new(
-        scope,
-        fields.get_line("new", "whitespace-removed")?,
-        fields.get_number("start", "whitespace-removed")?,
-        count,
-    ));
+    changes.add(WhitespaceRemoved::from(scope, fields)?);
     Ok(())
-}
-
-/// Whether both values are integers, or both are boolean spellings for `path`.
-fn constant_pair(path: &str, old_value: &str, new_value: &str) -> bool {
-    if is_integer(old_value) && is_integer(new_value) {
-        return true;
-    }
-    is_boolean(path, old_value) && is_boolean(path, new_value)
-}
-
-/// Whether `text` is an integer or a boolean spelling for `path`.
-fn constant_value(path: &str, text: &str) -> bool {
-    is_integer(text) || is_boolean(path, text)
 }
 
 fn parse_directory_added(
@@ -345,10 +259,7 @@ fn parse_directory_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(DirectoryChange::added(
-        scope,
-        fields.get_string("path", "directory-added")?,
-    ));
+    changes.add(DirectoryChange::from_added(scope, fields)?);
     Ok(())
 }
 
@@ -357,10 +268,7 @@ fn parse_directory_deleted(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    changes.add(DirectoryChange::deleted(
-        scope,
-        fields.get_string("path", "directory-deleted")?,
-    ));
+    changes.add(DirectoryChange::from_deleted(scope, fields)?);
     Ok(())
 }
 
