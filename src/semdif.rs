@@ -1,16 +1,22 @@
 //! Code that reads or writes semdif files, including serialising and deserialising
 //! change records.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod write;
+
+pub(crate) use write::{write_detail, write_file_contents, write_plain};
+
+use write::BINARY_ENCODING;
+
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
-    FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded,
-    LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded,
-    WhitespaceRemoved, WordChanged,
+    ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded, FileChanged,
+    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
+    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
+    WordChanged,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -23,7 +29,7 @@ use base64::Engine;
 
 /// The semdif text for these changes, including the header.
 pub(crate) fn document(changes: &ChangeList) -> String {
-    semdif_document(env!("CARGO_PKG_VERSION"), &utc_timestamp(), changes)
+    write::semdif_document(env!("CARGO_PKG_VERSION"), &utc_timestamp(), changes)
 }
 
 /// Saves the semdif and lists the shared paths.
@@ -70,24 +76,6 @@ fn report_comparison(out: &mut dyn Write, sources: &crate::Sources, differences:
     }
 }
 
-/// The semdif text for one comparison.
-///
-/// The header is always present. A comparison that found changes writes a
-/// summary of those changes, then the changes. An unchanged pair does not
-/// gain an empty change list.
-fn semdif_document(version: &str, timestamp: &str, changes: &ChangeList) -> String {
-    let mut document = header_document(version, timestamp);
-    if changes.is_empty() {
-        return document;
-    }
-    write_summary(&mut document, &summarize(changes));
-    document.push_str("changes:\n");
-    for change in changes {
-        write_change(&mut document, change);
-    }
-    document
-}
-
 /// The counts written between the header and the changes.
 ///
 /// `changes` is how many records the changes section holds. `files` is how
@@ -119,134 +107,6 @@ pub(crate) struct Header {
 pub(crate) struct Preamble {
     pub(crate) header: Header,
     pub(crate) summary: Option<Summary>,
-}
-
-/// Totals for the summary, taken from the change records.
-fn summarize(changes: &ChangeList) -> Summary {
-    let mut files = BTreeSet::new();
-    let mut lines_added = 0;
-    let mut lines_removed = 0;
-    for change in changes {
-        if let Some(file) = change.changed_file() {
-            files.insert(file);
-        }
-        lines_added += change.lines_added();
-        lines_removed += change.lines_removed();
-    }
-    Summary {
-        changes: changes.len(),
-        files: files.len(),
-        lines_added,
-        lines_removed,
-    }
-}
-
-/// Writes the summary section.
-fn write_summary(document: &mut String, summary: &Summary) {
-    document.push_str("summary:\n");
-    document.push_str(&format!("  changes: {}\n", summary.changes));
-    document.push_str(&format!("  files: {}\n", summary.files));
-    document.push_str(&format!("  lines-added: {}\n", summary.lines_added));
-    document.push_str(&format!("  lines-removed: {}\n", summary.lines_removed));
-}
-
-fn write_change(document: &mut String, change: &dyn Change) {
-    document.push_str(&format!("  - type: {}\n", change.kind()));
-    document.push_str(&format!(
-        "    scope: {}\n",
-        yaml_string(change.scope().as_str())
-    ));
-    document.push_str("    details:\n");
-    change.write_details(document);
-}
-
-/// One named detail whose value is quoted.
-pub(crate) fn write_detail(document: &mut String, key: &str, value: &str) {
-    document.push_str(&format!("      {key}: {}\n", yaml_string(value)));
-}
-
-/// One named detail whose value is already in the form the file should show.
-pub(crate) fn write_plain(document: &mut String, key: &str, value: &str) {
-    document.push_str(&format!("      {key}: {value}\n"));
-}
-
-/// The hash named in a semdif header.
-///
-/// File digests are SHA-256, written as lowercase hex. The header records that
-/// choice with the comparison.
-const HASH_ALGORITHM: &str = "sha256";
-
-/// The text encoding named in a semdif header.
-///
-/// Quoted text in the file is UTF-8. A reader uses this to turn those values
-/// back into text.
-const TEXT_ENCODING: &str = "utf-8";
-
-/// The binary encoding named in a semdif header.
-///
-/// Bytes that are not text cannot sit in a YAML string, so a change stores them
-/// with this encoding. The same name is written on that change.
-const BINARY_ENCODING: &str = "base64";
-
-/// Stores one file's bytes inside the semdif.
-///
-/// Text stays in the record as a quoted value, with quotes and line breaks escaped so
-/// they do not change the record. Bytes that are not text are encoded, because a YAML
-/// text value cannot hold them, and the original bytes still have to be restored.
-pub(crate) fn write_file_contents(document: &mut String, contents: &[u8]) {
-    match std::str::from_utf8(contents) {
-        Ok(text) => {
-            document.push_str(&format!("      contents: {}\n", yaml_string(text)));
-        }
-        Err(_) => {
-            document.push_str(&format!("      encoding: \"{BINARY_ENCODING}\"\n"));
-            document.push_str(&format!(
-                "      contents: {}\n",
-                yaml_string(&STANDARD.encode(contents))
-            ));
-        }
-    }
-}
-
-/// The header that identifies a semdif file.
-///
-/// It records which tool version produced the file, the UTC time it was produced,
-/// the hash used for file contents, the encoding of text, and the encoding of
-/// bytes that are not text.
-fn header_document(version: &str, timestamp: &str) -> String {
-    format!(
-        "\
-header:
-  semdiff: \"{version}\"
-  timestamp: \"{timestamp}\"
-  hash: \"{HASH_ALGORITHM}\"
-  text-encoding: \"{TEXT_ENCODING}\"
-  binary-encoding: \"{BINARY_ENCODING}\"
-"
-    )
-}
-
-/// A YAML-safe form of a text value.
-///
-/// Paths and file contents must stay literal when they are written into the semdif
-/// file, including when the text contains quotes or line breaks.
-fn yaml_string(value: &str) -> String {
-    let mut escaped = String::from("\"");
-    for character in value.chars() {
-        match character {
-            '\\' => escaped.push_str("\\\\"),
-            '"' => escaped.push_str("\\\""),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            c if (c as u32) < 0x20 || matches!(c, '\u{0085}' | '\u{2028}' | '\u{2029}') => {
-                escaped.push_str(&format!("\\u{code:04x}", code = c as u32));
-            }
-            c => escaped.push(c),
-        }
-    }
-    escaped.push('"');
-    escaped
 }
 
 /// The UTC time to record in a semdif header.
@@ -1114,7 +974,8 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 
 #[cfg(test)]
 mod tests {
-    use super::{header_document, parse_changes, parse_preamble};
+    use super::write::header_document;
+    use super::{parse_changes, parse_preamble};
     use crate::change::{
         disambiguate_file, ChangeList, ConstantChanged, IdentifierRenamed, Scope, ScopeKind,
     };
