@@ -153,11 +153,11 @@ fn store_field(
 /// The header recorded at the top of the semdif.
 fn header_from(fields: &BTreeMap<String, String>) -> Result<Header, String> {
     Ok(Header {
-        semdiff: super::required(fields, "semdiff", "header")?,
-        timestamp: super::required(fields, "timestamp", "header")?,
-        hash: super::required(fields, "hash", "header")?,
-        text_encoding: super::required(fields, "text-encoding", "header")?,
-        binary_encoding: super::required(fields, "binary-encoding", "header")?,
+        semdiff: super::changes::required(fields, "semdiff", "header")?,
+        timestamp: super::changes::required(fields, "timestamp", "header")?,
+        hash: super::changes::required(fields, "hash", "header")?,
+        text_encoding: super::changes::required(fields, "text-encoding", "header")?,
+        binary_encoding: super::changes::required(fields, "binary-encoding", "header")?,
     })
 }
 
@@ -175,7 +175,7 @@ fn summary_from(fields: &BTreeMap<String, String>) -> Result<Summary, String> {
 
 /// One summary count.
 fn required_count(fields: &BTreeMap<String, String>, key: &str) -> Result<usize, String> {
-    let text = super::required(fields, key, "summary")?;
+    let text = super::changes::required(fields, key, "summary")?;
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(format!("summary has invalid {key} {text}"));
     }
