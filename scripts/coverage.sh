@@ -42,10 +42,10 @@ raw=$(mktemp -d)
 trap 'rm -rf "$raw"' EXIT
 
 # cargo-llvm-cov 0.6.16 writes the HTML report under <output-dir>/html.
-cargo llvm-cov --html --show-instantiations --output-dir "$raw"
+cargo +nightly llvm-cov --html --show-instantiations --output-dir "$raw"
 html=$raw/html
 if [ ! -f "$html/index.html" ]; then
-  echo "cargo llvm-cov did not write $html/index.html" >&2
+  echo "cargo +nightly llvm-cov did not write $html/index.html" >&2
   exit 1
 fi
 
