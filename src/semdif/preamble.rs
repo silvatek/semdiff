@@ -1,6 +1,6 @@
 //! Reading the header and summary that open a semdif file.
 
-use std::collections::BTreeMap;
+use super::fields::SemdifFields;
 
 /// The counts written between the header and the changes.
 ///
@@ -114,11 +114,8 @@ fn indented(line: &str) -> bool {
 }
 
 /// The fields of one section, up to the next section name.
-fn read_fields(
-    lines: &mut SemdifLines<'_>,
-    section: &str,
-) -> Result<BTreeMap<String, String>, String> {
-    let mut fields = BTreeMap::new();
+fn read_fields(lines: &mut SemdifLines<'_>, section: &str) -> Result<SemdifFields, String> {
+    let mut fields = SemdifFields::new();
     loop {
         let Some(line) = lines.peek() else {
             break;
@@ -137,34 +134,30 @@ fn read_fields(
 }
 
 /// Stores one field, rejecting a second copy of the same name.
-fn store_field(
-    fields: &mut BTreeMap<String, String>,
-    text: &str,
-    section: &str,
-) -> Result<(), String> {
+fn store_field(fields: &mut SemdifFields, text: &str, section: &str) -> Result<(), String> {
     let (key, value) = super::quote::field(text)?;
-    if fields.contains_key(&key) {
+    if fields.contains(&key) {
         return Err(format!("{section} has duplicate {key}"));
     }
-    fields.insert(key, value);
+    fields.set(key, value);
     Ok(())
 }
 
 /// The header recorded at the top of the semdif.
-fn header_from(fields: &BTreeMap<String, String>) -> Result<Header, String> {
+fn header_from(fields: &SemdifFields) -> Result<Header, String> {
     Ok(Header {
-        semdiff: super::changes::required(fields, "semdiff", "header")?,
-        timestamp: super::changes::required(fields, "timestamp", "header")?,
-        hash: super::changes::required(fields, "hash", "header")?,
-        text_encoding: super::changes::required(fields, "text-encoding", "header")?,
-        binary_encoding: super::changes::required(fields, "binary-encoding", "header")?,
+        semdiff: fields.required("semdiff", "header")?,
+        timestamp: fields.required("timestamp", "header")?,
+        hash: fields.required("hash", "header")?,
+        text_encoding: fields.required("text-encoding", "header")?,
+        binary_encoding: fields.required("binary-encoding", "header")?,
     })
 }
 
 /// The summary counts.
 ///
 /// Each count is a non-negative integer, as the writer records it.
-fn summary_from(fields: &BTreeMap<String, String>) -> Result<Summary, String> {
+fn summary_from(fields: &SemdifFields) -> Result<Summary, String> {
     Ok(Summary {
         changes: required_count(fields, "changes")?,
         files: required_count(fields, "files")?,
@@ -174,8 +167,8 @@ fn summary_from(fields: &BTreeMap<String, String>) -> Result<Summary, String> {
 }
 
 /// One summary count.
-fn required_count(fields: &BTreeMap<String, String>, key: &str) -> Result<usize, String> {
-    let text = super::changes::required(fields, key, "summary")?;
+fn required_count(fields: &SemdifFields, key: &str) -> Result<usize, String> {
+    let text = fields.required(key, "summary")?;
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(format!("summary has invalid {key} {text}"));
     }

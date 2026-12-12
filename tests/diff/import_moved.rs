@@ -119,3 +119,27 @@ fn keeps_file_import_moves_when_the_directory_still_imports_that_name() {
     assert_eq!(tree.read("edited/src/b.rs"), b"use new::place::Item;\n");
     assert_eq!(tree.read("edited/src/c.rs"), b"use old::path::Item;\n");
 }
+
+#[test]
+fn keeps_an_added_files_import_when_the_directory_moves_that_import() {
+    let tree = Tree::new();
+    tree.write("left/src/a.rs", "use old::path::Item;\n");
+    tree.write("right/src/a.rs", "use new::place::Item;\n");
+    tree.write("edited/src/a.rs", "use old::path::Item;\n");
+    tree.write("left/src/b.rs", "use old::path::Item;\n");
+    tree.write("right/src/b.rs", "use new::place::Item;\n");
+    tree.write("edited/src/b.rs", "use old::path::Item;\n");
+    tree.write("right/src/c.rs", "use old::path::Item;\n");
+
+    let document = tree.compare("left", "right");
+
+    assert!(document.contains(
+        "  - type: import-moved\n    scope: \"src\"\n    details:\n      oldPath: \"old::path::Item\"\n      newPath: \"new::place::Item\"\n"
+    ), "{document}");
+    assert!(document.contains("type: file-added"), "{document}");
+
+    tree.apply("edited", &document).unwrap();
+    assert_eq!(tree.read("edited/src/a.rs"), b"use new::place::Item;\n");
+    assert_eq!(tree.read("edited/src/b.rs"), b"use new::place::Item;\n");
+    assert_eq!(tree.read("edited/src/c.rs"), b"use old::path::Item;\n");
+}

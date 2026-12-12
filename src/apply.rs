@@ -54,7 +54,7 @@ pub(crate) fn apply_document(
             apply_file(fs, source, path, &changes)?;
         } else if change.directory_scope().is_some() {
             for path in fs.collect_files(source)? {
-                if !change.edits_file(&path) {
+                if !change.edits_file(&path) || adds_file(&changes, &path) {
                     continue;
                 }
                 if !applied_content.insert(path.clone()) {
@@ -67,6 +67,22 @@ pub(crate) fn apply_document(
         }
     }
     Ok(())
+}
+
+/// Whether this semdif adds `path`.
+///
+/// The added file already holds the bytes from the new tree. A directory
+/// edit must leave that file as it was written.
+fn adds_file(changes: &ChangeList, path: &str) -> bool {
+    for change in changes {
+        if change
+            .added_file()
+            .is_some_and(|added| added.path() == path)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Applies every edit of one file, including a directory rename that covers it.
