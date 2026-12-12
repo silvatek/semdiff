@@ -111,19 +111,61 @@ fn append_line(body: &mut LineBody, text: &str) {
 }
 
 /// The line numbers, the text, and the comment and whitespace flags.
-fn line_fields(body: &LineBody, lines: isize) -> SemdifFields {
-    let mut fields = SemdifFields::new();
-    fields.set_line("old", body.old);
-    fields.set_lines("lines", lines);
-    fields.set_line("new", body.new);
-    fields.set_string("text", &body.text);
-    if body.is_comment {
-        fields.set_boolean("isComment", true);
+/// The message for a `lines` value that does not match the record.
+fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
+    match fields.get_string("lines", kind) {
+        Ok(text) => format!("{kind} has invalid lines {text}"),
+        Err(message) => message,
     }
-    if body.is_whitespace {
-        fields.set_boolean("isWhitespace", true);
+}
+
+/// Rejects an addition whose `lines` is not the count of lines in `text`.
+fn require_added_lines(
+    lines: isize,
+    text: &str,
+    fields: &SemdifFields,
+    kind: &str,
+) -> Result<(), String> {
+    if lines <= 0 || text.split('\n').count() != lines as usize {
+        return Err(invalid_lines(kind, fields));
     }
-    fields
+    Ok(())
+}
+
+/// Rejects a removal whose `lines` is not the negative count of lines in `text`.
+///
+/// `lines` of `-1` removes one line. `-2` removes two. The old line plus that
+/// count has to stay a line number.
+fn require_removed_lines(
+    lines: isize,
+    old: usize,
+    text: &str,
+    fields: &SemdifFields,
+    kind: &str,
+) -> Result<(), String> {
+    if lines >= 0 {
+        return Err(invalid_lines(kind, fields));
+    }
+    let count = lines
+        .checked_neg()
+        .ok_or_else(|| invalid_lines(kind, fields))? as usize;
+    if text.split('\n').count() != count {
+        return Err(invalid_lines(kind, fields));
+    }
+    old.checked_add(count - 1)
+        .ok_or_else(|| invalid_lines(kind, fields))?;
+    Ok(())
+}
+
+/// Rejects a modification whose `lines` is not zero.
+///
+/// The text holds the replacement lines. Several updated lines are still `+0`,
+/// because a modification does not change how many lines the file has.
+fn require_modified_lines(lines: isize, fields: &SemdifFields) -> Result<(), String> {
+    if lines != 0 {
+        return Err(invalid_lines("line-modified", fields));
+    }
+    Ok(())
 }
 
 fn line_start(body: &LineBody) -> LineStart {
@@ -813,9 +855,39 @@ impl LineAdded {
             },
         }
     }
+
+    /// The added lines recorded in a semdif.
+    ///
+    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
+    /// record's details. `lines` counts the lines in `text`.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let old = fields.get_line("old", "line-added")?;
+        let lines = fields.get_lines("lines", "line-added")?;
+        let new = fields.get_line("new", "line-added")?;
+        let text = fields.get_string("text", "line-added")?;
+        let is_comment = fields.get_boolean("isComment", "line-added")?;
+        let is_whitespace = fields.get_boolean("isWhitespace", "line-added")?;
+        require_added_lines(lines, &text, &fields, "line-added")?;
+        Ok(Self::new(scope, old, new, text, is_comment, is_whitespace))
+    }
 }
 
 impl Change for LineAdded {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("old", self.body.old);
+        fields.set_lines("lines", line_count(&self.body.text) as isize);
+        fields.set_line("new", self.body.new);
+        fields.set_string("text", &self.body.text);
+        if self.body.is_comment {
+            fields.set_boolean("isComment", true);
+        }
+        if self.body.is_whitespace {
+            fields.set_boolean("isWhitespace", true);
+        }
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "line-added"
     }
@@ -842,10 +914,6 @@ impl Change for LineAdded {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        line_fields(&self.body, line_count(&self.body.text) as isize)
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -944,9 +1012,41 @@ impl NamedBlockAdded {
             name,
         }
     }
+
+    /// The added block recorded in a semdif.
+    ///
+    /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
+    /// details. `lines` counts the lines in `text`. `category` is a kind of
+    /// block every dialect shares, and `name` is not empty.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let old = fields.get_line("old", "named-block-added")?;
+        let lines = fields.get_lines("lines", "named-block-added")?;
+        let new = fields.get_line("new", "named-block-added")?;
+        let text = fields.get_string("text", "named-block-added")?;
+        let category = fields.get_string("category", "named-block-added")?;
+        let category = BlockCategory::parse(&category)
+            .ok_or_else(|| format!("named-block-added has invalid category {category}"))?;
+        let name = fields.get_string("name", "named-block-added")?;
+        if name.is_empty() {
+            return Err("named-block-added has invalid name".to_string());
+        }
+        require_added_lines(lines, &text, &fields, "named-block-added")?;
+        Ok(Self::new(scope, old, new, text, category, name))
+    }
 }
 
 impl Change for NamedBlockAdded {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("old", self.body.old);
+        fields.set_lines("lines", line_count(&self.body.text) as isize);
+        fields.set_line("new", self.body.new);
+        fields.set_string("text", &self.body.text);
+        fields.set_string("category", self.category.as_str());
+        fields.set_string("name", &self.name);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "named-block-added"
     }
@@ -977,13 +1077,6 @@ impl Change for NamedBlockAdded {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let mut fields = line_fields(&self.body, line_count(&self.body.text) as isize);
-        fields.set_string("category", self.category.as_str());
-        fields.set_string("name", &self.name);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1075,9 +1168,41 @@ impl NamedBlockRemoved {
             name,
         }
     }
+
+    /// The removed block recorded in a semdif.
+    ///
+    /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
+    /// details. `lines` is the negative count of lines in `text`. `category`
+    /// is a kind of block every dialect shares, and `name` is not empty.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let old = fields.get_line("old", "named-block-removed")?;
+        let lines = fields.get_lines("lines", "named-block-removed")?;
+        let new = fields.get_line("new", "named-block-removed")?;
+        let text = fields.get_string("text", "named-block-removed")?;
+        let category = fields.get_string("category", "named-block-removed")?;
+        let category = BlockCategory::parse(&category)
+            .ok_or_else(|| format!("named-block-removed has invalid category {category}"))?;
+        let name = fields.get_string("name", "named-block-removed")?;
+        if name.is_empty() {
+            return Err("named-block-removed has invalid name".to_string());
+        }
+        require_removed_lines(lines, old, &text, &fields, "named-block-removed")?;
+        Ok(Self::new(scope, old, new, text, category, name))
+    }
 }
 
 impl Change for NamedBlockRemoved {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("old", self.body.old);
+        fields.set_lines("lines", -(line_count(&self.body.text) as isize));
+        fields.set_line("new", self.body.new);
+        fields.set_string("text", &self.body.text);
+        fields.set_string("category", self.category.as_str());
+        fields.set_string("name", &self.name);
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "named-block-removed"
     }
@@ -1108,14 +1233,6 @@ impl Change for NamedBlockRemoved {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let count = line_count(&self.body.text) as isize;
-        let mut fields = line_fields(&self.body, -count);
-        fields.set_string("category", self.category.as_str());
-        fields.set_string("name", &self.name);
-        fields
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1202,9 +1319,39 @@ impl LineRemoved {
             },
         }
     }
+
+    /// The removed lines recorded in a semdif.
+    ///
+    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
+    /// record's details. `lines` is the negative count of lines in `text`.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let old = fields.get_line("old", "line-removed")?;
+        let lines = fields.get_lines("lines", "line-removed")?;
+        let new = fields.get_line("new", "line-removed")?;
+        let text = fields.get_string("text", "line-removed")?;
+        let is_comment = fields.get_boolean("isComment", "line-removed")?;
+        let is_whitespace = fields.get_boolean("isWhitespace", "line-removed")?;
+        require_removed_lines(lines, old, &text, &fields, "line-removed")?;
+        Ok(Self::new(scope, old, new, text, is_comment, is_whitespace))
+    }
 }
 
 impl Change for LineRemoved {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("old", self.body.old);
+        fields.set_lines("lines", -(line_count(&self.body.text) as isize));
+        fields.set_line("new", self.body.new);
+        fields.set_string("text", &self.body.text);
+        if self.body.is_comment {
+            fields.set_boolean("isComment", true);
+        }
+        if self.body.is_whitespace {
+            fields.set_boolean("isWhitespace", true);
+        }
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "line-removed"
     }
@@ -1231,11 +1378,6 @@ impl Change for LineRemoved {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        let count = line_count(&self.body.text) as isize;
-        line_fields(&self.body, -count)
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
@@ -1329,9 +1471,40 @@ impl LineModified {
             },
         }
     }
+
+    /// The modified lines recorded in a semdif.
+    ///
+    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
+    /// record's details. `lines` is `+0`, because the edit does not change
+    /// how many lines the file has.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Self, String> {
+        let old = fields.get_line("old", "line-modified")?;
+        let lines = fields.get_lines("lines", "line-modified")?;
+        let new = fields.get_line("new", "line-modified")?;
+        let text = fields.get_string("text", "line-modified")?;
+        let is_comment = fields.get_boolean("isComment", "line-modified")?;
+        let is_whitespace = fields.get_boolean("isWhitespace", "line-modified")?;
+        require_modified_lines(lines, &fields)?;
+        Ok(Self::new(scope, old, new, text, is_comment, is_whitespace))
+    }
 }
 
 impl Change for LineModified {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_line("old", self.body.old);
+        fields.set_lines("lines", 0);
+        fields.set_line("new", self.body.new);
+        fields.set_string("text", &self.body.text);
+        if self.body.is_comment {
+            fields.set_boolean("isComment", true);
+        }
+        if self.body.is_whitespace {
+            fields.set_boolean("isWhitespace", true);
+        }
+        fields
+    }
+
     fn kind(&self) -> &'static str {
         "line-modified"
     }
@@ -1358,10 +1531,6 @@ impl Change for LineModified {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn fields(&self) -> SemdifFields {
-        line_fields(&self.body, 0)
     }
 
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
