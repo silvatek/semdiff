@@ -7,10 +7,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryAdded, DirectoryDeleted, ExpressionChanged,
-    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope,
-    WhitespaceAdded, WhitespaceRemoved, WordChanged,
+    Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
+    FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded,
+    LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded,
+    WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
@@ -844,10 +844,10 @@ fn parse_directory_added(
     scope: Scope,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    changes.add(DirectoryAdded {
+    changes.add(DirectoryChange::added(
         scope,
-        path: required(&fields, "path", "directory-added")?,
-    });
+        required(&fields, "path", "directory-added")?,
+    ));
     Ok(())
 }
 
@@ -856,10 +856,10 @@ fn parse_directory_deleted(
     scope: Scope,
     fields: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    changes.add(DirectoryDeleted {
+    changes.add(DirectoryChange::deleted(
         scope,
-        path: required(&fields, "path", "directory-deleted")?,
-    });
+        required(&fields, "path", "directory-deleted")?,
+    ));
     Ok(())
 }
 

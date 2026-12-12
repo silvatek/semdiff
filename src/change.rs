@@ -1,12 +1,11 @@
 //! The shared shape of every change record, including how apply rebuilds a file
 //! from one.
 //!
-//! Each kind of change is its own type and implements [`Change`]. That trait is
-//! what every kind has: its semdif type, how widely it applies, the details it
-//! writes, and how it is replayed on its own. [`ChangeList`] holds the
-//! changes from one comparison. A kind that also edits lines, replaces a file,
-//! or removes a directory implements that narrower trait and reveals it from
-//! [`Change`].
+//! A change record implements [`Change`]. That trait is what every record has:
+//! its semdif type, how widely it applies, the details it writes, and how it
+//! is replayed on its own. [`ChangeList`] holds the changes from one
+//! comparison. A record that also edits lines, replaces a file, or removes a
+//! directory implements that narrower trait and reveals it from [`Change`].
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -23,7 +22,7 @@ mod scope;
 mod span;
 
 pub(crate) use changelist::ChangeList;
-pub(crate) use directory::{DirectoryAdded, DirectoryDeleted};
+pub(crate) use directory::DirectoryChange;
 pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed};
 pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
