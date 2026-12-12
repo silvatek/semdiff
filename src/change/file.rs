@@ -2,9 +2,7 @@
 
 use std::path::Path;
 
-use super::{
-    applied_with_its_file, AddedFile, Change, ChangeLevel, Content, Digest, Replacement, Scope,
-};
+use super::{AddedFile, Change, ChangeLevel, Content, Digest, Replacement, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -50,10 +48,6 @@ impl Change for FileRenamed {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::File
-    }
-
-    fn direction(&self) -> i8 {
-        0
     }
 
     fn scope(&self) -> &Scope {
@@ -124,10 +118,6 @@ impl Change for FileMoved {
         ChangeLevel::File
     }
 
-    fn direction(&self) -> i8 {
-        0
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -195,10 +185,6 @@ impl Change for FileDeleted {
         ChangeLevel::File
     }
 
-    fn direction(&self) -> i8 {
-        -1
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -263,10 +249,6 @@ impl Change for FileAdded {
 
     fn level(&self) -> ChangeLevel {
         ChangeLevel::File
-    }
-
-    fn direction(&self) -> i8 {
-        1
     }
 
     fn scope(&self) -> &Scope {
@@ -404,10 +386,6 @@ impl Change for FileChanged {
         ChangeLevel::File
     }
 
-    fn direction(&self) -> i8 {
-        0
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -428,10 +406,6 @@ impl Change for FileChanged {
             FileChangedBody::Contents(contents) => Some(contents),
             FileChangedBody::Hashes(_) => None,
         }
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 }
 

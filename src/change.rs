@@ -75,9 +75,11 @@ pub(crate) trait Change {
 
     /// Whether this change adds, removes, or modifies.
     ///
-    /// `1` adds, `-1` removes, and `0` modifies. The HTML writer uses this
-    /// for a line and for a span. The summary still counts lines separately.
-    fn direction(&self) -> i8;
+    /// `1` adds, `-1` removes, and `0` modifies. A kind that adds or removes
+    /// says which.
+    fn direction(&self) -> i8 {
+        0
+    }
 
     /// How widely this change applies.
     ///
@@ -102,9 +104,11 @@ pub(crate) trait Change {
 
     /// Replays this change on its own.
     ///
-    /// A content edit is replayed with the other edits of its file, so its
-    /// implementation reports that instead of changing anything.
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String>;
+    /// A content edit is replayed with the other edits of its file, so the
+    /// default reports that instead of changing anything.
+    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        applied_with_its_file(self.kind())
+    }
 
     /// Confirms a recorded hash before [`Change::apply`].
     ///
