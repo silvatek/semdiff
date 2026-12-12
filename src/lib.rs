@@ -1,5 +1,8 @@
 //! The public entries and the module list.
 
+// The coverage attribute is nightly-only. Marked code stays out of the coverage report.
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
 mod apply;
 mod args;
 mod change;

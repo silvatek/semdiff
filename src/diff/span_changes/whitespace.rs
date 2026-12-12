@@ -30,6 +30,7 @@ pub(crate) fn leading_ascii_blank(text: &str) -> &str {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::only_ascii_blank;
 

@@ -110,6 +110,7 @@ impl PartialChange {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::parse_changes;
 

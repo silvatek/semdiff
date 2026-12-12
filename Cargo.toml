@@ -14,3 +14,7 @@ path = "tests/lib.rs"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 sha2 = "0.10"
+
+# cargo-llvm-cov sets these names. Other unexpected cfgs still warn.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage,coverage_nightly)'] }

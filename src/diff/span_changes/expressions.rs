@@ -383,6 +383,7 @@ fn extends_opening_name(
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::super::find_changed_spans;
     use super::widen_expression;

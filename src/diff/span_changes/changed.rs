@@ -493,6 +493,7 @@ fn consume(step: Step, old_index: &mut usize, new_index: &mut usize) {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{alignment, find_changed_spans, LineInfo, Span, Step};
 

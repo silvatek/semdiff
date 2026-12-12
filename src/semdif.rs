@@ -92,6 +92,7 @@ pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, S
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::write::header_document;
     use super::{parse_changes, parse_preamble, write_fields};

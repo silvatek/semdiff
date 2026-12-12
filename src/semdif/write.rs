@@ -111,6 +111,7 @@ header:
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{header_document, semdif_document, yaml_string};
     use crate::change::ChangeList;

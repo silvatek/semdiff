@@ -381,6 +381,7 @@ pub(crate) fn margin_whitespace(path: &str, old_line: &str, new_line: &str) -> b
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::path::Path;
 

@@ -187,6 +187,7 @@ fn partition_files(left_files: &[String], right_files: &[String]) -> (Strings, S
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use std::path::Path;
 

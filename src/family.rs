@@ -272,6 +272,7 @@ fn enclosing_block(dialect: &Dialect, before: &str, addition: &str) -> Option<En
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{named_block, named_block_in};
     use crate::dialect::BlockCategory;

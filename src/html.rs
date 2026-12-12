@@ -1580,6 +1580,7 @@ fn write_page(fs: &dyn FileSystem, output: &str, page: &str) -> Result<(), Strin
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::page;
     use crate::change::ChangeList;
