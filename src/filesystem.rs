@@ -6,7 +6,7 @@
 //! round trip against the sample tree stays on [`StdFileSystem`].
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -323,7 +323,9 @@ const HASH_BUFFER_SIZE: usize = 8 * 1024;
 /// The operating system's files.
 ///
 /// A new filesystem ignores nothing. [`StdFileSystem::with_ignores`] sets the paths a
-/// source walk leaves out.
+/// source walk leaves out. A path that is exactly `-` is the standard stream:
+/// opening it reads standard input, and writing it writes standard output.
+/// A path with a directory in front is a file of that name.
 pub struct StdFileSystem {
     ignores: Strings,
 }
@@ -375,10 +377,16 @@ impl FileSystem for StdFileSystem {
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
+        if is_standard_stream(path) {
+            return Ok(Box::new(io::stdin()));
+        }
         Ok(Box::new(std::fs::File::open(path)?))
     }
 
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        if is_standard_stream(path) {
+            return write_standard_output(bytes);
+        }
         std::fs::write(path, bytes)
     }
 
@@ -397,6 +405,23 @@ impl FileSystem for StdFileSystem {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::rename(from, to)
     }
+}
+
+/// Whether `path` is the standard stream.
+///
+/// The path is exactly `-`. A directory in front of that name, such as
+/// `dir/-` or `./-`, is a file.
+fn is_standard_stream(path: &Path) -> bool {
+    path == Path::new("-")
+}
+
+/// Writes `bytes` to standard output and flushes.
+///
+/// The stream stays open for the rest of the process, so the bytes can sit
+/// in a buffer. The flush makes a broken pipe a failure of this write.
+fn write_standard_output(bytes: &[u8]) -> io::Result<()> {
+    let mut stdout = io::stdout();
+    stdout.write_all(bytes).and_then(|()| stdout.flush())
 }
 
 /// A tree held in memory.
@@ -981,6 +1006,39 @@ mod tests {
             std::error::Error::source(&error).unwrap().to_string(),
             "not found"
         );
+    }
+
+    #[test]
+    fn a_dash_is_a_file_name_in_memory() {
+        let fs = MemoryFileSystem::new();
+        fs.create_dir(Path::new("dir")).unwrap();
+        fs.write(Path::new("-"), b"dash").unwrap();
+        fs.write(Path::new("dir/-"), b"nested").unwrap();
+        assert_eq!(fs.read(Path::new("-")).unwrap(), b"dash");
+        assert_eq!(fs.read(Path::new("dir/-")).unwrap(), b"nested");
+    }
+
+    #[test]
+    fn only_a_bare_dash_is_the_standard_stream() {
+        assert!(is_standard_stream(Path::new("-")));
+        assert!(!is_standard_stream(Path::new("dir/-")));
+        assert!(!is_standard_stream(Path::new("./-")));
+    }
+
+    #[test]
+    fn a_dash_in_a_directory_is_a_file_on_disk() {
+        let root = std::env::temp_dir().join(format!("semdiff-dash-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("dir")).unwrap();
+        let fs = StdFileSystem::new();
+        let nested = root.join("dir/-");
+        let dotted = root.join("./-");
+        fs.write(&nested, b"nested").unwrap();
+        fs.write(&dotted, b"dotted").unwrap();
+        assert_eq!(fs.read(&nested).unwrap(), b"nested");
+        assert_eq!(fs.read(&dotted).unwrap(), b"dotted");
+        assert_eq!(std::fs::read(root.join("-")).unwrap(), b"dotted");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
