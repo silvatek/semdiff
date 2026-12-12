@@ -9,15 +9,13 @@ pub(super) fn field(text: &str) -> Result<(String, String), String> {
 
 /// One key and the text written for that detail.
 ///
-/// The text is the value as it appears after the colon. A quoted value is
-/// checked, so a broken quote is rejected before the detail is stored.
+/// The text is the value as it appears after the colon. The detail's type is
+/// not known here, so the quotes stay in the text.
 pub(super) fn written_field(text: &str) -> Result<(String, String), String> {
     let (key, value) = text
         .split_once(':')
         .ok_or_else(|| format!("invalid semdif line: {text}"))?;
-    let raw = value.trim();
-    unquote(raw)?;
-    Ok((key.trim().to_string(), raw.to_string()))
+    Ok((key.trim().to_string(), value.trim().to_string()))
 }
 
 /// A YAML-safe form of a text value.
@@ -89,7 +87,7 @@ fn decode_hex_char(chars: &mut std::str::Chars<'_>, value: &str) -> Result<char,
 
 #[cfg(test)]
 mod tests {
-    use super::{field, unquote};
+    use super::{field, unquote, written_field};
 
     fn rejects(value: &str) {
         assert_eq!(
@@ -110,6 +108,13 @@ mod tests {
         rejects("\"\\u12\"");
         rejects("\"\\uzzzz\"");
         rejects("\"\\uD800\"");
+    }
+
+    #[test]
+    fn a_line_returns_the_written_text_when_the_quote_is_broken() {
+        let (key, raw) = written_field("note: \"abc").expect("written text");
+        assert_eq!(key, "note");
+        assert_eq!(raw, "\"abc");
     }
 
     #[test]

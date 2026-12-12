@@ -108,3 +108,171 @@ impl PartialChange {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_changes;
+
+    fn rejected(document: &str) -> String {
+        match parse_changes(document) {
+            Err(message) => message,
+            Ok(_) => panic!("the changes were accepted"),
+        }
+    }
+
+    #[test]
+    fn a_blank_line_is_skipped_and_an_empty_changes_section_has_no_records() {
+        let empty = parse_changes("changes:\n\n").expect("no records");
+        assert!(empty.is_empty());
+
+        let separated = "\
+changes:
+  - type: directory-added
+    scope: \".\"
+    path: \"src\"
+
+  - type: directory-added
+    scope: \"notes\"
+    path: \"notes\"
+";
+        let changes = parse_changes(separated).expect("both records");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "directory-added");
+        assert_eq!(changes[0].scope().as_str(), ".");
+        assert_eq!(changes[1].kind(), "directory-added");
+        assert_eq!(changes[1].scope().as_str(), "notes");
+    }
+
+    #[test]
+    fn a_field_before_the_first_change_is_rejected() {
+        let document = "\
+changes:
+  scope: \"a\"
+";
+        assert_eq!(
+            rejected(document),
+            "unexpected field in semdif: scope: \"a\""
+        );
+    }
+
+    #[test]
+    fn a_change_must_name_its_scope_and_its_type() {
+        let missing_scope = "\
+changes:
+  - type: directory-added
+    path: \"src\"
+";
+        assert_eq!(rejected(missing_scope), "change is missing a scope");
+
+        let missing_type = "\
+changes:
+  - scope: \".\"
+    path: \"src\"
+";
+        assert_eq!(rejected(missing_type), "change is missing a type");
+    }
+
+    #[test]
+    fn a_change_line_must_contain_a_colon() {
+        let first = "\
+changes:
+  - nocolon
+";
+        assert_eq!(rejected(first), "invalid semdif line: nocolon");
+
+        let later = "\
+changes:
+  - type: directory-added
+    nocolon
+";
+        assert_eq!(rejected(later), "invalid semdif line: nocolon");
+    }
+
+    #[test]
+    fn a_broken_quote_on_the_first_line_of_a_change_is_rejected() {
+        let document = "\
+changes:
+  - scope: \"abc
+";
+        assert_eq!(rejected(document), "invalid quoted value: \"abc");
+    }
+
+    #[test]
+    fn a_change_that_fails_before_the_next_record_is_rejected() {
+        let document = "\
+changes:
+  - type: file-renamed
+    scope: \"a\"
+  - type: directory-added
+    scope: \".\"
+    path: \"src\"
+";
+        assert_eq!(rejected(document), "file-renamed is missing from");
+    }
+
+    #[test]
+    fn a_change_is_rejected_when_a_required_detail_is_missing() {
+        let cases = [
+            (
+                "\
+changes:
+  - type: file-renamed
+    scope: \"a\"
+",
+                "file-renamed is missing from",
+            ),
+            (
+                "\
+changes:
+  - type: file-added
+    scope: \"a\"
+",
+                "file-added is missing path",
+            ),
+            (
+                "\
+changes:
+  - type: file-changed
+    scope: \"a\"
+",
+                "file-changed is missing old",
+            ),
+            (
+                "\
+changes:
+  - type: line-modified
+    scope: \"src/main.rs\"
+",
+                "line-modified is missing old",
+            ),
+            (
+                "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+",
+                "identifier-renamed is missing oldname",
+            ),
+            (
+                "\
+changes:
+  - type: word-changed
+    scope: \"src/main.rs:1\"
+    new: 1
+",
+                "word-changed is missing originaltext",
+            ),
+            (
+                "\
+changes:
+  - type: directory-added
+    scope: \".\"
+",
+                "directory-added is missing path",
+            ),
+        ];
+        for (document, message) in cases {
+            assert_eq!(rejected(document), message);
+        }
+    }
+}

@@ -1005,6 +1005,54 @@ header:
     }
 
     #[test]
+    fn a_broken_quote_on_an_unused_header_field_is_ignored() {
+        let document = "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+  note: \"abc
+";
+        let preamble = parse_preamble(document).expect("unused field");
+        assert_eq!(preamble.header.semdiff, "0.1.0");
+    }
+
+    #[test]
+    fn a_broken_quote_on_a_header_field_is_rejected() {
+        let document = "\
+header:
+  semdiff: \"0.1.0
+  timestamp: \"2020-01-01T00:00:00Z\"
+  hash: \"sha256\"
+  text-encoding: \"utf-8\"
+  binary-encoding: \"base64\"
+";
+        let message = preamble_error(document);
+        assert_eq!(message, "invalid quoted value: \"0.1.0");
+    }
+
+    #[test]
+    fn a_broken_quote_on_a_change_line_is_rejected() {
+        let document = "\
+changes:
+  - type: file-added
+    scope: \".\"
+    details:
+      path: \"new.txt\"
+      hash: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"
+      contents: \"hi\"
+      note: \"abc
+";
+        let message = match parse_changes(document) {
+            Err(message) => message,
+            Ok(_) => panic!("a broken quote was accepted"),
+        };
+        assert_eq!(message, "invalid quoted value: \"abc");
+    }
+
+    #[test]
     fn a_summary_count_must_be_a_non_negative_integer() {
         let document = opening(
             "\
