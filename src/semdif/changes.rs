@@ -3,10 +3,10 @@
 use super::fields::SemdifFields;
 
 use crate::change::{
-    ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded, FileChanged,
-    FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded, LineModified,
-    LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
-    WordChanged,
+    Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
+    FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded,
+    LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded,
+    WhitespaceRemoved, WordChanged,
 };
 /// The changes recorded in a semdif file.
 ///
@@ -80,28 +80,29 @@ impl PartialChange {
             return Err("change is missing a type".to_string());
         }
         let scope = Scope::parse(&self.scope)?;
-        match self.kind.as_str() {
-            "file-renamed" => changes.add(FileRenamed::from(scope, self.fields)?),
-            "file-moved" => changes.add(FileMoved::from(scope, self.fields)?),
-            "file-deleted" => changes.add(FileDeleted::from(scope, self.fields)?),
-            "file-added" => changes.add(FileAdded::from(scope, self.fields)?),
-            "file-changed" => changes.add(FileChanged::from(scope, self.fields)?),
-            "line-added" => changes.add(LineAdded::from(scope, self.fields)?),
-            "named-block-added" => changes.add(NamedBlockAdded::from(scope, self.fields)?),
-            "named-block-removed" => changes.add(NamedBlockRemoved::from(scope, self.fields)?),
-            "line-removed" => changes.add(LineRemoved::from(scope, self.fields)?),
-            "line-modified" => changes.add(LineModified::from(scope, self.fields)?),
-            "identifier-renamed" => changes.add(IdentifierRenamed::from(scope, self.fields)?),
-            "import-moved" => changes.add(ImportMoved::from(scope, self.fields)?),
-            "constant-changed" => changes.add(ConstantChanged::from(scope, self.fields)?),
-            "expression-changed" => changes.add(ExpressionChanged::from(scope, self.fields)?),
-            "word-changed" => changes.add(WordChanged::from(scope, self.fields)?),
-            "whitespace-added" => changes.add(WhitespaceAdded::from(scope, self.fields)?),
-            "whitespace-removed" => changes.add(WhitespaceRemoved::from(scope, self.fields)?),
-            "directory-added" => changes.add(DirectoryChange::from_added(scope, self.fields)?),
-            "directory-deleted" => changes.add(DirectoryChange::from_deleted(scope, self.fields)?),
+        let change: Box<dyn Change> = match self.kind.as_str() {
+            "file-renamed" => Box::new(FileRenamed::from(scope, self.fields)?),
+            "file-moved" => Box::new(FileMoved::from(scope, self.fields)?),
+            "file-deleted" => Box::new(FileDeleted::from(scope, self.fields)?),
+            "file-added" => Box::new(FileAdded::from(scope, self.fields)?),
+            "file-changed" => Box::new(FileChanged::from(scope, self.fields)?),
+            "line-added" => Box::new(LineAdded::from(scope, self.fields)?),
+            "named-block-added" => Box::new(NamedBlockAdded::from(scope, self.fields)?),
+            "named-block-removed" => Box::new(NamedBlockRemoved::from(scope, self.fields)?),
+            "line-removed" => Box::new(LineRemoved::from(scope, self.fields)?),
+            "line-modified" => Box::new(LineModified::from(scope, self.fields)?),
+            "identifier-renamed" => Box::new(IdentifierRenamed::from(scope, self.fields)?),
+            "import-moved" => Box::new(ImportMoved::from(scope, self.fields)?),
+            "constant-changed" => Box::new(ConstantChanged::from(scope, self.fields)?),
+            "expression-changed" => Box::new(ExpressionChanged::from(scope, self.fields)?),
+            "word-changed" => Box::new(WordChanged::from(scope, self.fields)?),
+            "whitespace-added" => Box::new(WhitespaceAdded::from(scope, self.fields)?),
+            "whitespace-removed" => Box::new(WhitespaceRemoved::from(scope, self.fields)?),
+            "directory-added" => Box::new(DirectoryChange::from_added(scope, self.fields)?),
+            "directory-deleted" => Box::new(DirectoryChange::from_deleted(scope, self.fields)?),
             _ => return Err(format!("unknown change type {}", self.kind)),
-        }
+        };
+        changes.add_record(change);
         Ok(())
     }
 }
