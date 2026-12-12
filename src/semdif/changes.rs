@@ -8,7 +8,6 @@ use crate::change::{
     LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded, WhitespaceRemoved,
     WordChanged,
 };
-use crate::dialect::BlockCategory;
 use crate::diff::span_changes::constant::{is_boolean, is_integer};
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
@@ -155,16 +154,7 @@ fn parse_line_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.get_string("text", "line-added")?;
-    expect_added_lines(&fields, &text, "line-added")?;
-    changes.add(LineAdded::new(
-        scope,
-        fields.get_line("old", "line-added")?,
-        fields.get_line("new", "line-added")?,
-        text,
-        fields.get_boolean("isComment", "line-added")?,
-        fields.get_boolean("isWhitespace", "line-added")?,
-    ));
+    changes.add(LineAdded::from(scope, fields)?);
     Ok(())
 }
 
@@ -173,16 +163,7 @@ fn parse_named_block_added(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.get_string("text", "named-block-added")?;
-    expect_added_lines(&fields, &text, "named-block-added")?;
-    changes.add(NamedBlockAdded::new(
-        scope,
-        fields.get_line("old", "named-block-added")?,
-        fields.get_line("new", "named-block-added")?,
-        text,
-        required_category(&fields, "named-block-added")?,
-        required_name(&fields, "named-block-added")?,
-    ));
+    changes.add(NamedBlockAdded::from(scope, fields)?);
     Ok(())
 }
 
@@ -191,27 +172,8 @@ fn parse_named_block_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = fields.get_line("old", "named-block-removed")?;
-    let text = fields.get_string("text", "named-block-removed")?;
-    expect_removed_lines(&fields, old, &text, "named-block-removed")?;
-    changes.add(NamedBlockRemoved::new(
-        scope,
-        old,
-        fields.get_line("new", "named-block-removed")?,
-        text,
-        required_category(&fields, "named-block-removed")?,
-        required_name(&fields, "named-block-removed")?,
-    ));
+    changes.add(NamedBlockRemoved::from(scope, fields)?);
     Ok(())
-}
-
-/// The shared category recorded on a named-block addition.
-///
-/// The value has to be one of the categories every dialect shares. A missing
-/// or unknown category is rejected.
-fn required_category(fields: &SemdifFields, kind: &str) -> Result<BlockCategory, String> {
-    let text = fields.get_string("category", kind)?;
-    BlockCategory::parse(&text).ok_or_else(|| format!("{kind} has invalid category {text}"))
 }
 
 fn parse_line_removed(
@@ -219,17 +181,7 @@ fn parse_line_removed(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let old = fields.get_line("old", "line-removed")?;
-    let text = fields.get_string("text", "line-removed")?;
-    expect_removed_lines(&fields, old, &text, "line-removed")?;
-    changes.add(LineRemoved::new(
-        scope,
-        old,
-        fields.get_line("new", "line-removed")?,
-        text,
-        fields.get_boolean("isComment", "line-removed")?,
-        fields.get_boolean("isWhitespace", "line-removed")?,
-    ));
+    changes.add(LineRemoved::from(scope, fields)?);
     Ok(())
 }
 
@@ -238,16 +190,7 @@ fn parse_line_modified(
     scope: Scope,
     fields: SemdifFields,
 ) -> Result<(), String> {
-    let text = fields.get_string("text", "line-modified")?;
-    expect_modified_lines(&fields)?;
-    changes.add(LineModified::new(
-        scope,
-        fields.get_line("old", "line-modified")?,
-        fields.get_line("new", "line-modified")?,
-        text,
-        fields.get_boolean("isComment", "line-modified")?,
-        fields.get_boolean("isWhitespace", "line-modified")?,
-    ));
+    changes.add(LineModified::from(scope, fields)?);
     Ok(())
 }
 
@@ -428,73 +371,4 @@ fn file_changed(
 ) -> Result<(), String> {
     changes.add(FileChanged::from(scope, fields)?);
     Ok(())
-}
-
-/// Checks that a removal's `lines` is the negative count of lines in `text`.
-///
-/// `lines: -1` removes one line. `lines: -2` removes two. The text holds
-/// that many lines. `kind` is `line-removed` or `named-block-removed`.
-fn expect_removed_lines(
-    fields: &SemdifFields,
-    old: usize,
-    text: &str,
-    kind: &str,
-) -> Result<(), String> {
-    let lines = required_lines(fields, kind)?;
-    if lines >= 0 {
-        return Err(invalid_lines(kind, fields));
-    }
-    let count = lines
-        .checked_neg()
-        .ok_or_else(|| invalid_lines(kind, fields))? as usize;
-    if text.split('\n').count() != count {
-        return Err(invalid_lines(kind, fields));
-    }
-    old.checked_add(count - 1)
-        .ok_or_else(|| invalid_lines(kind, fields))?;
-    Ok(())
-}
-
-/// Checks that an addition's `lines` is the positive count of lines in `text`.
-fn expect_added_lines(fields: &SemdifFields, text: &str, kind: &str) -> Result<(), String> {
-    let lines = required_lines(fields, kind)?;
-    if lines <= 0 || text.split('\n').count() != lines as usize {
-        return Err(invalid_lines(kind, fields));
-    }
-    Ok(())
-}
-
-/// The block name recorded on a named-block addition.
-///
-/// The name is the identifier that follows the dialect's keyword. An empty
-/// name is rejected so apply is not asked to replay a block that has none.
-fn required_name(fields: &SemdifFields, kind: &str) -> Result<String, String> {
-    let name = fields.get_string("name", kind)?;
-    if name.is_empty() {
-        return Err(format!("{kind} has invalid name"));
-    }
-    Ok(name)
-}
-
-/// Checks that a modification's `lines` is zero.
-///
-/// The text holds the replacement lines. Several updated lines are still `+0`,
-/// because a modification does not change how many lines the file has.
-fn expect_modified_lines(fields: &SemdifFields) -> Result<(), String> {
-    let lines = required_lines(fields, "line-modified")?;
-    if lines != 0 {
-        return Err(invalid_lines("line-modified", fields));
-    }
-    Ok(())
-}
-
-fn required_lines(fields: &SemdifFields, kind: &str) -> Result<isize, String> {
-    fields.get_lines("lines", kind)
-}
-
-fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
-    match fields.get_string("lines", kind) {
-        Ok(text) => format!("{kind} has invalid lines {text}"),
-        Err(message) => message,
-    }
 }
