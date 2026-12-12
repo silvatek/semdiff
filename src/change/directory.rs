@@ -13,54 +13,43 @@ use crate::semdif::SemdifFields;
 /// and the path are the same either way. An addition creates the directory.
 /// A deletion removes it. Only a deletion is a removed directory.
 pub(crate) struct DirectoryChange {
-    scope: Scope,
-    path: String,
-    change: Operation,
+    pub(crate) scope: Scope,
+    pub(crate) path: String,
+    /// Whether the directory was added or deleted.
+    pub(crate) operation: Operation,
 }
 
 /// What is done to the directory.
-enum Operation {
+pub(crate) enum Operation {
+    /// The directory was added.
     Added,
+    /// The directory was deleted.
     Deleted,
 }
 
 use Operation::{Added, Deleted};
 
 impl DirectoryChange {
-    /// A directory that was added.
-    pub(crate) fn added(scope: Scope, path: String) -> Self {
-        Self {
-            scope,
-            path,
-            change: Added,
-        }
-    }
-
-    /// A directory that was deleted.
-    pub(crate) fn deleted(scope: Scope, path: String) -> Self {
-        Self {
-            scope,
-            path,
-            change: Deleted,
-        }
-    }
-
     /// The directory recorded in a semdif.
     ///
     /// `path` is that record's detail. `kind` is `directory-added` or
-    /// `directory-deleted`.
+    /// `directory-deleted`, and it sets the operation.
     pub(crate) fn from(
         scope: Scope,
         fields: SemdifFields,
         kind: &str,
     ) -> Result<Box<dyn Change>, String> {
         let path = fields.get_string("path", kind)?;
-        let record = match kind {
-            "directory-added" => Self::added(scope, path),
-            "directory-deleted" => Self::deleted(scope, path),
+        let operation = match kind {
+            "directory-added" => Added,
+            "directory-deleted" => Deleted,
             _ => return Err(format!("unknown change type {kind}")),
         };
-        Ok(Box::new(record))
+        Ok(Box::new(Self {
+            scope,
+            path,
+            operation,
+        }))
     }
 }
 
@@ -72,7 +61,7 @@ impl Change for DirectoryChange {
     }
 
     fn kind(&self) -> &'static str {
-        match self.change {
+        match self.operation {
             Added => "directory-added",
             Deleted => "directory-deleted",
         }
@@ -83,7 +72,7 @@ impl Change for DirectoryChange {
     }
 
     fn direction(&self) -> i8 {
-        match self.change {
+        match self.operation {
             Added => 1,
             Deleted => -1,
         }
@@ -98,14 +87,14 @@ impl Change for DirectoryChange {
     }
 
     fn removed_directory(&self) -> Option<&dyn RemovedDirectory> {
-        match self.change {
+        match self.operation {
             Deleted => Some(self),
             Added => None,
         }
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        match self.change {
+        match self.operation {
             Added => fs.add_directory(source, &self.path)?,
             Deleted => fs.remove_directory(source, &self.path)?,
         }
@@ -123,17 +112,24 @@ impl RemovedDirectory for DirectoryChange {
 mod tests {
     use std::path::Path;
 
-    use super::DirectoryChange;
+    use super::{DirectoryChange, Operation};
     use crate::change::{Change, ChangeLevel, ChangeList, Scope};
     use crate::filesystem::{FileSystem, MemoryFileSystem};
     use crate::semdif::{document, parse_changes};
+    use Operation::{Added, Deleted};
 
     #[test]
     fn the_record_keeps_each_kind_and_shares_scope_path_level_and_sort_key() {
-        let updated_directory =
-            DirectoryChange::added(Scope::file("src/lib.rs"), "vacant/nested".to_string());
-        let original_directory =
-            DirectoryChange::deleted(Scope::directory("notes"), "vacant/nested".to_string());
+        let updated_directory = DirectoryChange {
+            scope: Scope::file("src/lib.rs"),
+            path: "vacant/nested".to_string(),
+            operation: Added,
+        };
+        let original_directory = DirectoryChange {
+            scope: Scope::directory("notes"),
+            path: "vacant/nested".to_string(),
+            operation: Deleted,
+        };
         let records = [updated_directory, original_directory];
 
         assert_eq!(records[0].scope().as_str(), "src/lib.rs");
@@ -151,8 +147,16 @@ mod tests {
         assert_eq!(removed.directory(), "vacant/nested");
 
         let mut listed = ChangeList::new();
-        listed.add(DirectoryChange::added(Scope::global(), "z".to_string()));
-        listed.add(DirectoryChange::deleted(Scope::global(), "a".to_string()));
+        listed.add(DirectoryChange {
+            scope: Scope::global(),
+            path: "z".to_string(),
+            operation: Added,
+        });
+        listed.add(DirectoryChange {
+            scope: Scope::global(),
+            path: "a".to_string(),
+            operation: Deleted,
+        });
         listed.sort();
         assert_eq!(listed[0].kind(), "directory-deleted");
         assert_eq!(listed[0].sort_key(), ("a", ""));
@@ -168,19 +172,30 @@ mod tests {
         fs.write(Path::new("tree/gone/note.txt"), b"inside\n")
             .unwrap();
 
-        let updated_directory =
-            DirectoryChange::added(Scope::global(), "vacant/nested".to_string());
+        let updated_directory = DirectoryChange {
+            scope: Scope::global(),
+            path: "vacant/nested".to_string(),
+            operation: Added,
+        };
         updated_directory.apply(&fs, root).unwrap();
         assert!(fs.is_dir(Path::new("tree/vacant/nested")).unwrap());
         assert!(fs.is_dir(Path::new("tree/gone/nested")).unwrap());
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
-        let original_directory = DirectoryChange::deleted(Scope::global(), "gone".to_string());
+        let original_directory = DirectoryChange {
+            scope: Scope::global(),
+            path: "gone".to_string(),
+            operation: Deleted,
+        };
         assert!(original_directory.apply(&fs, root).is_err());
         assert!(fs.is_dir(Path::new("tree/gone")).unwrap());
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
-        let nested = DirectoryChange::deleted(Scope::global(), "gone/nested".to_string());
+        let nested = DirectoryChange {
+            scope: Scope::global(),
+            path: "gone/nested".to_string(),
+            operation: Deleted,
+        };
         nested.apply(&fs, root).unwrap();
         assert!(!fs.is_dir(Path::new("tree/gone/nested")).unwrap());
         assert!(fs.is_dir(Path::new("tree/gone")).unwrap());
@@ -195,14 +210,16 @@ mod tests {
     #[test]
     fn both_kinds_keep_their_semdif_names() {
         let mut changes = ChangeList::new();
-        changes.add(DirectoryChange::added(
-            Scope::span("src/main.rs", 4, 1, 2),
-            "say \"hi\"".to_string(),
-        ));
-        changes.add(DirectoryChange::deleted(
-            Scope::directory("notes"),
-            "gone/nested".to_string(),
-        ));
+        changes.add(DirectoryChange {
+            scope: Scope::span("src/main.rs", 4, 1, 2),
+            path: "say \"hi\"".to_string(),
+            operation: Added,
+        });
+        changes.add(DirectoryChange {
+            scope: Scope::directory("notes"),
+            path: "gone/nested".to_string(),
+            operation: Deleted,
+        });
 
         let text = document(&changes);
         let recorded = text.split_once("changes:\n").expect("changes").1;
