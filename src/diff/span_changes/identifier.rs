@@ -1,41 +1,6 @@
-//! Identifiers on one line, and replacing one occurrence of a name.
+//! Identifiers on one line.
 
 use crate::dialect::{dialect_for_path, Dialect, IdentifierCharacters};
-
-/// Replaces the one occurrence of `oldname` on this line.
-///
-/// The name has to occur once as a whole identifier. A missing name, a second
-/// occurrence, or a file with no dialect is an error. Apply records each
-/// occurrence's range instead, so several edits of one line can be applied
-/// together.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn replace_name(
-    path: &str,
-    line: &str,
-    oldname: &str,
-    newname: &str,
-) -> Result<String, String> {
-    let dialect = dialect_for_path(path)
-        .ok_or_else(|| format!("{path} has no dialect for an identifier rename"))?;
-    let pieces = pieces(dialect, line);
-    let mut found = None;
-    for piece in &pieces {
-        if piece.identifier && piece.text == oldname {
-            if found.is_some() {
-                return Err(format!("{oldname} does not occur once"));
-            }
-            found = Some((piece.start, piece.text.len()));
-        }
-    }
-    let Some((start, length)) = found else {
-        return Err(format!("{oldname} does not occur once"));
-    };
-    let mut replaced = String::new();
-    replaced.push_str(&line[..start]);
-    replaced.push_str(newname);
-    replaced.push_str(&line[start + length..]);
-    Ok(replaced)
-}
 
 /// The byte ranges of `name` as a whole identifier on this line.
 ///
@@ -135,22 +100,5 @@ impl IdentifierCharacters {
 
     pub(crate) fn continues(&self, character: char) -> bool {
         self.continue_with.contains(character)
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use super::replace_name;
-
-    #[test]
-    fn replace_writes_the_one_occurrence() {
-        assert_eq!(
-            replace_name("src/main.rs", "fn fibonacci(n: u32) {", "fibonacci", "fib").unwrap(),
-            "fn fib(n: u32) {"
-        );
-        assert!(replace_name("src/main.rs", "foo(foo)", "foo", "bar").is_err());
-        assert!(replace_name("src/main.rs", "foobar", "foo", "bar").is_err());
-        assert!(replace_name("notes.txt", "fibonacci", "fibonacci", "fib").is_err());
     }
 }

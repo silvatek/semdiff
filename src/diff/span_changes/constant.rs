@@ -14,60 +14,6 @@
 
 use crate::dialect::{dialect_for_path, Dialect};
 
-/// Replaces one integer on `line`.
-///
-/// `occurrence` is the 1-based index among maximal digit sequences. The text
-/// of that integer, including a unary minus when the dialect counts it, has
-/// to be `old_value`. A missing sequence is an error.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn replace_integer(
-    path: &str,
-    line: &str,
-    old_value: &str,
-    new_value: &str,
-    occurrence: usize,
-) -> Result<String, String> {
-    let (start, end) = integer_range(path, line, old_value, occurrence)?;
-    let mut replaced = String::new();
-    replaced.push_str(&line[..start]);
-    replaced.push_str(new_value);
-    replaced.push_str(&line[end..]);
-    Ok(replaced)
-}
-
-/// The byte range of one integer on `line`.
-///
-/// `occurrence` is the 1-based index among maximal digit sequences. The text
-/// of that integer, including a unary minus when the dialect counts it, has
-/// to be `old_value`. The range is the whole constant, including digits that
-/// the old and new values share.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn integer_range(
-    path: &str,
-    line: &str,
-    old_value: &str,
-    occurrence: usize,
-) -> Result<(usize, usize), String> {
-    let Some(dialect) = dialect_for_path(path) else {
-        return Err(format!("{path} has no dialect"));
-    };
-    let Some(run) = digit_runs(dialect, line)
-        .get(occurrence.wrapping_sub(1))
-        .copied()
-    else {
-        return Err(format!("integer {old_value} does not occur"));
-    };
-    let start = if occurrence == 0 || continues_identifier(dialect, line, run.digits) {
-        run.digits
-    } else {
-        run.signed
-    };
-    if occurrence == 0 || &line[start..run.end] != old_value {
-        return Err(format!("integer {old_value} does not occur"));
-    }
-    Ok((start, run.end))
-}
-
 /// Every integer on `line` whose text is `old_value`.
 ///
 /// The range is the whole constant, including a unary minus when that minus
@@ -105,53 +51,6 @@ pub(crate) fn is_integer(text: &str) -> bool {
         None => text,
     };
     !digits.is_empty() && digits.chars().all(|character| character.is_ascii_digit())
-}
-
-/// Replaces one boolean constant on `line`.
-///
-/// `occurrence` is the 1-based index among the dialect's boolean values.
-/// The text of that value has to be `old_value`. A missing value is an error.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn replace_boolean(
-    path: &str,
-    line: &str,
-    old_value: &str,
-    new_value: &str,
-    occurrence: usize,
-) -> Result<String, String> {
-    let (start, end) = boolean_range(path, line, old_value, occurrence)?;
-    let mut replaced = String::new();
-    replaced.push_str(&line[..start]);
-    replaced.push_str(new_value);
-    replaced.push_str(&line[end..]);
-    Ok(replaced)
-}
-
-/// The byte range of one boolean value on `line`.
-///
-/// `occurrence` is the 1-based index among the dialect's boolean values.
-/// The text of that value has to be `old_value`. The range is the whole
-/// value, including letters that the old and new values share.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn boolean_range(
-    path: &str,
-    line: &str,
-    old_value: &str,
-    occurrence: usize,
-) -> Result<(usize, usize), String> {
-    let Some(dialect) = dialect_for_path(path) else {
-        return Err(format!("{path} has no dialect"));
-    };
-    let Some((start, end)) = boolean_tokens(dialect, line)
-        .get(occurrence.wrapping_sub(1))
-        .copied()
-    else {
-        return Err(format!("boolean {old_value} does not occur"));
-    };
-    if occurrence == 0 || &line[start..end] != old_value {
-        return Err(format!("boolean {old_value} does not occur"));
-    }
-    Ok((start, end))
 }
 
 /// Every boolean value on `line` whose text is `old_value`.
@@ -352,7 +251,7 @@ fn continues_identifier(dialect: &Dialect, line: &str, start: usize) -> bool {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::{is_boolean, is_integer, replace_boolean, replace_integer};
+    use super::{is_boolean, is_integer};
 
     #[test]
     fn an_integer_is_digits_with_an_optional_minus() {
@@ -370,42 +269,5 @@ mod tests {
         assert!(!is_boolean("src/main.rs", "True"));
         assert!(!is_boolean("src/main.c", "true"));
         assert!(!is_boolean("notes.txt", "true"));
-    }
-
-    #[test]
-    fn replace_writes_the_one_sequence() {
-        assert_eq!(
-            replace_integer("src/main.rs", "let n = 1; let m = 1;", "1", "2", 2).unwrap(),
-            "let n = 1; let m = 2;"
-        );
-        assert_eq!(
-            replace_integer("src/main.rs", "let n = -1;", "-1", "-2", 1).unwrap(),
-            "let n = -2;"
-        );
-        assert!(replace_integer("src/main.rs", "let n = a-1;", "-1", "-2", 1).is_err());
-        assert!(replace_integer("src/main.rs", "let n = 1;", "1", "2", 2).is_err());
-        assert!(replace_integer("src/main.rs", "let n = 1;", "9", "2", 1).is_err());
-    }
-
-    #[test]
-    fn replace_writes_the_one_boolean() {
-        assert_eq!(
-            replace_boolean(
-                "src/main.rs",
-                "let a = true; let b = true;",
-                "true",
-                "false",
-                2
-            )
-            .unwrap(),
-            "let a = true; let b = false;"
-        );
-        assert_eq!(
-            replace_boolean("src/main.rs", "let n = a-true;", "true", "false", 1).unwrap(),
-            "let n = a-false;"
-        );
-        assert!(replace_boolean("src/main.rs", "let n = true;", "true", "false", 2).is_err());
-        assert!(replace_boolean("src/main.rs", "let n = true;", "false", "true", 1).is_err());
-        assert!(replace_boolean("src/main.c", "int n = true;", "true", "false", 1).is_err());
     }
 }

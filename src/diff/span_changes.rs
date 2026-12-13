@@ -527,15 +527,6 @@ fn can_be_widened(line: &str, span: std::ops::Range<usize>, accept: &impl Accept
     true
 }
 
-/// The character rule for a list of characters.
-///
-/// A character belongs when it is in the list. The edge and the span do not
-/// change that, so the same characters belong on either side.
-#[cfg_attr(not(test), allow(dead_code))]
-fn characters_acceptor<'a>(characters: &'a str) -> impl Acceptor + 'a {
-    move |character, _context| characters.contains(character)
-}
-
 /// The listed keyword that contains `span`.
 ///
 /// The span is the starting text, one character or a longer span. The word
@@ -844,9 +835,9 @@ pub(crate) fn before_line_comment<'a>(mark: &str, line: &'a str) -> &'a str {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::{
-        character_is_escaped, characters_acceptor, directive_at, find_changed_spans, keyword_at,
-        name_acceptor, qualifier_at, span_in_comment, span_in_string, widen, widen_negated,
-        Acceptor, Edge, Span, WidenContext,
+        character_is_escaped, directive_at, find_changed_spans, keyword_at, name_acceptor,
+        qualifier_at, span_in_comment, span_in_string, widen, widen_negated, Acceptor, Edge, Span,
+        WidenContext,
     };
     use crate::dialect::{IdentifierCharacters, ANSI_C, JAVASCRIPT, PYTHON, RUST};
 
@@ -1132,15 +1123,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(span.original_text, Some("foo"));
-    }
-
-    #[test]
-    fn a_character_list_accepts_only_those_characters() {
-        let line = "ab1c";
-        let span = widen(&Span::simple(line, 0..1), characters_acceptor("abc")).unwrap();
-        assert_eq!(span.original_text, Some("ab"));
-        let span = widen(&Span::simple(line, 3..4), characters_acceptor("abc")).unwrap();
-        assert_eq!(span.original_text, Some("c"));
     }
 
     #[test]
