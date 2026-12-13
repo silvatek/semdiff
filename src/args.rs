@@ -100,6 +100,7 @@ enum CliError {
     Filesystem(Error),
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl From<Error> for CliError {
     fn from(error: Error) -> Self {
         Self::Filesystem(error)

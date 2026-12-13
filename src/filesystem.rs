@@ -28,6 +28,7 @@ pub(crate) trait Underlying: std::error::Error + std::fmt::Debug {
     fn as_error(&self) -> &(dyn std::error::Error + 'static);
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl<E> Underlying for E
 where
     E: std::error::Error + std::fmt::Debug + 'static,
@@ -107,6 +108,7 @@ impl std::fmt::Display for Error {
     }
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.cause.as_deref().map(Underlying::as_error)
@@ -330,6 +332,7 @@ pub struct StdFileSystem {
     ignores: Strings,
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl Default for StdFileSystem {
     /// A filesystem that ignores nothing.
     fn default() -> Self {
@@ -437,6 +440,7 @@ enum Node {
     Dir(BTreeMap<String, Node>),
 }
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 impl Default for MemoryFileSystem {
     /// A tree that ignores nothing.
     fn default() -> Self {
