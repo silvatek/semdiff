@@ -1,4 +1,4 @@
-//! The record of a file-level change, including how apply carries it out.
+//! The record of a file-level change.
 
 use std::path::Path;
 
@@ -64,9 +64,8 @@ impl Change for FileRenamed {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.rename_file(source, &self.from, &self.to)?;
-        Ok(())
+    fn file_rename(&self) -> Option<&FileRenamed> {
+        Some(self)
     }
 
     fn changed_file(&self) -> Option<&str> {
@@ -136,11 +135,6 @@ impl Change for FileMoved {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.rename_file(source, &self.from, &self.to)?;
-        Ok(())
-    }
-
     fn changed_file(&self) -> Option<&str> {
         Some(&self.to)
     }
@@ -199,9 +193,8 @@ impl Change for FileDeleted {
         require_recorded_hash(&path, &bytes, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.delete_file(source, &self.path)?;
-        Ok(())
+    fn deleted_file(&self) -> Option<&FileDeleted> {
+        Some(self)
     }
 
     fn changed_file(&self) -> Option<&str> {
@@ -268,11 +261,6 @@ impl Change for FileAdded {
         require_recorded_hash(&path, &self.contents, &self.hash)
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        fs.write_file(source, &self.path, &self.contents)?;
-        Ok(())
-    }
-
     fn changed_file(&self) -> Option<&str> {
         Some(&self.path)
     }
@@ -281,6 +269,10 @@ impl Change for FileAdded {
 impl AddedFile for FileAdded {
     fn path(&self) -> &str {
         &self.path
+    }
+
+    fn contents(&self) -> &[u8] {
+        &self.contents
     }
 }
 

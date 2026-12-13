@@ -1,10 +1,7 @@
-//! The record of a directory-level change, including how apply carries it out.
-
-use std::path::Path;
+//! The record of a directory-level change.
 
 use super::{Change, ChangeLevel, RemovedDirectory, Scope};
 
-use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
 
 /// A directory added to the tree or deleted from it.
@@ -93,12 +90,8 @@ impl Change for DirectoryChange {
         }
     }
 
-    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        match self.operation {
-            Added => fs.add_directory(source, &self.path)?,
-            Deleted => fs.remove_directory(source, &self.path)?,
-        }
-        Ok(())
+    fn directory_change(&self) -> Option<&DirectoryChange> {
+        Some(self)
     }
 }
 
@@ -168,42 +161,26 @@ mod tests {
     #[test]
     fn adding_creates_the_directory_and_deleting_removes_an_empty_one() {
         let fs = MemoryFileSystem::new();
-        let root = Path::new("tree");
         fs.create_dir(Path::new("tree/gone/nested")).unwrap();
         fs.write(Path::new("tree/gone/note.txt"), b"inside\n")
             .unwrap();
 
-        let updated_directory = DirectoryChange {
-            scope: Scope::global(),
-            path: "vacant/nested".to_string(),
-            operation: Added,
-        };
-        updated_directory.apply(&fs, root).unwrap();
+        replay(&fs, "vacant/nested", Added).unwrap();
         assert!(fs.is_dir(Path::new("tree/vacant/nested")).unwrap());
         assert!(fs.is_dir(Path::new("tree/gone/nested")).unwrap());
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
-        let original_directory = DirectoryChange {
-            scope: Scope::global(),
-            path: "gone".to_string(),
-            operation: Deleted,
-        };
-        assert!(original_directory.apply(&fs, root).is_err());
+        assert!(replay(&fs, "gone", Deleted).is_err());
         assert!(fs.is_dir(Path::new("tree/gone")).unwrap());
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
-        let nested = DirectoryChange {
-            scope: Scope::global(),
-            path: "gone/nested".to_string(),
-            operation: Deleted,
-        };
-        nested.apply(&fs, root).unwrap();
+        replay(&fs, "gone/nested", Deleted).unwrap();
         assert!(!fs.is_dir(Path::new("tree/gone/nested")).unwrap());
         assert!(fs.is_dir(Path::new("tree/gone")).unwrap());
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
         fs.remove_file(Path::new("tree/gone/note.txt")).unwrap();
-        original_directory.apply(&fs, root).unwrap();
+        replay(&fs, "gone", Deleted).unwrap();
         assert!(!fs.is_dir(Path::new("tree/gone")).unwrap());
         assert!(fs.is_dir(Path::new("tree/vacant/nested")).unwrap());
     }
@@ -247,10 +224,29 @@ mod tests {
 
         let fs = MemoryFileSystem::new();
         fs.create_dir(Path::new("tree/gone/nested")).unwrap();
-        parsed[1].apply(&fs, Path::new("tree")).unwrap();
-        parsed[0].apply(&fs, Path::new("tree")).unwrap();
+        let mut applying = parse_changes(&text).expect("directory changes");
+        replay_record(&fs, applying.remove(1));
+        replay_record(&fs, applying.remove(0));
         assert!(!fs.is_dir(Path::new("tree/gone/nested")).unwrap());
         assert!(fs.is_dir(Path::new("tree/gone")).unwrap());
         assert!(fs.is_dir(Path::new("tree/say \"hi\"")).unwrap());
+    }
+
+    /// Writes one directory record and replays it onto `tree`.
+    fn replay(fs: &MemoryFileSystem, path: &str, operation: Operation) -> Result<(), String> {
+        let mut changes = ChangeList::new();
+        changes.add(DirectoryChange {
+            scope: Scope::global(),
+            path: path.to_string(),
+            operation,
+        });
+        crate::apply::apply_document(fs, &document(&changes), Path::new("tree"), false)
+    }
+
+    /// Replays one parsed record onto `tree`.
+    fn replay_record(fs: &MemoryFileSystem, change: Box<dyn Change>) {
+        let mut changes = ChangeList::new();
+        changes.add_record(change);
+        crate::apply::apply_document(fs, &document(&changes), Path::new("tree"), false).unwrap();
     }
 }

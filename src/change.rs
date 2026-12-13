@@ -1,11 +1,10 @@
-//! The shared shape of every change record, including how apply rebuilds a file
-//! from one.
+//! The shared shape of every change record, including how a file's lines are rebuilt.
 //!
 //! A change record implements [`Change`]. That trait is what every record has:
-//! its semdif type, how widely it applies, the details it records, and how it
-//! is replayed on its own. [`ChangeList`] holds the changes from one
-//! comparison. A record that also edits lines, replaces a file, or removes a
-//! directory implements that narrower trait and reveals it from [`Change`].
+//! its semdif type, how widely it applies, and the details it records.
+//! [`ChangeList`] holds the changes from one comparison. A record that also
+//! edits lines, replaces a file, or removes a directory implements that
+//! narrower trait and reveals it from [`Change`].
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -102,20 +101,11 @@ pub(crate) trait Change {
     /// apply is left out.
     fn fields(&self) -> SemdifFields;
 
-    /// Replays this change on its own.
-    ///
-    /// A content edit is replayed with the other edits of its file, so the
-    /// default reports that instead of changing anything.
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
-    /// Confirms a recorded hash before [`Change::apply`].
+    /// Confirms a recorded hash of the bytes this change names.
     ///
     /// An added, deleted, or renamed file records the SHA-256 of its bytes.
-    /// A mismatch is an error, so apply leaves the tree unchanged. A change
-    /// with no hash succeeds. `--ignore-hash` skips this check and applies
-    /// the change anyway.
+    /// A mismatch is an error, so the tree is left unchanged. A change
+    /// with no hash succeeds. `--ignore-hash` skips this check.
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -156,11 +146,26 @@ pub(crate) trait Change {
         None
     }
 
+    /// This change deletes a file, when it does.
+    fn deleted_file(&self) -> Option<&FileDeleted> {
+        None
+    }
+
+    /// This change renames a file, when it does.
+    fn file_rename(&self) -> Option<&FileRenamed> {
+        None
+    }
+
     /// This change moves a file, when it does.
     ///
     /// The content comparison reads the old bytes at [`FileMoved::from`] and
     /// records the edit at [`FileMoved::to`].
     fn file_move(&self) -> Option<&FileMoved> {
+        None
+    }
+
+    /// This change adds or removes a directory, when it does.
+    fn directory_change(&self) -> Option<&DirectoryChange> {
         None
     }
 
@@ -434,6 +439,8 @@ pub(crate) trait RemovedDirectory {
 /// A file added to the tree.
 pub(crate) trait AddedFile {
     fn path(&self) -> &str;
+
+    fn contents(&self) -> &[u8];
 }
 
 /// The first old line and the first new line of a line edit that can be joined
@@ -690,8 +697,4 @@ fn substituted_lines(
         replaced.insert(line, text);
     }
     Ok(replaced)
-}
-
-pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
-    Err(format!("{kind} is applied with its file"))
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeList, LinePlan};
+use crate::change::{Change, ChangeList, LinePlan, Operation};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{parse_changes, read_document};
@@ -101,11 +101,11 @@ fn apply_file(
     apply_content(fs, source, path, &batch)
 }
 
-/// Performs one structural change in the source directory.
+/// Renames, moves, adds, or deletes a file, or adds or removes a directory.
 ///
-/// A content edit is applied with the other edits of its file, in `apply_content`.
-/// `ignore_hash` still applies an added, deleted, renamed, or moved file when
-/// its recorded hash does not match.
+/// A content edit belongs with the other edits of its file. `ignore_hash`
+/// still applies an added, deleted, renamed, or moved file when its recorded
+/// hash does not match.
 fn apply_change(
     fs: &dyn FileSystem,
     source: &Path,
@@ -115,7 +115,23 @@ fn apply_change(
     if !ignore_hash {
         change.check_recorded_hash(fs, source)?;
     }
-    change.apply(fs, source)
+    if let Some(renamed) = change.file_rename() {
+        fs.rename_file(source, &renamed.from, &renamed.to)?;
+    } else if let Some(moved) = change.file_move() {
+        fs.rename_file(source, &moved.from, &moved.to)?;
+    } else if let Some(added) = change.added_file() {
+        fs.write_file(source, added.path(), added.contents())?;
+    } else if let Some(deleted) = change.deleted_file() {
+        fs.delete_file(source, &deleted.path)?;
+    } else if let Some(directory) = change.directory_change() {
+        match directory.operation {
+            Operation::Added => fs.add_directory(source, &directory.path)?,
+            Operation::Deleted => fs.remove_directory(source, &directory.path)?,
+        }
+    } else {
+        return Err(format!("{} is applied with its file", change.kind()));
+    }
+    Ok(())
 }
 
 /// Checks one changed file, builds its new bytes, and writes them when the hashes match.
