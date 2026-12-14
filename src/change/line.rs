@@ -14,9 +14,10 @@
 
 use std::path::Path;
 
+use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
-use super::{Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope};
+use super::{Change, ChangeLevel, Content, LineEdit, LineStart, NamedBlock, Scope};
 
 use crate::dialect::BlockCategory;
 use crate::semdif::SemdifFields;
