@@ -206,11 +206,6 @@ fn closing_string(dialect: &Dialect, line: &str, from: usize, end: &str) -> Opti
     line[close..].starts_with(end).then_some(close)
 }
 
-/// A span is characters on one old line.
-///
-/// `start` is where the text starts and `end` is the character just past it.
-/// Both count one Rust `char`. A span is one line.
-///
 /// An updated sequence within a line of text.
 /// Includes both the original and updated values.
 pub(crate) struct Span<'a> {
