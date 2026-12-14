@@ -50,9 +50,7 @@ pub(crate) fn text_line_changes(
 /// records its old line in the scope, as `path:line`. A constant change does
 /// the same. A line scope that would not say which text changed names the
 /// characters, as `path:line(start-end)`. That is more than one change of the
-/// same kind, or one change whose text is repeated. Those numbers count Rust
-/// characters: `start` is where the text starts and `end` is the character
-/// just past it. Renames of one name in
+/// same kind, or one change whose text is repeated. Renames of one name in
 /// that file become `path:start-end` when every occurrence of the old name
 /// between them is one of those renames. The merged run does not record
 /// `new`. Import moves of one import join the same way.

@@ -6,7 +6,7 @@
 //! written `path:start-end`. When a line scope would not say which text
 //! changed, the scope is a span, written `path:line(start-end)`. That includes
 //! more than one change of the same kind, and one change whose text is
-//! repeated. A span is one line. It is not a range of lines.
+//! repeated.
 //! The path is the file apply edits. An identifier
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, a word, and a whitespace span name one old line.
@@ -1682,9 +1682,6 @@ fn character_scope(scope: &Scope, line: &str, bytes: (usize, usize)) -> Option<S
 }
 
 /// Character offsets for a byte range on `line`.
-///
-/// `start` is where the text starts. `end` is the character just past it.
-/// Both count one Rust `char`.
 fn character_offsets(line: &str, byte_start: usize, byte_end: usize) -> Option<(usize, usize)> {
     if byte_end < byte_start || byte_end > line.len() {
         return None;

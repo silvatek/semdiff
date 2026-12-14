@@ -7,9 +7,6 @@ use crate::filesystem::{failed, Error, FileSystem, NodeKind, StdFileSystem};
 use crate::Strings;
 
 /// The path that means the standard stream.
-///
-/// A comparison writes the semdif to standard output. Apply reads the semdif
-/// from standard input.
 pub(crate) const STANDARD_STREAM: &str = "-";
 
 /// The requested command.
@@ -31,9 +28,9 @@ pub(crate) enum Command {
     Html {
         /// The old source tree, when the page should read lines from it.
         old: Option<String>,
-        /// The semdif to show. [`STANDARD_STREAM`] reads standard input.
+        /// The semdif to show.
         semdif: String,
-        /// Where the HTML file is written. [`STANDARD_STREAM`] is standard output.
+        /// Where the HTML file is written.
         output: String,
     },
 }
@@ -114,8 +111,7 @@ impl From<Error> for CliError {
 /// one directory from a semdif file. `--ignore-hash` still applies an added,
 /// changed, deleted, renamed, or moved file when its hash does not match. A
 /// missing source is rejected, and a file is not
-/// compared with a directory, so the command is not attempted. An output or
-/// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
+/// compared with a directory, so the command is not attempted.
 /// `--ignore=<file>` lists paths the filesystem walk leaves out.
 /// The command is the first argument, so a later path may use the same word.
 fn parsed_args<I>(args: I) -> Result<Command, CliError>
@@ -191,8 +187,6 @@ fn ignore_file(args: &[String]) -> Result<Option<String>, CliError> {
 /// The command is the first argument. Two paths are the semdif and the HTML
 /// file. Three paths put the old source directory first: lines of an identifier
 /// rename, a constant change, and an expression change are read from that tree.
-/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
-/// path need not exist. An output path of [`STANDARD_STREAM`] is standard output.
 fn parse_html(args: Strings) -> Result<Command, CliError> {
     let mut paths = Vec::new();
     for arg in args.into_iter().skip(1) {
@@ -230,8 +224,7 @@ fn parse_html(args: Strings) -> Result<Command, CliError> {
 /// `apply`, with an optional `--ignore-hash`, and the semdif and directory.
 ///
 /// The command is the first argument. A second `--ignore-hash` is rejected.
-/// A semdif path of [`STANDARD_STREAM`] is read from standard input, so that
-/// path need not exist. `--ignore=<file>` is the same list a comparison uses.
+/// `--ignore=<file>` is the same list a comparison uses.
 fn parse_apply(args: Strings) -> Result<Command, CliError> {
     let ignore = ignore_file(&args)?;
     let mut ignore_hash = false;
