@@ -1109,22 +1109,21 @@ impl Change for ExpressionChanged {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let line_no = self.scope.start();
-        if line_no == 0 || line_no != self.scope.end() || line_no > context.source_lines.len() {
-            return Err(format!(
-                "line {line_no} is outside {} which has {} lines",
-                context.file.display(),
-                context.source_lines.len()
-            ));
-        }
-        let (start, end) = self
-            .place(&context.source_lines[line_no - 1])
-            .map_err(|message| {
-                format!(
-                    "cannot change expression on line {line_no} in {}: {message}",
-                    context.file.display()
-                )
-            })?;
-        plan.substitute(context.file, line_no, start, end, self.new_text.clone())
+        plan.substitute_line(
+            context.file,
+            context.source_lines,
+            line_no,
+            self.scope.end(),
+            self.new_text.clone(),
+            |line| {
+                self.place(line).map_err(|message| {
+                    format!(
+                        "cannot change expression on line {line_no} in {}: {message}",
+                        context.file.display()
+                    )
+                })
+            },
+        )
     }
 }
 
@@ -1327,22 +1326,21 @@ impl Change for WordChanged {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let line_no = self.scope.start();
-        if line_no == 0 || line_no != self.scope.end() || line_no > context.source_lines.len() {
-            return Err(format!(
-                "line {line_no} is outside {} which has {} lines",
-                context.file.display(),
-                context.source_lines.len()
-            ));
-        }
-        let (start, end) = self
-            .place(&context.source_lines[line_no - 1])
-            .map_err(|message| {
-                format!(
-                    "cannot change the word on line {line_no} in {}: {message}",
-                    context.file.display()
-                )
-            })?;
-        plan.substitute(context.file, line_no, start, end, self.updated_text.clone())
+        plan.substitute_line(
+            context.file,
+            context.source_lines,
+            line_no,
+            self.scope.end(),
+            self.updated_text.clone(),
+            |line| {
+                self.place(line).map_err(|message| {
+                    format!(
+                        "cannot change the word on line {line_no} in {}: {message}",
+                        context.file.display()
+                    )
+                })
+            },
+        )
     }
 }
 
