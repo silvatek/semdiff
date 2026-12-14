@@ -4,8 +4,8 @@
 //! A change record implements [`Change`]. That trait is what every record has:
 //! its semdif type, how widely it applies, the details it records, and how it
 //! is replayed on its own. [`ChangeList`] holds the changes from one
-//! comparison. A record that also edits lines, replaces a file, or removes a
-//! directory implements that narrower trait and reveals it from [`Change`].
+//! comparison. A record that also edits lines or removes a directory implements
+//! that narrower trait and reveals it from [`Change`].
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -112,10 +112,10 @@ pub(crate) trait Change {
 
     /// Confirms a recorded hash before [`Change::apply`].
     ///
-    /// An added, deleted, or renamed file records the SHA-256 of its bytes.
-    /// A mismatch is an error, so apply leaves the tree unchanged. A change
-    /// with no hash succeeds. `--ignore-hash` skips this check and applies
-    /// the change anyway.
+    /// An added, deleted, renamed, moved, or changed file records the SHA-256
+    /// of its bytes. A mismatch is an error, so apply leaves the tree
+    /// unchanged. A change with no hash succeeds. `--ignore-hash` skips this
+    /// check and applies the change anyway.
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -140,8 +140,8 @@ pub(crate) trait Change {
         None
     }
 
-    /// The bytes that replace a whole file, when this change carries them.
-    fn replacement(&self) -> Option<&dyn Replacement> {
+    /// The SHA-256 the file has after this change, when the record stores one.
+    fn updated_hash(&self) -> Option<&str> {
         None
     }
 
@@ -354,11 +354,6 @@ pub(crate) trait Content {
 pub(crate) trait Digest {
     fn old_hash(&self) -> &str;
     fn new_hash(&self) -> &str;
-}
-
-/// Bytes that replace a whole file.
-pub(crate) trait Replacement {
-    fn bytes(&self) -> &[u8];
 }
 
 /// An edit of one or more lines.

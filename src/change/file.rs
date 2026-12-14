@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{AddedFile, Change, ChangeLevel, Content, Digest, Replacement, Scope};
+use super::{AddedFile, Change, ChangeLevel, Content, Digest, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -263,6 +263,10 @@ impl Change for FileAdded {
         Some(self)
     }
 
+    fn updated_hash(&self) -> Option<&str> {
+        Some(&self.hash)
+    }
+
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         let path = path_inside(source, &self.path)?;
         require_recorded_hash(&path, &self.contents, &self.hash)
@@ -287,8 +291,8 @@ impl AddedFile for FileAdded {
 /// Rejects a tree edit whose bytes are not the recorded SHA-256.
 ///
 /// A deletion, a rename, and a move check the file still in the tree. An
-/// addition checks the bytes about to be written. A mismatch leaves the tree
-/// unchanged.
+/// addition or a changed file checks the bytes about to be written. A
+/// mismatch leaves the tree unchanged.
 fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<(), String> {
     let actual = sha256_hex(bytes);
     if actual == expected {
@@ -351,6 +355,10 @@ impl Change for HashCheck {
     fn digest(&self) -> Option<&dyn Digest> {
         Some(self)
     }
+
+    fn updated_hash(&self) -> Option<&str> {
+        Some(&self.updated_hash)
+    }
 }
 
 impl Content for HashCheck {
@@ -371,21 +379,25 @@ impl Digest for HashCheck {
 
 /// The new bytes of a changed file.
 ///
-/// These bytes replace the file as a whole. Apply writes them into the file.
-/// A file whose edit is recorded as lines does not carry them.
+/// `hash` is the SHA-256 of those bytes. Apply writes the file only when
+/// the bytes have that hash. `--ignore-hash` writes them anyway. A file
+/// whose edit is recorded as lines does not carry them.
 pub(crate) struct FileChanged {
     pub(crate) scope: Scope,
+    pub(crate) hash: String,
     pub(crate) contents: Vec<u8>,
 }
 
 impl FileChanged {
     /// The changed file recorded in a semdif.
     ///
-    /// `contents` and `encoding` are that record's details.
+    /// `hash`, `contents`, and `encoding` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+        let contents = fields.get_bytes("contents", "encoding", "file-changed")?;
         Ok(Box::new(Self {
             scope,
-            contents: fields.get_bytes("contents", "encoding", "file-changed")?,
+            hash: fields.get_hash("hash", "file-changed")?,
+            contents,
         }))
     }
 }
@@ -393,6 +405,7 @@ impl FileChanged {
 impl Change for FileChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
+        fields.set_string("hash", &self.hash);
         fields.set_bytes("contents", &self.contents, "encoding");
         fields
     }
@@ -413,18 +426,17 @@ impl Change for FileChanged {
         Some(self.scope.path())
     }
 
+    fn updated_hash(&self) -> Option<&str> {
+        Some(&self.hash)
+    }
+
+    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+        let path = path_inside(source, self.scope.path())?;
+        require_recorded_hash(&path, &self.contents, &self.hash)
+    }
+
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.write_file(source, self.scope.path(), &self.contents)?;
         Ok(())
-    }
-
-    fn replacement(&self) -> Option<&dyn Replacement> {
-        Some(self)
-    }
-}
-
-impl Replacement for FileChanged {
-    fn bytes(&self) -> &[u8] {
-        &self.contents
     }
 }

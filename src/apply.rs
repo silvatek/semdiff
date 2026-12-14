@@ -1,6 +1,6 @@
 //! Replaying a parsed semdif onto one tree.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -13,8 +13,9 @@ use crate::semdif::{parse_changes, read_document};
 ///
 /// The semdif file is the record of what changed, so the same edits can be replayed
 /// on another copy of that directory. A semdif path of `-` is read from standard
-/// input. `ignore_hash` still applies an added, deleted, renamed, or moved file
-/// when its recorded hash does not match. A problem is reported on stderr.
+/// input. `ignore_hash` still applies an added, changed, deleted, renamed, or
+/// moved file when its recorded hash does not match. A problem is reported on
+/// stderr.
 pub(crate) fn apply(
     fs: &dyn FileSystem,
     semdif: &str,
@@ -46,129 +47,144 @@ pub(crate) fn apply(
 
 /// Replays `changes` onto the tree at `source`.
 ///
-/// `ignore_hash` still applies an added, deleted, renamed, or moved file
-/// when its recorded hash does not match. A file that has a file-changed
-/// record is written once, and no other change is made to that file. A
-/// file-added file is written once from the bytes it stores, and no other
-/// change is made to that file. A path-scoped identifier rename that also
-/// covers the file is left alone.
+/// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
+/// file when its recorded hash does not match. A file-changed or file-added
+/// record is applied before a content edit, and its apply writes the bytes it
+/// stores. A content edit skips a file whose bytes already match that new
+/// hash. A path-scoped identifier rename is the name change, and it is left
+/// alone on that file. Two different new hashes for one file abort, and the
+/// file is left unchanged.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
     source: &Path,
     ignore_hash: bool,
 ) -> Result<(), String> {
+    reject_conflicting_hashes(changes, source)?;
+    for change in changes {
+        if is_content_edit(change) {
+            continue;
+        }
+        apply_change(fs, source, change, ignore_hash)?;
+    }
     let mut applied_content = BTreeSet::new();
     for change in changes {
-        if let Some(path) = stored_path(change) {
-            if !applied_content.insert(path.to_string()) {
-                continue;
-            }
-            apply_stored_file(fs, source, path, change, changes, ignore_hash)?;
-        } else if let Some(content) = change.content() {
-            let path = content.file();
-            if holds_stored_bytes(changes, path) {
-                continue;
-            }
-            if !applied_content.insert(path.to_string()) {
-                continue;
-            }
-            apply_file(fs, source, path, changes)?;
-        } else if change.directory_scope().is_some() {
-            for path in fs.collect_files(source)? {
-                if !change.edits_file(&path) || holds_stored_bytes(changes, &path) {
-                    continue;
-                }
-                if !applied_content.insert(path.clone()) {
-                    continue;
-                }
-                apply_file(fs, source, &path, changes)?;
+        if !is_content_edit(change) {
+            continue;
+        }
+        apply_content_change(fs, source, change, changes, &mut applied_content)?;
+    }
+    Ok(())
+}
+
+/// A line edit, a hash check, or a path-scoped identifier rename.
+///
+/// A path-scoped identifier rename is the name change.
+fn is_content_edit(change: &dyn Change) -> bool {
+    change.content().is_some() || change.directory_scope().is_some()
+}
+
+/// Stops before any write when one file records two different new hashes.
+///
+/// The file is left unchanged.
+fn reject_conflicting_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
+    let mut hashes: BTreeMap<String, String> = BTreeMap::new();
+    for change in changes {
+        let Some(updated) = change.updated_hash() else {
+            continue;
+        };
+        let Some(path) = hash_path(change) else {
+            continue;
+        };
+        if let Some(existing) = hashes.get(path) {
+            if existing.as_str() != updated {
+                let full = path_inside(source, path)?;
+                return Err(format!("{} has two different new hashes", full.display()));
             }
         } else {
-            apply_change(fs, source, change, ignore_hash)?;
+            hashes.insert(path.to_string(), updated.to_string());
         }
     }
     Ok(())
 }
 
-/// The path whose new bytes this change stores.
-///
-/// A file-added record stores the created file. A file-changed record stores
-/// the replacement for the file it names.
-fn stored_path(change: &dyn Change) -> Option<&str> {
+/// The file whose new hash this change records.
+fn hash_path(change: &dyn Change) -> Option<&str> {
     if let Some(added) = change.added_file() {
         return Some(added.path());
     }
-    if change.replacement().is_some() {
-        return Some(change.scope().path());
-    }
-    None
-}
-
-/// Whether `path` is written from bytes stored on a change.
-///
-/// A path-scoped identifier rename that also covers the file is left alone.
-fn holds_stored_bytes(changes: &ChangeList, path: &str) -> bool {
-    for change in changes {
-        if stored_path(change) == Some(path) {
-            return true;
+    if let Some(content) = change.content() {
+        let file = content.file();
+        if !file.is_empty() {
+            return Some(file);
         }
     }
-    false
+    let path = change.scope().path();
+    if path.is_empty() || path == "." {
+        None
+    } else {
+        Some(path)
+    }
 }
 
-/// Writes the bytes stored for `path`.
+/// Applies one content edit, skipping a file that already has its new hash.
 ///
-/// An added file is written with the hash recorded on that change. A changed
-/// file is written from its stored bytes after the old hash matches the file
-/// as it is and the new hash matches those bytes. A mismatch leaves the file
-/// unchanged.
-fn apply_stored_file(
+/// A path-scoped identifier rename that also covers such a file is left alone.
+fn apply_content_change(
     fs: &dyn FileSystem,
     source: &Path,
-    path: &str,
     change: &dyn Change,
     changes: &ChangeList,
-    ignore_hash: bool,
+    applied_content: &mut BTreeSet<String>,
 ) -> Result<(), String> {
-    if replacement_count(changes, path) > 1 {
-        let full = path_inside(source, path)?;
-        return Err(format!("{} has more than one replacement", full.display()));
+    if let Some(content) = change.content() {
+        let path = content.file();
+        if matches_updated_hash(fs, source, changes, path)? {
+            return Ok(());
+        }
+        if !applied_content.insert(path.to_string()) {
+            return Ok(());
+        }
+        return apply_file(fs, source, path, changes);
     }
-    let Some(stored) = change.replacement() else {
-        return apply_change(fs, source, change, ignore_hash);
+    if change.directory_scope().is_none() {
+        return Ok(());
+    }
+    for path in fs.collect_files(source)? {
+        if !change.edits_file(&path) || matches_updated_hash(fs, source, changes, &path)? {
+            continue;
+        }
+        if !applied_content.insert(path.clone()) {
+            continue;
+        }
+        apply_file(fs, source, &path, changes)?;
+    }
+    Ok(())
+}
+
+/// Whether the bytes at `path` already have the new hash recorded for that file.
+fn matches_updated_hash(
+    fs: &dyn FileSystem,
+    source: &Path,
+    changes: &ChangeList,
+    path: &str,
+) -> Result<bool, String> {
+    let Some(expected) = updated_hash_of(changes, path) else {
+        return Ok(false);
     };
     let full = path_inside(source, path)?;
-    let current = fs.read(&full)?;
-    if let Some((original_hash, updated_hash)) = recorded_hashes(changes, path)? {
-        check_hash(&full, &current, &original_hash, "old")?;
-        check_hash(&full, stored.bytes(), &updated_hash, "new")?;
-    }
-    change.apply(fs, source)
+    let bytes = fs.read(&full)?;
+    Ok(sha256_hex(&bytes) == expected)
 }
 
-/// How many file-changed records name `path`.
-///
-/// A second record is rejected. The file is left as it was.
-fn replacement_count(changes: &ChangeList, path: &str) -> usize {
-    let mut count = 0;
+/// The new hash recorded for `path`, when one change stores it.
+fn updated_hash_of<'a>(changes: &'a ChangeList, path: &str) -> Option<&'a str> {
     for change in changes {
-        if change.replacement().is_some() && change.scope().path() == path {
-            count += 1;
+        if change.updated_hash().is_some() && hash_path(change) == Some(path) {
+            return change.updated_hash();
         }
     }
-    count
-}
-
-/// The hash-check for `path`, when the semdif has one.
-fn recorded_hashes(changes: &ChangeList, path: &str) -> Result<Option<(String, String)>, String> {
-    let mut batch = Vec::new();
-    for change in changes {
-        if change.digest().is_some() && change.scope().path() == path {
-            batch.push(change);
-        }
-    }
-    file_digest(&batch)
+    None
 }
 
 /// Applies every edit of one file, including a path-scoped identifier rename that covers it.
@@ -187,11 +203,11 @@ fn apply_file(
     apply_content(fs, source, path, &batch)
 }
 
-/// Performs one structural change in the source directory.
+/// Writes one change that is not a content edit.
 ///
-/// A content edit is applied with the other edits of its file, in `apply_content`.
-/// `ignore_hash` still applies an added, deleted, renamed, or moved file when
-/// its recorded hash does not match.
+/// The change's apply writes that change. `ignore_hash` still applies an
+/// added, changed, deleted, renamed, or moved file when its recorded hash
+/// does not match.
 fn apply_change(
     fs: &dyn FileSystem,
     source: &Path,
