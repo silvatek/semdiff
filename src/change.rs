@@ -157,8 +157,13 @@ pub(crate) trait Change {
         None
     }
 
-    /// The file this change expects to find, and the SHA-256 of its bytes.
-    fn original_bytes(&self) -> Option<(&str, &str)> {
+    /// The path stored as the old file.
+    fn original_path(&self) -> Option<&str> {
+        None
+    }
+
+    /// The old hash stored with that path.
+    fn original_hash(&self) -> Option<&str> {
         None
     }
 

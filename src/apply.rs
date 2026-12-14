@@ -95,7 +95,10 @@ fn check_old_hashes(
     source: &Path,
 ) -> Result<(), String> {
     for change in changes {
-        let Some((path, hash)) = change.original_bytes() else {
+        let Some(path) = change.original_path() else {
+            continue;
+        };
+        let Some(hash) = change.original_hash() else {
             continue;
         };
         verify_hash(fs, source, original_path(path, changes), hash, "old")?;
@@ -109,7 +112,7 @@ fn original_path<'a>(path: &'a str, changes: &'a ChangeList) -> &'a str {
         if change.relocates_to() != Some(path) {
             continue;
         }
-        if let Some((from, _)) = change.original_bytes() {
+        if let Some(from) = change.original_path() {
             return from;
         }
     }

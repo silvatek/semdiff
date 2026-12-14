@@ -58,8 +58,12 @@ impl Change for FileRenamed {
         (&self.from, &self.to)
     }
 
-    fn original_bytes(&self) -> Option<(&str, &str)> {
-        Some((&self.from, &self.hash))
+    fn original_path(&self) -> Option<&str> {
+        Some(&self.from)
+    }
+
+    fn original_hash(&self) -> Option<&str> {
+        Some(&self.hash)
     }
 
     fn relocates_to(&self) -> Option<&str> {
@@ -132,8 +136,12 @@ impl Change for FileMoved {
         Some(self)
     }
 
-    fn original_bytes(&self) -> Option<(&str, &str)> {
-        Some((&self.from, &self.hash))
+    fn original_path(&self) -> Option<&str> {
+        Some(&self.from)
+    }
+
+    fn original_hash(&self) -> Option<&str> {
+        Some(&self.hash)
     }
 
     fn relocates_to(&self) -> Option<&str> {
@@ -197,8 +205,12 @@ impl Change for FileDeleted {
         (&self.path, "")
     }
 
-    fn original_bytes(&self) -> Option<(&str, &str)> {
-        Some((&self.path, &self.hash))
+    fn original_path(&self) -> Option<&str> {
+        Some(&self.path)
+    }
+
+    fn original_hash(&self) -> Option<&str> {
+        Some(&self.hash)
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -366,8 +378,12 @@ impl Change for HashCheck {
         Some(&self.updated_hash)
     }
 
-    fn original_bytes(&self) -> Option<(&str, &str)> {
-        Some((self.scope.path(), self.old_hash()))
+    fn original_path(&self) -> Option<&str> {
+        Some(self.scope.path())
+    }
+
+    fn original_hash(&self) -> Option<&str> {
+        Some(self.old_hash())
     }
 }
 
