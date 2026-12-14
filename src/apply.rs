@@ -275,6 +275,8 @@ pub(crate) fn record_line_edit(
     if change.kind() == "line-modified"
         || change.kind() == "line-removed"
         || change.kind() == "line-added"
+        || change.kind() == "named-block-removed"
+        || change.kind() == "named-block-added"
     {
         return change.apply_content(file, plan);
     }

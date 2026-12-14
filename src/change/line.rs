@@ -1084,6 +1084,10 @@ impl Change for NamedBlockAdded {
             name: &self.name,
         })
     }
+
+    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+        plan.insert(file, self.body.old, self.body.new, &self.body.text)
+    }
 }
 
 impl Content for NamedBlockAdded {
@@ -1111,15 +1115,6 @@ impl LineEdit for NamedBlockAdded {
 
     fn is_whitespace(&self) -> bool {
         false
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        _source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        plan.insert(file, self.body.old, self.body.new, &self.body.text)
     }
 }
 
@@ -1236,6 +1231,16 @@ impl Change for NamedBlockRemoved {
             name: &self.name,
         })
     }
+
+    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+        let count = line_count(&self.body.text);
+        let old_end = self
+            .body
+            .old
+            .checked_add(count - 1)
+            .ok_or_else(|| format!("line {} is outside {}", self.body.old, file.display()))?;
+        plan.remove_range(file, self.body.old, old_end)
+    }
 }
 
 impl Content for NamedBlockRemoved {
@@ -1263,21 +1268,6 @@ impl LineEdit for NamedBlockRemoved {
 
     fn is_whitespace(&self) -> bool {
         false
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        _source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let count = line_count(&self.body.text);
-        let old_end = self
-            .body
-            .old
-            .checked_add(count - 1)
-            .ok_or_else(|| format!("line {} is outside {}", self.body.old, file.display()))?;
-        plan.remove_range(file, self.body.old, old_end)
     }
 }
 
