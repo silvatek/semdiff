@@ -272,7 +272,10 @@ fn record_line_edit(
     source_lines: &[String],
     plan: &mut LinePlan,
 ) -> Result<(), String> {
-    if change.kind() == "line-modified" {
+    if change.kind() == "line-modified"
+        || change.kind() == "line-removed"
+        || change.kind() == "line-added"
+    {
         return change.apply_content(file, plan);
     }
     let Some(line) = change.line_edit() else {
