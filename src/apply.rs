@@ -53,14 +53,16 @@ pub(crate) fn apply(
 /// stores. A content edit skips a file whose bytes already match that new
 /// hash. A path-scoped identifier rename is the name change, and it is left
 /// alone on that file. Two different new hashes for one file abort, and the
-/// file is left unchanged.
+/// file is left unchanged. `--ignore-hash` skips that check.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
     source: &Path,
     ignore_hash: bool,
 ) -> Result<(), String> {
-    reject_conflicting_hashes(changes, source)?;
+    if !ignore_hash {
+        reject_conflicting_hashes(changes, source)?;
+    }
     for change in changes {
         if is_content_edit(change) {
             continue;

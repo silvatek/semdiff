@@ -338,6 +338,52 @@ changes:
 }
 
 #[test]
+fn ignore_hash_applies_two_different_new_hashes_for_one_file() {
+    let root = std::env::temp_dir().join(format!(
+        "semdiff-ignore-conflicting-hashes-{}",
+        std::process::id()
+    ));
+    let source = root.join("edited");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("note.txt"), "old\n").unwrap();
+    let semdif = root.join("out.yml");
+    fs::write(
+        &semdif,
+        format!(
+            "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"stored\\n\"
+      hash: \"{STORED_LINE}\"
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"other\\n\"
+      hash: \"{OTHER_LINE}\"
+"
+        ),
+    )
+    .unwrap();
+
+    let output = run(&[
+        "apply",
+        "--ignore-hash",
+        semdif.to_str().unwrap(),
+        source.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(fs::read(source.join("note.txt")).unwrap(), b"other\n");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn rejects_two_different_new_hashes_from_two_changed_files() {
     let tree = Tree::new();
     tree.write("edited/note.txt", "old\n");

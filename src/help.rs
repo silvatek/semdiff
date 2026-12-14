@@ -99,9 +99,11 @@ Arguments
 
   --ignore-hash
       Applies a file-added, file-changed, file-deleted, file-renamed, or
-      file-moved change when its recorded SHA-256 does not match. The flag is
-      valid only with apply, and it may appear anywhere after that command. A
-      second copy is a usage error. A hash-check record still checks its old and new hashes.
+      file-moved change when its recorded SHA-256 does not match. Two
+      different new hashes for one file are applied. The flag is valid only
+      with apply, and it may appear anywhere after that command. A second
+      copy is a usage error. A hash-check record still checks its old and
+      new hashes.
       A missing hash is still rejected, as \"file-deleted is missing hash\"
       and the same form for the other kinds. A hash that is not 64 hexadecimal
       digits is rejected as \"file-deleted has invalid hash\".
