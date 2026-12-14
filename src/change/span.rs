@@ -245,6 +245,18 @@ impl Change for IdentifierRenamed {
     fn directory_scope(&self) -> Option<&str> {
         self.scope.directory_path()
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        if lines_of(&self.scope).is_none() {
+            self.rebuild_any_lines(context.file, context.source_lines, plan)
+        } else {
+            self.rebuild_scoped_lines(context.file, &self.scope, context.source_lines, plan)
+        }
+    }
 }
 
 impl Content for IdentifierRenamed {
@@ -266,28 +278,15 @@ impl LineEdit for IdentifierRenamed {
             None => (0, 0),
         }
     }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        if lines_of(&self.scope).is_none() {
-            self.rebuild_directory(file, source_lines, plan)
-        } else {
-            self.rebuild_lines(file, &self.scope, source_lines, plan)
-        }
-    }
 }
 
 impl IdentifierRenamed {
-    /// Replaces the old name on each line of one file under a directory scope.
+    /// Replaces the old name on each line of one file.
     ///
     /// A file with no dialect is left alone. A line that does not contain the
     /// name is left alone. Each occurrence is a substitution, so another edit
     /// of the same line still applies.
-    fn rebuild_directory(
+    fn rebuild_any_lines(
         &self,
         file: &Path,
         source_lines: &[String],
@@ -311,8 +310,8 @@ impl IdentifierRenamed {
         Ok(())
     }
 
-    /// Replaces the old name on the old lines named by a line span.
-    fn rebuild_lines(
+    /// Replaces the old name on the old lines the scope names.
+    fn rebuild_scoped_lines(
         &self,
         file: &Path,
         scope: &Scope,
@@ -589,6 +588,18 @@ impl Change for ImportMoved {
     fn directory_scope(&self) -> Option<&str> {
         self.scope.directory_path()
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        if lines_of(&self.scope).is_none() {
+            self.rebuild_any_lines(context.file, context.source_lines, plan)
+        } else {
+            self.rebuild_scoped_lines(context.file, &self.scope, context.source_lines, plan)
+        }
+    }
 }
 
 impl Content for ImportMoved {
@@ -610,28 +621,15 @@ impl LineEdit for ImportMoved {
             None => (0, 0),
         }
     }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        if lines_of(&self.scope).is_none() {
-            self.rebuild_directory(file, source_lines, plan)
-        } else {
-            self.rebuild_lines(file, &self.scope, source_lines, plan)
-        }
-    }
 }
 
 impl ImportMoved {
-    /// Replaces the old path on each line of one file under a directory scope.
+    /// Replaces the old path on each line of one file.
     ///
     /// A file with no dialect is left alone. A line that does not import the
     /// old path is left alone. Only the path bytes change, so another edit of
     /// the line still applies.
-    fn rebuild_directory(
+    fn rebuild_any_lines(
         &self,
         file: &Path,
         source_lines: &[String],
@@ -655,10 +653,10 @@ impl ImportMoved {
         Ok(())
     }
 
-    /// Replaces the old path on the old lines named by a line span.
+    /// Replaces the old path on the old lines the scope names.
     ///
     /// Only the path bytes change, so another edit of the line still applies.
-    fn rebuild_lines(
+    fn rebuild_scoped_lines(
         &self,
         file: &Path,
         scope: &Scope,
@@ -902,6 +900,42 @@ impl Change for ConstantChanged {
     fn edits_file(&self, path: &str) -> bool {
         self.scope.path() == path
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > context.source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                context.file.display(),
+                context.source_lines.len()
+            ));
+        }
+        let line = &context.source_lines[line_no - 1];
+        let (start, end) = self.place(line).map_err(|message| {
+            let kind = if is_integer(&self.old_value) {
+                "integer"
+            } else {
+                "boolean"
+            };
+            format!(
+                "cannot change {kind} {} on line {line_no} in {}: {message}",
+                self.old_value,
+                context.file.display()
+            )
+        })?;
+        let mut replaced = String::new();
+        replaced.push_str(&line[..start]);
+        replaced.push_str(&self.new_value);
+        replaced.push_str(&line[end..]);
+        match one_edit(&context.source_lines[line_no - 1], &replaced) {
+            Some((start, end, text)) => plan.substitute(context.file, line_no, start, end, text),
+            None => plan.replace(context.file, line_no, replaced),
+        }
+    }
 }
 
 impl Content for ConstantChanged {
@@ -913,43 +947,6 @@ impl Content for ConstantChanged {
 impl LineEdit for ConstantChanged {
     fn position(&self) -> (usize, usize) {
         (self.scope.start(), self.new_line)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let line_no = self.scope.start();
-        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
-            return Err(format!(
-                "line {line_no} is outside {} which has {} lines",
-                file.display(),
-                source_lines.len()
-            ));
-        }
-        let line = &source_lines[line_no - 1];
-        let (start, end) = self.place(line).map_err(|message| {
-            let kind = if is_integer(&self.old_value) {
-                "integer"
-            } else {
-                "boolean"
-            };
-            format!(
-                "cannot change {kind} {} on line {line_no} in {}: {message}",
-                self.old_value,
-                file.display()
-            )
-        })?;
-        let mut replaced = String::new();
-        replaced.push_str(&line[..start]);
-        replaced.push_str(&self.new_value);
-        replaced.push_str(&line[end..]);
-        match one_edit(&source_lines[line_no - 1], &replaced) {
-            Some((start, end, text)) => plan.substitute(file, line_no, start, end, text),
-            None => plan.replace(file, line_no, replaced),
-        }
     }
 }
 
