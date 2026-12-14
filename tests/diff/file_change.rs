@@ -140,13 +140,12 @@ changes:
 }
 
 #[test]
-fn rejects_an_addition_whose_hash_does_not_match() {
+fn writes_an_added_file_when_its_hash_does_not_match_the_bytes() {
     let tree = Tree::new();
     tree.dir("source");
-    let message = tree
-        .apply(
-            "source",
-            "\
+    tree.apply(
+        "source",
+        "\
 header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
@@ -158,11 +157,10 @@ changes:
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
       contents: \"right only\\n\"
 ",
-        )
-        .unwrap_err();
+    )
+    .unwrap();
 
-    assert!(message.contains("do not match the hash"), "{message}");
-    assert!(!tree.exists("source/other.txt"));
+    assert_eq!(tree.read("source/other.txt"), b"right only\n");
 }
 
 #[test]

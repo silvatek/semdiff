@@ -4,8 +4,7 @@ use std::path::Path;
 
 use super::{AddedFile, Change, ChangeLevel, Content, Digest, Scope};
 
-use crate::diff::sha256_hex;
-use crate::filesystem::{path_inside, FileSystem};
+use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
 
 /// A file moved to a new path without a content change.
@@ -225,8 +224,7 @@ impl Change for FileDeleted {
 
 /// A file added to the tree.
 ///
-/// `hash` is the SHA-256 of `contents`. Apply writes the file only when those
-/// bytes have that hash. `--ignore-hash` writes them anyway.
+/// `hash` is the SHA-256 of `contents`. Apply writes those bytes.
 pub(crate) struct FileAdded {
     pub(crate) scope: Scope,
     pub(crate) path: String,
@@ -285,11 +283,6 @@ impl Change for FileAdded {
         Some(&self.hash)
     }
 
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, &self.path)?;
-        require_recorded_hash(&path, &self.contents, &self.hash)
-    }
-
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
         fs.write_file(source, &self.path, &self.contents)?;
         Ok(())
@@ -303,22 +296,6 @@ impl Change for FileAdded {
 impl AddedFile for FileAdded {
     fn path(&self) -> &str {
         &self.path
-    }
-}
-
-/// Rejects stored bytes that are not the recorded SHA-256.
-///
-/// An addition or a changed file checks the bytes about to be written. A
-/// mismatch leaves the tree unchanged.
-fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<(), String> {
-    let actual = sha256_hex(bytes);
-    if actual == expected {
-        Ok(())
-    } else {
-        Err(format!(
-            "cannot apply {}: contents do not match the hash",
-            path.display()
-        ))
     }
 }
 
@@ -405,9 +382,8 @@ impl Digest for HashCheck {
 
 /// The new bytes of a changed file.
 ///
-/// `hash` is the SHA-256 of those bytes. Apply writes the file only when
-/// the bytes have that hash. `--ignore-hash` writes them anyway. A file
-/// whose edit is recorded as lines does not carry them.
+/// `hash` is the SHA-256 of those bytes. Apply writes them. A file whose
+/// edit is recorded as lines does not carry them.
 pub(crate) struct FileChanged {
     pub(crate) scope: Scope,
     pub(crate) hash: String,
@@ -454,11 +430,6 @@ impl Change for FileChanged {
 
     fn updated_hash(&self) -> Option<&str> {
         Some(&self.hash)
-    }
-
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, self.scope.path())?;
-        require_recorded_hash(&path, &self.contents, &self.hash)
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {

@@ -276,14 +276,13 @@ changes:
 }
 
 #[test]
-fn rejects_a_changed_file_whose_hash_does_not_match_its_bytes() {
+fn writes_a_changed_file_when_its_hash_does_not_match_the_bytes() {
     let tree = Tree::new();
     tree.write("edited/note.txt", "old\n");
-    let message = tree
-        .apply(
-            "edited",
-            &format!(
-                "\
+    tree.apply(
+        "edited",
+        &format!(
+            "\
 header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
@@ -294,12 +293,11 @@ changes:
       contents: \"stored\\n\"
       hash: \"{HASH}\"
 "
-            ),
-        )
-        .unwrap_err();
+        ),
+    )
+    .unwrap();
 
-    assert!(message.contains("do not match the hash"), "{message}");
-    assert_eq!(tree.read("edited/note.txt"), b"old\n");
+    assert_eq!(tree.read("edited/note.txt"), b"stored\n");
 }
 
 #[test]
