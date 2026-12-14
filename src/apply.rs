@@ -95,7 +95,7 @@ fn reject_conflicting_hashes(changes: &ChangeList, source: &Path) -> Result<(), 
         let Some(updated) = change.updated_hash() else {
             continue;
         };
-        let Some(path) = hash_path(change) else {
+        let Some(path) = change.path() else {
             continue;
         };
         if let Some(existing) = hashes.get(path) {
@@ -108,25 +108,6 @@ fn reject_conflicting_hashes(changes: &ChangeList, source: &Path) -> Result<(), 
         }
     }
     Ok(())
-}
-
-/// The file whose new hash this change records.
-fn hash_path(change: &dyn Change) -> Option<&str> {
-    if let Some(added) = change.added_file() {
-        return Some(added.path());
-    }
-    if let Some(content) = change.content() {
-        let file = content.file();
-        if !file.is_empty() {
-            return Some(file);
-        }
-    }
-    let path = change.scope().path();
-    if path.is_empty() || path == "." {
-        None
-    } else {
-        Some(path)
-    }
 }
 
 /// Applies one content edit, skipping a file that already has its new hash.
@@ -182,7 +163,7 @@ fn matches_updated_hash(
 /// The new hash recorded for `path`, when one change stores it.
 fn updated_hash_of<'a>(changes: &'a ChangeList, path: &str) -> Option<&'a str> {
     for change in changes {
-        if change.updated_hash().is_some() && hash_path(change) == Some(path) {
+        if change.updated_hash().is_some() && change.path() == Some(path) {
             return change.updated_hash();
         }
     }

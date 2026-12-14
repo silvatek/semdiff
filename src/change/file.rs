@@ -263,6 +263,10 @@ impl Change for FileAdded {
         Some(self)
     }
 
+    fn path(&self) -> Option<&str> {
+        Some(&self.path)
+    }
+
     fn updated_hash(&self) -> Option<&str> {
         Some(&self.hash)
     }

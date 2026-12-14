@@ -88,6 +88,19 @@ pub(crate) trait Change {
     /// of the tree itself returns [`ScopeKind::Global`] unless a narrower scope was stored.
     fn scope(&self) -> &Scope;
 
+    /// The file this change names, when it names one file.
+    ///
+    /// The scope supplies that file. A scope of `.` names no file. A change
+    /// that stores its file apart from the scope overrides this.
+    fn path(&self) -> Option<&str> {
+        let path = self.scope().path();
+        if path.is_empty() || path == "." {
+            None
+        } else {
+            Some(path)
+        }
+    }
+
     /// The pair used to order changes before they are written.
     ///
     /// A content edit is ordered by its file. A tree change overrides this
