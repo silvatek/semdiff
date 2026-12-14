@@ -28,7 +28,14 @@ pub(crate) fn apply(
             return ExitCode::from(1);
         }
     };
-    match apply_document(fs, &document, Path::new(source), ignore_hash) {
+    let changes = match parse_changes(&document) {
+        Ok(changes) => changes,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    match apply_changes(fs, &changes, Path::new(source), ignore_hash) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
@@ -37,30 +44,33 @@ pub(crate) fn apply(
     }
 }
 
-pub(crate) fn apply_document(
+/// Replays `changes` onto the tree at `source`.
+///
+/// `ignore_hash` still applies an added, deleted, renamed, or moved file
+/// when its recorded hash does not match.
+pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
-    document: &str,
+    changes: &ChangeList,
     source: &Path,
     ignore_hash: bool,
 ) -> Result<(), String> {
-    let changes = parse_changes(document)?;
     let mut applied_content = BTreeSet::new();
-    for change in &changes {
+    for change in changes {
         if let Some(content) = change.content() {
             let path = content.file();
             if !applied_content.insert(path.to_string()) {
                 continue;
             }
-            apply_file(fs, source, path, &changes)?;
+            apply_file(fs, source, path, changes)?;
         } else if change.directory_scope().is_some() {
             for path in fs.collect_files(source)? {
-                if !change.edits_file(&path) || adds_file(&changes, &path) {
+                if !change.edits_file(&path) || adds_file(changes, &path) {
                     continue;
                 }
                 if !applied_content.insert(path.clone()) {
                     continue;
                 }
-                apply_file(fs, source, &path, &changes)?;
+                apply_file(fs, source, &path, changes)?;
             }
         } else {
             apply_change(fs, source, change, ignore_hash)?;

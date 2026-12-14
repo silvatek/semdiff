@@ -207,7 +207,8 @@ mod tests {
         }
     }
 
-    /// A word in one file and a rename of that text in another become one directory rename.
+    /// A word in one file and a rename of that text in another become one
+    /// path-scoped identifier rename.
     ///
     /// Apply changes the word. The comparison does not keep a separate word change.
     #[test]
@@ -236,7 +237,8 @@ mod tests {
         assert!(text.contains("scope: \"src\"\n"), "{text}");
         assert!(!text.contains("word-changed"), "{text}");
 
-        crate::apply::apply_document(&fs, &text, Path::new("edited"), false).expect("apply");
+        let changes = crate::semdif::parse_changes(&text).expect("parse");
+        crate::apply::apply_changes(&fs, &changes, Path::new("edited"), false).expect("apply");
         assert_eq!(fs.read(Path::new("edited/src/a.rs")).unwrap(), b"// bar\n");
         assert_eq!(
             fs.read(Path::new("edited/src/b.rs")).unwrap(),
