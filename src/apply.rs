@@ -47,10 +47,10 @@ pub(crate) fn apply(
 
 /// Replays `changes` onto the tree at `source`.
 ///
-/// Unless `ignore_hash` is set, every old hash is checked against the file it
-/// names, and two different old hashes or two different new hashes for one
-/// file abort before any write. `ignore_hash` still applies an added, changed,
-/// deleted, renamed, or moved file when its recorded hash does not match.
+/// Unless `ignore_hash` is set, every old hash is checked by reading the file
+/// it names, and two different new hashes for one file abort before any write.
+/// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
+/// file when its recorded hash does not match.
 /// Every change's apply runs next, and then every change is offered as a
 /// content edit. A change may write in its apply, edit content, or do both.
 /// A content edit skips a file whose bytes already match that new hash. A
@@ -78,53 +78,69 @@ pub(crate) fn apply_changes(
     Ok(())
 }
 
-/// Checks every old hash against the file it names, and rejects two different hashes for one file.
+/// Checks old hashes by reading each file, then rejects two different new hashes.
 ///
-/// A rename or a move records that same hash at the path the file will have.
-/// The tree is left unchanged.
+/// The two walks stay separate. A mismatch or a conflict leaves the tree unchanged.
 fn check_hashes(fs: &dyn FileSystem, changes: &ChangeList, source: &Path) -> Result<(), String> {
-    let mut originals: BTreeMap<String, String> = BTreeMap::new();
-    let mut updated: BTreeMap<String, String> = BTreeMap::new();
+    check_old_hashes(fs, changes, source)?;
+    reject_conflicting_new_hashes(changes, source)
+}
+
+/// Reads each file an old hash names and requires that hash.
+///
+/// The file can match only one hash, so a second, different hash fails this read.
+fn check_old_hashes(
+    fs: &dyn FileSystem,
+    changes: &ChangeList,
+    source: &Path,
+) -> Result<(), String> {
     for change in changes {
-        if let Some((path, hash)) = change.original_bytes() {
-            if note_hash(&mut originals, source, path, hash, "old")? {
-                confirm_original(fs, source, path, hash)?;
-            }
-            if let Some(dest) = change.relocates_to() {
-                let _ = note_hash(&mut originals, source, dest, hash, "old")?;
-            }
-        }
-        if let Some(hash) = change.updated_hash() {
-            if let Some(path) = change.path() {
-                note_hash(&mut updated, source, path, hash, "new")?;
-            }
-        }
+        let Some((path, hash)) = change.original_bytes() else {
+            continue;
+        };
+        confirm_original(fs, source, still_at_old_path(changes, path), hash)?;
     }
     Ok(())
 }
 
-/// Records `hash` for `path`.
+/// The path that still holds the bytes `path` names.
 ///
-/// The same hash again is the one already recorded. A different hash is a conflict.
-fn note_hash(
-    hashes: &mut BTreeMap<String, String>,
-    source: &Path,
-    path: &str,
-    hash: &str,
-    side: &str,
-) -> Result<bool, String> {
-    if let Some(existing) = hashes.get(path) {
-        if existing.as_str() != hash {
-            let full = path_inside(source, path)?;
-            return Err(format!(
-                "{} has two different {side} hashes",
-                full.display()
-            ));
+/// A rename or a move has the file at the old path. A hash recorded for the
+/// new path names that file.
+fn still_at_old_path<'a>(changes: &'a ChangeList, path: &'a str) -> &'a str {
+    for change in changes {
+        if change.relocates_to() != Some(path) {
+            continue;
         }
-        return Ok(false);
+        if let Some((from, _)) = change.original_bytes() {
+            return from;
+        }
     }
-    hashes.insert(path.to_string(), hash.to_string());
-    Ok(true)
+    path
+}
+
+/// Aborts when one path records two different new hashes.
+///
+/// The new bytes are not on disk yet, so this does not read the file.
+fn reject_conflicting_new_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
+    let mut hashes: BTreeMap<String, String> = BTreeMap::new();
+    for change in changes {
+        let Some(updated) = change.updated_hash() else {
+            continue;
+        };
+        let Some(path) = change.path() else {
+            continue;
+        };
+        if let Some(existing) = hashes.get(path) {
+            if existing.as_str() != updated {
+                let full = path_inside(source, path)?;
+                return Err(format!("{} has two different new hashes", full.display()));
+            }
+        } else {
+            hashes.insert(path.to_string(), updated.to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Reads the file at `path` and requires `hash`.

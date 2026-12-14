@@ -446,10 +446,7 @@ changes:
         )
         .unwrap_err();
 
-    assert!(
-        message.contains("edited/note.txt has two different old hashes"),
-        "{message}"
-    );
+    assert!(message.contains("do not match the old hash"), "{message}");
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
 }
 

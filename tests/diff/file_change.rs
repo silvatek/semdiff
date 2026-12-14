@@ -414,10 +414,8 @@ changes:
         )
         .unwrap_err();
 
-    assert!(
-        message.contains("source/new/note.txt has two different old hashes"),
-        "{message}"
-    );
+    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(message.contains("old/note.txt"), "{message}");
     assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
     assert!(!tree.exists("source/new/note.txt"));
 }
