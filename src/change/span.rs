@@ -23,10 +23,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{
-    Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
-};
+use super::{Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit, Scope};
 
+use crate::apply::LinePlan;
 use crate::dialect::dialect_for_path;
 use crate::diff::import_line::{import_occurrence, import_range};
 use crate::diff::span_changes::constant::{

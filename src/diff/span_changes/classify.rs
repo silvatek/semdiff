@@ -17,9 +17,10 @@
 
 use std::path::Path;
 
+use crate::apply::LinePlan;
 use crate::change::{
     disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, LinePlan, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
+    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;

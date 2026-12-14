@@ -12,7 +12,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::change::{Change, ChangeLevel, ChangeList, LinePlan};
+use crate::apply::LinePlan;
+use crate::change::{Change, ChangeLevel, ChangeList};
 use crate::dialect::dialect_for_path;
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{self, Header, Preamble, Summary};

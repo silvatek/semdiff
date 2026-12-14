@@ -1,9 +1,13 @@
 //! Replaying a parsed semdif onto one tree.
 
+mod line_plan;
+
+pub(crate) use line_plan::LinePlan;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::change::{Change, ChangeList, LinePlan};
+use crate::change::{Change, ChangeList};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{parse_changes, read_document};
@@ -288,8 +292,6 @@ fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<
         }
     };
     let source_lines = split_text(&text);
-    // The only place a LinePlan is built. Each line edit adds the lines it
-    // changes, then `rebuild` produces the new lines of this file.
     let mut plan = LinePlan::new();
     for change in &lines {
         let Some(line) = change.line_edit() else {
