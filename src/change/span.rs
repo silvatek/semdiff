@@ -252,9 +252,9 @@ impl Change for IdentifierRenamed {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         if lines_of(&self.scope).is_none() {
-            self.rebuild_directory(context.file, context.source_lines, plan)
+            self.rebuild_any_lines(context.file, context.source_lines, plan)
         } else {
-            self.rebuild_lines(context.file, &self.scope, context.source_lines, plan)
+            self.rebuild_scoped_lines(context.file, &self.scope, context.source_lines, plan)
         }
     }
 }
@@ -281,12 +281,12 @@ impl LineEdit for IdentifierRenamed {
 }
 
 impl IdentifierRenamed {
-    /// Replaces the old name on each line of one file under a directory scope.
+    /// Replaces the old name on each line of one file.
     ///
     /// A file with no dialect is left alone. A line that does not contain the
     /// name is left alone. Each occurrence is a substitution, so another edit
     /// of the same line still applies.
-    fn rebuild_directory(
+    fn rebuild_any_lines(
         &self,
         file: &Path,
         source_lines: &[String],
@@ -310,8 +310,8 @@ impl IdentifierRenamed {
         Ok(())
     }
 
-    /// Replaces the old name on the old lines named by a line span.
-    fn rebuild_lines(
+    /// Replaces the old name on the old lines the scope names.
+    fn rebuild_scoped_lines(
         &self,
         file: &Path,
         scope: &Scope,
@@ -595,9 +595,9 @@ impl Change for ImportMoved {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         if lines_of(&self.scope).is_none() {
-            self.rebuild_directory(context.file, context.source_lines, plan)
+            self.rebuild_any_lines(context.file, context.source_lines, plan)
         } else {
-            self.rebuild_lines(context.file, &self.scope, context.source_lines, plan)
+            self.rebuild_scoped_lines(context.file, &self.scope, context.source_lines, plan)
         }
     }
 }
@@ -624,12 +624,12 @@ impl LineEdit for ImportMoved {
 }
 
 impl ImportMoved {
-    /// Replaces the old path on each line of one file under a directory scope.
+    /// Replaces the old path on each line of one file.
     ///
     /// A file with no dialect is left alone. A line that does not import the
     /// old path is left alone. Only the path bytes change, so another edit of
     /// the line still applies.
-    fn rebuild_directory(
+    fn rebuild_any_lines(
         &self,
         file: &Path,
         source_lines: &[String],
@@ -653,10 +653,10 @@ impl ImportMoved {
         Ok(())
     }
 
-    /// Replaces the old path on the old lines named by a line span.
+    /// Replaces the old path on the old lines the scope names.
     ///
     /// Only the path bytes change, so another edit of the line still applies.
-    fn rebuild_lines(
+    fn rebuild_scoped_lines(
         &self,
         file: &Path,
         scope: &Scope,
