@@ -45,7 +45,7 @@ fn deleted(path: &str) -> String {
 /// A `file-added` change for `path`.
 fn added(path: &str) -> String {
     semdif(&format!(
-        "  - type: file-added\n    scope: \".\"\n    details:\n      path: \"{path}\"\n      hash: \"{HASH}\"\n      contents: \"added\\n\"\n"
+        "  - type: file-added\n    scope: \".\"\n    details:\n      path: \"{path}\"\n      hash: \"{ADDED}\"\n      contents: \"added\\n\"\n"
     ))
 }
 
@@ -276,13 +276,14 @@ changes:
 }
 
 #[test]
-fn writes_a_changed_file_when_its_hash_does_not_match_the_bytes() {
+fn rejects_a_changed_file_whose_hash_does_not_match_its_bytes() {
     let tree = Tree::new();
     tree.write("edited/note.txt", "old\n");
-    tree.apply(
-        "edited",
-        &format!(
-            "\
+    let message = tree
+        .apply(
+            "edited",
+            &format!(
+                "\
 header:
   semdiff: \"0.1.0\"
   timestamp: \"2020-01-01T00:00:00Z\"
@@ -293,11 +294,12 @@ changes:
       contents: \"stored\\n\"
       hash: \"{HASH}\"
 "
-        ),
-    )
-    .unwrap();
+            ),
+        )
+        .unwrap_err();
 
-    assert_eq!(tree.read("edited/note.txt"), b"stored\n");
+    assert!(message.contains("do not match the hash"), "{message}");
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
 }
 
 #[test]

@@ -111,8 +111,8 @@ impl From<Error> for CliError {
 ///
 /// `help` prints the full help. `version` prints the tool version. `diff`
 /// compares two sources, and so does leaving that command out. `apply` edits
-/// one directory from a semdif file. `--ignore-hash` skips the check of every
-/// old hash and allows two different new hashes for one file. A
+/// one directory from a semdif file. `--ignore-hash` still applies a deleted,
+/// renamed, or moved file when its bytes do not have the recorded hash. A
 /// missing source is rejected, and a file is not
 /// compared with a directory, so the command is not attempted. An output or
 /// semdif path of [`STANDARD_STREAM`] is the standard stream, not a file.
