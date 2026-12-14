@@ -305,16 +305,16 @@ pub(crate) trait Change {
 
     /// Lines this change adds.
     ///
-    /// A line addition and a named-block addition add the line count already
-    /// stored on the record. Every other kind adds none.
+    /// A line addition and a named-block addition add lines. Every other kind
+    /// adds none.
     fn lines_added(&self) -> usize {
         0
     }
 
     /// Lines this change removes.
     ///
-    /// A line removal and a named-block removal remove the line count already
-    /// stored on the record. Every other kind removes none.
+    /// A line removal and a named-block removal remove lines. Every other kind
+    /// removes none.
     fn lines_removed(&self) -> usize {
         0
     }

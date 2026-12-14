@@ -223,12 +223,6 @@ pub(crate) struct Dialect {
     /// [`Dialect::import_path`].
     pub import_keywords: &'static [&'static str],
     /// Where the import path sits on a line that starts with an import keyword.
-    ///
-    /// `baseline` takes the text after the keyword. Rust and Java keep that.
-    /// Python takes the text after `import`, or the module between `from` and
-    /// `import`. Go and ANSI C take the text inside the quotes or brackets.
-    /// JavaScript takes the quoted string after `from`. The quotes, brackets,
-    /// keyword, and any names beside the path stay on the line.
     pub import_path: ImportPath,
 }
 

@@ -306,12 +306,10 @@ fn characters_before(line: &str, at: usize) -> Option<usize> {
 /// An import path that moved on one span.
 ///
 /// The span widens to the import path on each line, and the paths differ. A
-/// changed name inside that path widens with it. The path is the text after a
-/// keyword, a Python module, the text inside quotes or brackets, or the
-/// string after JavaScript `from`. A span inside a comment is not this
-/// change. A span inside a string is not this change when the dialect writes
-/// the path outside a string. `None` means this span is not that path. The
-/// record stores where the path starts on the old line.
+/// changed name inside that path widens with it. A span inside a comment is
+/// not this change. A span inside a string is not this change when the dialect
+/// writes the path outside a string. `None` means this span is not that path.
+/// The record stores where the path starts on the old line.
 fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
     if span.in_comment {

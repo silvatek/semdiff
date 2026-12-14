@@ -19,8 +19,7 @@ use super::{
 /// is a function. `async for` and `async with` are not named blocks. A
 /// decorator line opens with `@` and runs to the end of the line. The
 /// boolean constants are `True` and `False`. `import` and `from` introduce
-/// an import. The path after `import` is the whole import. The path after
-/// `from` is the module before `import`, and the imported name stays on the line.
+/// an import.
 pub(crate) static PYTHON: Dialect = Dialect {
     family: Family::Python,
     extensions: &[".py"],

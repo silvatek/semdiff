@@ -16,8 +16,7 @@ use super::{BlockCategory, Dialect, FollowedName, ImportPath, NamedBlockKeyword}
 /// struct` is a structure. `type Reader interface` and a type alias stay line
 /// edits. A function inside another function stays a function, so a local
 /// `type` stays inside that function. Go has no annotation form. The boolean
-/// constants are `true` and `false`. `import` introduces an import. The path
-/// is the text inside the quotes, and the quotes stay on the line.
+/// constants are `true` and `false`. `import` introduces an import.
 pub(crate) static GO: Dialect = Dialect {
     extensions: &[".go"],
     named_block_keywords: &[NamedBlockKeyword {

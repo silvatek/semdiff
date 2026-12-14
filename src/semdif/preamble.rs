@@ -5,8 +5,7 @@ use super::fields::SemdifFields;
 /// The counts written between the header and the changes.
 ///
 /// `changes` is how many records the changes section holds. `files` is how
-/// many distinct files those records name. `lines_added` and `lines_removed`
-/// are the line counts those records already store.
+/// many distinct files those records name.
 pub(crate) struct Summary {
     pub(crate) changes: usize,
     pub(crate) files: usize,
