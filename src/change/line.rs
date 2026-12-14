@@ -2997,7 +2997,7 @@ mod tests {
         assert_eq!(changes[4].line_edit().expect("brace").text(), Some("}"));
     }
 
-    /// A modified line at `old` in `src/main.rs`. `new_line` is its line in the new file.
+    /// A modified line in `src/main.rs`.
     fn modified_at(old: usize, new_line: usize, text: &str) -> LineModified {
         LineModified::new(
             Scope::file("src/main.rs"),
@@ -3009,7 +3009,7 @@ mod tests {
         )
     }
 
-    /// The file's lines after `change` replaces the old lines in `replaced`.
+    /// The file's lines once `change` has supplied its edit.
     fn lines_after(change: &LineModified, lines: &[&str], replaced: &[usize]) -> Vec<String> {
         let file = Path::new("src/main.rs");
         let source: Vec<String> = lines.iter().copied().map(str::to_string).collect();

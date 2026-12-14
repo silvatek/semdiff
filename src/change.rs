@@ -114,17 +114,11 @@ pub(crate) trait Change {
     fn fields(&self) -> SemdifFields;
 
     /// Writes this change into the tree.
-    ///
-    /// The default writes nothing. A file or directory change overrides this.
-    /// A content edit supplies its edit with [`Change::apply_content`] instead.
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         Ok(())
     }
 
-    /// Supplies the edit a [`LinePlan`] rebuilds into one file's lines.
-    ///
-    /// The default supplies nothing. A content edit overrides this. A file or
-    /// directory change writes the tree with [`Change::apply`] instead.
+    /// Records this change for one file's new lines.
     fn apply_content(&self, _file: &Path, _plan: &mut LinePlan) -> Result<(), String> {
         Ok(())
     }

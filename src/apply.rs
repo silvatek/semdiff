@@ -265,9 +265,7 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
     Ok(())
 }
 
-/// Adds one line edit to `plan`.
-///
-/// A modified line supplies the replacement. Every other line edit rebuilds itself.
+/// Adds one line edit to one file's plan.
 fn record_line_edit(
     change: &dyn Change,
     file: &Path,
