@@ -98,16 +98,16 @@ fn check_old_hashes(
         let Some((path, hash)) = change.original_bytes() else {
             continue;
         };
-        verify_hash(fs, source, still_at_old_path(changes, path), hash, "old")?;
+        verify_hash(fs, source, original_path(path, changes), hash, "old")?;
     }
     Ok(())
 }
 
-/// The path that still holds the bytes `path` names.
+/// The path the file still has.
 ///
-/// A rename or a move has the file at the old path. A hash recorded for the
-/// new path names that file.
-fn still_at_old_path<'a>(changes: &'a ChangeList, path: &'a str) -> &'a str {
+/// When `path` is the destination of a move or a rename, the result is the
+/// `from` path. Otherwise the result is `path`.
+fn original_path<'a>(path: &'a str, changes: &'a ChangeList) -> &'a str {
     for change in changes {
         if change.relocates_to() != Some(path) {
             continue;
