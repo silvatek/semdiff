@@ -15,8 +15,7 @@ use crate::semdif::{parse_changes, read_document};
 /// Edits `source` so it gains the changes recorded in `semdif`.
 ///
 /// The semdif file is the record of what changed, so the same edits can be replayed
-/// on another copy of that directory. A semdif path of `-` is read from standard
-/// input. `ignore_hash` still applies a deleted, renamed, or moved file when
+/// on another copy of that directory. `ignore_hash` still applies a deleted, renamed, or moved file when
 /// its bytes do not have the recorded hash.
 pub fn apply(
     fs: &dyn FileSystem,

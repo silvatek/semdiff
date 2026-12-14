@@ -325,9 +325,7 @@ const HASH_BUFFER_SIZE: usize = 8 * 1024;
 /// The operating system's files.
 ///
 /// A new filesystem ignores nothing. [`StdFileSystem::with_ignores`] sets the paths a
-/// source walk leaves out. A path that is exactly `-` is the standard stream:
-/// opening it reads standard input, and writing it writes standard output.
-/// A path with a directory in front is a file of that name.
+/// source walk leaves out.
 pub struct StdFileSystem {
     ignores: Strings,
 }

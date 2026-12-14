@@ -2,12 +2,8 @@
 //!
 //! Each changed span is classified on its own. A blank run is read first.
 //! An import path is read before the other kinds, so a name inside that path
-//! is the path. A span inside a string or a comment is still passed on. A
-//! blank run, a constant, a name, and an expression are not those spans. An
-//! import returns none for a comment, and for a string when the dialect does
-//! not write the path in one. A word that cannot be an identifier widens
-//! through the characters of one word. A word inside a string or a comment is
-//! that kind of word. A span that widens to the same kind of change at
+//! is the path. A word that cannot be an identifier widens through the
+//! characters of one word. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
 //! When every span classifies, the changes do not cover the same bytes, and
 //! they produce the new line, the line is those changes. Anything else is one

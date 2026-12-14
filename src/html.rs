@@ -152,9 +152,7 @@ const PAGE_END: &str = "\
 /// Each file with an added, removed, or replaced line follows, old text on
 /// the left and new text on the right. `old` is the old source directory.
 /// When it is set, a replaced span includes the rest of that old line, and
-/// only the changed piece is marked. A semdif path of `-` is read from
-/// standard input. An output path of `-` writes the page to standard output.
-/// A problem is reported on stderr.
+/// only the changed piece is marked. A problem is reported on stderr.
 pub(crate) fn write_view(
     fs: &dyn FileSystem,
     old: Option<&str>,
@@ -1570,7 +1568,6 @@ fn escape(text: &str) -> String {
     escaped
 }
 
-/// Writes the page to a file, or to standard output when `output` is `-`.
 fn write_page(fs: &dyn FileSystem, output: &str, page: &str) -> Result<(), String> {
     if output == crate::args::STANDARD_STREAM {
         let mut stdout = std::io::stdout();

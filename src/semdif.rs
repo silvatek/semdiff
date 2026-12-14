@@ -73,9 +73,7 @@ fn utc_timestamp() -> String {
 
 /// The semdif text at `path`.
 ///
-/// The filesystem reads the bytes and decodes them as UTF-8. On the operating
-/// system's filesystem, a path of `-` is standard input, so that path need not
-/// exist.
+/// The filesystem reads the bytes and decodes them as UTF-8.
 pub(crate) fn read_document(fs: &dyn FileSystem, path: &str) -> Result<String, String> {
     Ok(fs.read_text(Path::new(path))?)
 }

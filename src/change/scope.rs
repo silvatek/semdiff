@@ -28,12 +28,9 @@ pub(crate) enum ScopeKind {
         start: usize,
         end: usize,
     },
-    /// Characters on one old line.
+    /// The scope of a change is one [`Span`](crate::diff::span_changes::Span).
     ///
-    /// `line` is that 1-based line. `start` is where the text starts and
-    /// `end` is the character just past it. Both count one Rust `char`. A
-    /// span is one line, not a range of lines. It is used when the line
-    /// alone does not say which change.
+    /// It is used when the line alone does not say which change.
     Span {
         file: String,
         line: usize,
@@ -105,10 +102,6 @@ impl Scope {
         }
     }
 
-    /// The characters from `start` up to `end` on the old `line` of `path`.
-    ///
-    /// `start` is where the text starts. `end` is the character just past the
-    /// text. Both count one Rust `char`, not a byte. The scope is one line.
     pub(crate) fn span(path: &str, line: usize, start: usize, end: usize) -> Self {
         Scope {
             scope_str: format!("{path}:{line}({start}-{end})"),
@@ -175,8 +168,7 @@ impl Scope {
 
     /// The last old line this scope names.
     ///
-    /// A span names one line, so this is that line, not a range. A scope with
-    /// no line reports 0. A single line has the same start and end.
+    /// A scope with no line reports 0. A single line has the same start and end.
     pub(crate) fn end(&self) -> usize {
         match &self.kind {
             ScopeKind::Lines { end, .. } => *end,
@@ -198,8 +190,7 @@ impl Scope {
 
     /// The characters this span names.
     ///
-    /// `start` is where the text starts. `end` is the character just past the
-    /// text. A line scope has none.
+    /// A line scope has none.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn character_range(&self) -> Option<(usize, usize)> {
         match &self.kind {
@@ -231,9 +222,7 @@ impl Scope {
 
     /// This one old line tightened to a span from `start` up to `end`.
     ///
-    /// `start` is where the text starts. `end` is the character just past the
-    /// text. Both count one Rust `char`. A scope that is not one old line is
-    /// returned unchanged as the error.
+    /// A scope that is not one old line is returned unchanged as the error.
     pub(crate) fn at_span(&self, start: usize, end: usize) -> Result<Scope, &Scope> {
         match &self.kind {
             ScopeKind::Lines {
@@ -374,10 +363,10 @@ pub(crate) fn parse_directory(scope: &str) -> Result<Scope, String> {
     Ok(Scope::directory(scope))
 }
 
-/// Whether `scope` is written as characters on one old line.
+/// Whether `scope` is written as a span.
 ///
 /// A line of zero, or a range whose end comes first, still has this form.
-/// [`parse_span`] rejects that text. A range of lines does not have this form.
+/// [`parse_span`] rejects that text.
 fn is_span(scope: &str) -> bool {
     let Some((_, rest)) = scope.rsplit_once(':') else {
         return false;
@@ -394,10 +383,7 @@ fn is_span(scope: &str) -> bool {
     is_digits(line) && is_digits(start) && is_digits(end)
 }
 
-/// Characters on one old line.
-///
-/// The line is 1-based. `start` and `end` count Rust characters, and the end
-/// is not before the start. `start` may be 0. The scope is not a range of lines.
+/// The line is 1-based, and the end is not before the start. `start` may be 0.
 fn parse_span(scope: &str) -> Result<Scope, String> {
     let Some((path, rest)) = scope.rsplit_once(':') else {
         return Err(span_scope_error(scope));

@@ -5,12 +5,11 @@
 //! the start of the line, an operator, or a word such as `return` all
 //! qualify. A minus after a value is subtraction and stays outside the
 //! integer, as in `count-1` or `items[i]-1`. A `--` glued to the digits is
-//! an operator. Digits inside a string or a comment, and digits that continue
-//! an identifier, are not the integer. A file with no dialect is not read
-//! for constants.
+//! an operator. Digits that continue an identifier are not the integer. A
+//! file with no dialect is not read for constants.
 //!
-//! A boolean constant is a value the dialect lists, as a whole name. One
-//! inside a string or a comment is not that constant. ANSI C lists none.
+//! A boolean constant is a value the dialect lists, as a whole name. ANSI C
+//! lists none.
 
 use crate::dialect::{dialect_for_path, Dialect};
 
