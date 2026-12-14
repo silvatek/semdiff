@@ -7,7 +7,7 @@ pub(crate) use line_plan::LinePlan;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::change::{Change, ChangeList};
+use crate::change::{Change, ChangeList, ContentChangeContext};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
 use crate::filesystem::{path_inside, FileSystem};
 use crate::semdif::{parse_changes, read_document};
@@ -285,7 +285,7 @@ pub(crate) fn record_line_edit(
             return line.rebuild(file, source_lines, plan);
         }
     }
-    change.apply_content(file, source_lines, plan)
+    change.apply_content(plan, &ContentChangeContext { file, source_lines })
 }
 
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
