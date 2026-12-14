@@ -4,8 +4,8 @@
 //! A change record implements [`Change`]. That trait is what every record has:
 //! its semdif type, how widely it applies, the details it records, and how it
 //! is replayed on its own. [`ChangeList`] holds the changes from one
-//! comparison. A record that also edits lines, replaces a file, or removes a
-//! directory implements that narrower trait and reveals it from [`Change`].
+//! comparison. A record that also edits lines or removes a directory implements
+//! that narrower trait and reveals it from [`Change`].
 //!
 //! Directory changes, file changes, line changes, span changes, and the scope
 //! they share live in their own modules. The list that holds the changes does
@@ -88,6 +88,19 @@ pub(crate) trait Change {
     /// of the tree itself returns [`ScopeKind::Global`] unless a narrower scope was stored.
     fn scope(&self) -> &Scope;
 
+    /// The file this change names, when it names one file.
+    ///
+    /// The scope supplies that file. A scope of `.` names no file. A change
+    /// that stores its file apart from the scope overrides this.
+    fn path(&self) -> Option<&str> {
+        let path = self.scope().path();
+        if path.is_empty() || path == "." {
+            None
+        } else {
+            Some(path)
+        }
+    }
+
     /// The pair used to order changes before they are written.
     ///
     /// A content edit is ordered by its file. A tree change overrides this
@@ -104,18 +117,17 @@ pub(crate) trait Change {
 
     /// Replays this change on its own.
     ///
-    /// A content edit is replayed with the other edits of its file, so the
-    /// default reports that instead of changing anything.
+    /// The default changes nothing. A change that writes on its own overrides
+    /// this. A content edit is replayed with the other edits of its file, and
+    /// a change may do both.
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
+        Ok(())
     }
 
-    /// Confirms a recorded hash before [`Change::apply`].
+    /// Confirms the bytes this change writes match its recorded SHA-256.
     ///
-    /// An added, deleted, or renamed file records the SHA-256 of its bytes.
-    /// A mismatch is an error, so apply leaves the tree unchanged. A change
-    /// with no hash succeeds. `--ignore-hash` skips this check and applies
-    /// the change anyway.
+    /// An added or changed file records that digest. A mismatch is an error,
+    /// so apply leaves the tree unchanged. `--ignore-hash` skips this check.
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -140,8 +152,23 @@ pub(crate) trait Change {
         None
     }
 
-    /// The bytes that replace a whole file, when this change carries them.
-    fn replacement(&self) -> Option<&dyn Replacement> {
+    /// The SHA-256 the file has after this change, when the record stores one.
+    fn updated_hash(&self) -> Option<&str> {
+        None
+    }
+
+    /// The path stored as the old file.
+    fn original_path(&self) -> Option<&str> {
+        None
+    }
+
+    /// The old hash stored with that path.
+    fn original_hash(&self) -> Option<&str> {
+        None
+    }
+
+    /// The path this change gives the file, when the path changes.
+    fn relocates_to(&self) -> Option<&str> {
         None
     }
 
@@ -340,8 +367,8 @@ pub(crate) struct ImportMove<'a> {
 
 /// A change applied with the other edits of one file.
 ///
-/// Apply groups these by [`Content::file`], checks the old hash, builds the
-/// new bytes, checks the new hash, and writes the file once. For a line
+/// Apply groups these by [`Content::file`], builds the new bytes, checks the
+/// new hash, and writes the file once. For a line
 /// change, that file is the change's scope. For a span change, the scope names
 /// the old lines and the file is their path. A rename whose scope is a
 /// directory joins the batch of each file it covers.
@@ -354,11 +381,6 @@ pub(crate) trait Content {
 pub(crate) trait Digest {
     fn old_hash(&self) -> &str;
     fn new_hash(&self) -> &str;
-}
-
-/// Bytes that replace a whole file.
-pub(crate) trait Replacement {
-    fn bytes(&self) -> &[u8];
 }
 
 /// An edit of one or more lines.
@@ -690,8 +712,4 @@ fn substituted_lines(
         replaced.insert(line, text);
     }
     Ok(replaced)
-}
-
-pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
-    Err(format!("{kind} is applied with its file"))
 }

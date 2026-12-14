@@ -174,6 +174,7 @@ fn paired_change(
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
         _ => changes.add(FileChanged {
             scope: file,
+            hash: sha256_hex(&after),
             contents: after,
         }),
     }

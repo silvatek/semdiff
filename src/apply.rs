@@ -1,6 +1,6 @@
 //! Replaying a parsed semdif onto one tree.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::change::{Change, ChangeList, LinePlan};
@@ -12,8 +12,8 @@ use crate::semdif::{parse_changes, read_document};
 ///
 /// The semdif file is the record of what changed, so the same edits can be replayed
 /// on another copy of that directory. A semdif path of `-` is read from standard
-/// input. `ignore_hash` still applies an added, deleted, renamed, or moved file
-/// when its recorded hash does not match.
+/// input. `ignore_hash` still applies an added, changed, deleted, renamed, or
+/// moved file when its recorded hash does not match.
 pub fn apply(
     fs: &dyn FileSystem,
     semdif: &str,
@@ -27,53 +27,173 @@ pub fn apply(
 
 /// Replays `changes` onto the tree at `source`.
 ///
-/// `ignore_hash` still applies an added, deleted, renamed, or moved file
-/// when its recorded hash does not match.
+/// Unless `ignore_hash` is set, every old hash is checked by reading the file
+/// it names, and two different new hashes for one file abort before any write.
+/// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
+/// file when its recorded hash does not match.
+/// Every change's apply runs next, and then every change is offered as a
+/// content edit. A change may write in its apply, edit content, or do both.
+/// A content edit skips a file whose bytes already match that new hash. A
+/// path-scoped identifier rename is the name change, and it is left alone on
+/// that file.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
     source: &Path,
     ignore_hash: bool,
 ) -> Result<(), String> {
+    if !ignore_hash {
+        check_hashes(fs, changes, source)?;
+    }
+    for change in changes {
+        if !ignore_hash {
+            change.check_recorded_hash(fs, source)?;
+        }
+        change.apply(fs, source)?;
+    }
     let mut applied_content = BTreeSet::new();
     for change in changes {
-        if let Some(content) = change.content() {
-            let path = content.file();
-            if !applied_content.insert(path.to_string()) {
-                continue;
-            }
-            apply_file(fs, source, path, changes)?;
-        } else if change.directory_scope().is_some() {
-            for path in fs.collect_files(source)? {
-                if !change.edits_file(&path) || adds_file(changes, &path) {
-                    continue;
-                }
-                if !applied_content.insert(path.clone()) {
-                    continue;
-                }
-                apply_file(fs, source, &path, changes)?;
+        apply_content_change(fs, source, change, changes, &mut applied_content)?;
+    }
+    Ok(())
+}
+
+/// Checks old hashes by reading each file, then rejects two different new hashes.
+///
+/// The two walks stay separate. A mismatch or a conflict leaves the tree unchanged.
+fn check_hashes(fs: &dyn FileSystem, changes: &ChangeList, source: &Path) -> Result<(), String> {
+    check_old_hashes(fs, changes, source)?;
+    reject_conflicting_new_hashes(changes, source)
+}
+
+/// Reads each file an old hash names and requires that hash.
+///
+/// The file can match only one hash, so a second, different hash fails this read.
+fn check_old_hashes(
+    fs: &dyn FileSystem,
+    changes: &ChangeList,
+    source: &Path,
+) -> Result<(), String> {
+    for change in changes {
+        let Some(path) = change.original_path() else {
+            continue;
+        };
+        let Some(hash) = change.original_hash() else {
+            continue;
+        };
+        verify_hash(fs, source, original_path(path, changes), hash, "old")?;
+    }
+    Ok(())
+}
+
+/// The path the file still has when the given path is the destination of a move or a rename.
+fn original_path<'a>(path: &'a str, changes: &'a ChangeList) -> &'a str {
+    for change in changes {
+        if change.relocates_to() != Some(path) {
+            continue;
+        }
+        if let Some(from) = change.original_path() {
+            return from;
+        }
+    }
+    path
+}
+
+/// Aborts when one path records two different new hashes.
+///
+/// The new bytes are not on disk yet, so this does not read the file.
+fn reject_conflicting_new_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
+    let mut hashes: BTreeMap<String, String> = BTreeMap::new();
+    for change in changes {
+        let Some(updated) = change.updated_hash() else {
+            continue;
+        };
+        let Some(path) = change.path() else {
+            continue;
+        };
+        if let Some(existing) = hashes.get(path) {
+            if existing.as_str() != updated {
+                let full = path_inside(source, path)?;
+                return Err(format!("{} has two different new hashes", full.display()));
             }
         } else {
-            apply_change(fs, source, change, ignore_hash)?;
+            hashes.insert(path.to_string(), updated.to_string());
         }
     }
     Ok(())
 }
 
-/// Whether this semdif adds `path`.
+/// Reads the file at `path` and requires its bytes to have `hash`.
+fn verify_hash(
+    fs: &dyn FileSystem,
+    source: &Path,
+    path: &str,
+    hash: &str,
+    side: &str,
+) -> Result<(), String> {
+    let full = path_inside(source, path)?;
+    let bytes = fs.read(&full)?;
+    check_hash(&full, &bytes, hash, side)
+}
+
+/// Applies one content edit, skipping a file that already has its new hash.
 ///
-/// The added file already holds the bytes from the new tree. A directory
-/// edit must leave that file as it was written.
-fn adds_file(changes: &ChangeList, path: &str) -> bool {
+/// A path-scoped identifier rename that also covers such a file is left alone.
+fn apply_content_change(
+    fs: &dyn FileSystem,
+    source: &Path,
+    change: &dyn Change,
+    changes: &ChangeList,
+    applied_content: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    if let Some(content) = change.content() {
+        let path = content.file();
+        if matches_updated_hash(fs, source, changes, path)? {
+            return Ok(());
+        }
+        if !applied_content.insert(path.to_string()) {
+            return Ok(());
+        }
+        return apply_file(fs, source, path, changes);
+    }
+    if change.directory_scope().is_none() {
+        return Ok(());
+    }
+    for path in fs.collect_files(source)? {
+        if !change.edits_file(&path) || matches_updated_hash(fs, source, changes, &path)? {
+            continue;
+        }
+        if !applied_content.insert(path.clone()) {
+            continue;
+        }
+        apply_file(fs, source, &path, changes)?;
+    }
+    Ok(())
+}
+
+/// Whether the bytes at `path` already have the new hash recorded for that file.
+fn matches_updated_hash(
+    fs: &dyn FileSystem,
+    source: &Path,
+    changes: &ChangeList,
+    path: &str,
+) -> Result<bool, String> {
+    let Some(expected) = updated_hash_of(changes, path) else {
+        return Ok(false);
+    };
+    let full = path_inside(source, path)?;
+    let bytes = fs.read(&full)?;
+    Ok(sha256_hex(&bytes) == expected)
+}
+
+/// The new hash recorded for `path`, when one change stores it.
+fn updated_hash_of<'a>(changes: &'a ChangeList, path: &str) -> Option<&'a str> {
     for change in changes {
-        if change
-            .added_file()
-            .is_some_and(|added| added.path() == path)
-        {
-            return true;
+        if change.updated_hash().is_some() && change.path() == Some(path) {
+            return change.updated_hash();
         }
     }
-    false
+    None
 }
 
 /// Applies every edit of one file, including a path-scoped identifier rename that covers it.
@@ -92,27 +212,10 @@ fn apply_file(
     apply_content(fs, source, path, &batch)
 }
 
-/// Performs one structural change in the source directory.
+/// Builds one file's new bytes and writes them when the new hash matches.
 ///
-/// A content edit is applied with the other edits of its file, in `apply_content`.
-/// `ignore_hash` still applies an added, deleted, renamed, or moved file when
-/// its recorded hash does not match.
-fn apply_change(
-    fs: &dyn FileSystem,
-    source: &Path,
-    change: &dyn Change,
-    ignore_hash: bool,
-) -> Result<(), String> {
-    if !ignore_hash {
-        change.check_recorded_hash(fs, source)?;
-    }
-    change.apply(fs, source)
-}
-
-/// Checks one changed file, builds its new bytes, and writes them when the hashes match.
-///
-/// The old hash is checked against the file as it is. The new hash is checked
-/// against the bytes about to be written, so a mismatch leaves the file unchanged.
+/// The new hash is checked against the bytes about to be written, so a
+/// mismatch leaves the file unchanged.
 fn apply_content(
     fs: &dyn FileSystem,
     root: &Path,
@@ -121,13 +224,10 @@ fn apply_content(
 ) -> Result<(), String> {
     let path = path_inside(root, relative)?;
     let bytes = fs.read(&path)?;
-    let digest = file_digest(batch)?;
-    if let Some((old_hash, _)) = &digest {
-        check_hash(&path, &bytes, old_hash, "old")?;
-    }
+    let new_hash = file_digest(batch)?;
     let new_bytes = new_contents(&path, &bytes, batch)?;
-    if let Some((_, new_hash)) = &digest {
-        check_hash(&path, &new_bytes, new_hash, "new")?;
+    if let Some(hash) = &new_hash {
+        check_hash(&path, &new_bytes, hash, "new")?;
     }
     if new_bytes != bytes {
         fs.write(&path, &new_bytes)
@@ -136,18 +236,16 @@ fn apply_content(
     Ok(())
 }
 
-fn file_digest(batch: &[&dyn Change]) -> Result<Option<(String, String)>, String> {
+fn file_digest(batch: &[&dyn Change]) -> Result<Option<String>, String> {
     let mut found = None;
     for change in batch {
-        let hashes = change
-            .digest()
-            .map(|digest| (digest.old_hash().to_string(), digest.new_hash().to_string()));
-        if let Some(hashes) = hashes {
-            if found.is_some() {
-                return Err(format!("{} has more than one hash-check", change.scope()));
-            }
-            found = Some(hashes);
+        let Some(digest) = change.digest() else {
+            continue;
+        };
+        if found.is_some() {
+            return Err(format!("{} has more than one hash-check", change.scope()));
         }
+        found = Some(digest.new_hash().to_string());
     }
     Ok(found)
 }
@@ -164,33 +262,11 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
 }
 
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
-    let mut replacement = None;
     let mut lines = Vec::new();
     for change in batch {
-        if let Some(contents) = change.replacement() {
-            if replacement.is_some() {
-                return Err(format!("{} has more than one replacement", path.display()));
-            }
-            replacement = Some(contents.bytes().to_vec());
-        } else if change.line_edit().is_some() {
+        if change.line_edit().is_some() {
             lines.push(*change);
         }
-    }
-    if let Some(contents) = replacement {
-        // A path-scoped identifier rename joins every file under that directory.
-        // The whole-file bytes already include the renamed text, so that rename
-        // is not applied again as a text edit.
-        if lines.is_empty()
-            || lines
-                .iter()
-                .all(|change| change.directory_scope().is_some())
-        {
-            return Ok(contents);
-        }
-        return Err(format!(
-            "{} has both line edits and replacement contents",
-            path.display()
-        ));
     }
     if lines.is_empty() {
         return Ok(bytes.to_vec());
@@ -213,8 +289,7 @@ fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<
     };
     let source_lines = split_text(&text);
     // The only place a LinePlan is built. Each line edit adds the lines it
-    // changes, then `rebuild` produces the new lines of this file. A
-    // whole-file replacement returned above and never reaches here.
+    // changes, then `rebuild` produces the new lines of this file.
     let mut plan = LinePlan::new();
     for change in &lines {
         let Some(line) = change.line_edit() else {

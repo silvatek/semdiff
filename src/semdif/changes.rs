@@ -400,6 +400,14 @@ changes:
                 ),
                 "file-changed contents are not valid base64",
             ),
+            (
+                record("file-changed", &["contents: \"hi\""]),
+                "file-changed is missing hash",
+            ),
+            (
+                record("file-changed", &["contents: \"hi\"", &invalid_hash]),
+                "file-changed has invalid hash",
+            ),
             (record("hash-check", &[&old]), "hash-check is missing new"),
             (
                 record("hash-check", &[&old, &invalid_new]),
