@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use semdiff::{apply_document, compare_sources, FileSystem, MemoryFileSystem, NodeKind};
+use semdiff::{apply, compare_sources, FileSystem, MemoryFileSystem, NodeKind};
 
 /// One in-memory tree for a comparison and the directory it is applied to.
 pub struct Tree {
@@ -55,7 +55,12 @@ impl Tree {
         compare_sources(&self.fs, left, right).expect("comparison")
     }
 
+    /// Replays `document` onto the tree at `source`.
+    ///
+    /// The semdif is stored outside `source`, because replay reads a file.
     pub fn apply(&self, source: &str, document: &str) -> Result<(), String> {
-        apply_document(&self.fs, document, source)
+        let record = format!("semdiff-record/{source}");
+        self.write(&record, document);
+        apply(&self.fs, &record, source, false)
     }
 }

@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::ExitCode;
 
 use crate::change::{Change, ChangeList, LinePlan};
 use crate::diff::{join_text, sha256_hex, split_text, Text};
@@ -14,35 +13,16 @@ use crate::semdif::{parse_changes, read_document};
 /// The semdif file is the record of what changed, so the same edits can be replayed
 /// on another copy of that directory. A semdif path of `-` is read from standard
 /// input. `ignore_hash` still applies an added, changed, deleted, renamed, or
-/// moved file when its recorded hash does not match. A problem is reported on
-/// stderr.
-pub(crate) fn apply(
+/// moved file when its recorded hash does not match.
+pub fn apply(
     fs: &dyn FileSystem,
     semdif: &str,
     source: &str,
     ignore_hash: bool,
-) -> ExitCode {
-    let document = match read_document(fs, semdif) {
-        Ok(document) => document,
-        Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
-        }
-    };
-    let changes = match parse_changes(&document) {
-        Ok(changes) => changes,
-        Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
-        }
-    };
-    match apply_changes(fs, &changes, Path::new(source), ignore_hash) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::from(1)
-        }
-    }
+) -> Result<(), String> {
+    let document = read_document(fs, semdif)?;
+    let changes = parse_changes(&document)?;
+    apply_changes(fs, &changes, Path::new(source), ignore_hash)
 }
 
 /// Replays `changes` onto the tree at `source`.

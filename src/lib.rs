@@ -14,11 +14,11 @@ mod help;
 mod html;
 mod semdif;
 
+pub use apply::apply;
 pub use filesystem::{Error, FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
 
 pub(crate) use args::Sources;
 
-use std::path::Path;
 use std::process::ExitCode;
 
 /// An owned list of strings.
@@ -71,7 +71,13 @@ pub fn run() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
-            apply::apply(&fs, &semdif, &source, ignore_hash)
+            match apply::apply(&fs, &semdif, &source, ignore_hash) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::from(1)
+                }
+            }
         }
         args::Command::Html {
             old,
@@ -112,10 +118,4 @@ pub fn compare_sources(fs: &dyn FileSystem, left: &str, right: &str) -> Result<S
     };
     let differences = diff::find_differences(fs, &sources)?;
     Ok(semdif::document(&differences.changes))
-}
-
-/// Replays a semdif document onto `source`.
-pub fn apply_document(fs: &dyn FileSystem, document: &str, source: &str) -> Result<(), String> {
-    let changes = semdif::parse_changes(document)?;
-    apply::apply_changes(fs, &changes, Path::new(source), false)
 }
