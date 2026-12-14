@@ -274,11 +274,7 @@ pub(crate) fn record_line_edit(
 ) -> Result<(), String> {
     if matches!(
         change.kind(),
-        "identifier-renamed"
-            | "import-moved"
-            | "constant-changed"
-            | "expression-changed"
-            | "word-changed"
+        "identifier-renamed" | "import-moved" | "constant-changed"
     ) {
         if let Some(line) = change.line_edit() {
             return line.rebuild(file, source_lines, plan);

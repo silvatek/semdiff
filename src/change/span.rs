@@ -1102,6 +1102,30 @@ impl Change for ExpressionChanged {
     fn edits_file(&self, path: &str) -> bool {
         self.scope.path() == path
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > context.source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                context.file.display(),
+                context.source_lines.len()
+            ));
+        }
+        let (start, end) = self
+            .place(&context.source_lines[line_no - 1])
+            .map_err(|message| {
+                format!(
+                    "cannot change expression on line {line_no} in {}: {message}",
+                    context.file.display()
+                )
+            })?;
+        plan.substitute(context.file, line_no, start, end, self.new_text.clone())
+    }
 }
 
 impl Content for ExpressionChanged {
@@ -1113,29 +1137,6 @@ impl Content for ExpressionChanged {
 impl LineEdit for ExpressionChanged {
     fn position(&self) -> (usize, usize) {
         (self.scope.start(), self.new_line)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let line_no = self.scope.start();
-        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
-            return Err(format!(
-                "line {line_no} is outside {} which has {} lines",
-                file.display(),
-                source_lines.len()
-            ));
-        }
-        let (start, end) = self.place(&source_lines[line_no - 1]).map_err(|message| {
-            format!(
-                "cannot change expression on line {line_no} in {}: {message}",
-                file.display()
-            )
-        })?;
-        plan.substitute(file, line_no, start, end, self.new_text.clone())
     }
 }
 
@@ -1319,6 +1320,30 @@ impl Change for WordChanged {
     fn edits_file(&self, path: &str) -> bool {
         self.scope.path() == path
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        let line_no = self.scope.start();
+        if line_no == 0 || line_no != self.scope.end() || line_no > context.source_lines.len() {
+            return Err(format!(
+                "line {line_no} is outside {} which has {} lines",
+                context.file.display(),
+                context.source_lines.len()
+            ));
+        }
+        let (start, end) = self
+            .place(&context.source_lines[line_no - 1])
+            .map_err(|message| {
+                format!(
+                    "cannot change the word on line {line_no} in {}: {message}",
+                    context.file.display()
+                )
+            })?;
+        plan.substitute(context.file, line_no, start, end, self.updated_text.clone())
+    }
 }
 
 impl Content for WordChanged {
@@ -1330,29 +1355,6 @@ impl Content for WordChanged {
 impl LineEdit for WordChanged {
     fn position(&self) -> (usize, usize) {
         (self.scope.start(), self.updated_line)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let line_no = self.scope.start();
-        if line_no == 0 || line_no != self.scope.end() || line_no > source_lines.len() {
-            return Err(format!(
-                "line {line_no} is outside {} which has {} lines",
-                file.display(),
-                source_lines.len()
-            ));
-        }
-        let (start, end) = self.place(&source_lines[line_no - 1]).map_err(|message| {
-            format!(
-                "cannot change the word on line {line_no} in {}: {message}",
-                file.display()
-            )
-        })?;
-        plan.substitute(file, line_no, start, end, self.updated_text.clone())
     }
 }
 
