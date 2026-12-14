@@ -301,80 +301,99 @@ fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<()
     }
 }
 
-/// A `file-changed` change.
+/// The recorded SHA-256 of a changed file before the edit and after it.
 ///
-/// One type, and one semdif type name. The change carries either the old and
-/// new SHA-256 hashes of a changed file, or the bytes that replace the whole
-/// file.
+/// The check runs around the file's write. A mismatch leaves the file
+/// unchanged. `--ignore-hash` does not skip the check.
+pub(crate) struct HashCheck {
+    pub(crate) scope: Scope,
+    pub(crate) original_hash: String,
+    pub(crate) updated_hash: String,
+}
+
+impl HashCheck {
+    /// The hash check recorded in a semdif.
+    ///
+    /// `old` and `new` are that record's digests.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+        Ok(Box::new(Self {
+            scope,
+            original_hash: fields.get_hash("old", "hash-check")?,
+            updated_hash: fields.get_hash("new", "hash-check")?,
+        }))
+    }
+}
+
+impl Change for HashCheck {
+    fn fields(&self) -> SemdifFields {
+        let mut fields = SemdifFields::new();
+        fields.set_string("old", &self.original_hash);
+        fields.set_string("new", &self.updated_hash);
+        fields
+    }
+
+    fn kind(&self) -> &'static str {
+        "hash-check"
+    }
+
+    fn level(&self) -> ChangeLevel {
+        ChangeLevel::File
+    }
+
+    fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    fn content(&self) -> Option<&dyn Content> {
+        Some(self)
+    }
+
+    fn digest(&self) -> Option<&dyn Digest> {
+        Some(self)
+    }
+}
+
+impl Content for HashCheck {
+    fn file(&self) -> &str {
+        self.scope.path()
+    }
+}
+
+impl Digest for HashCheck {
+    fn old_hash(&self) -> &str {
+        &self.original_hash
+    }
+
+    fn new_hash(&self) -> &str {
+        &self.updated_hash
+    }
+}
+
+/// The new bytes of a changed file.
+///
+/// These bytes replace the file as a whole. A file whose edit is recorded
+/// as lines does not carry them.
 pub(crate) struct FileChanged {
-    scope: Scope,
-    body: FileChangedBody,
+    pub(crate) scope: Scope,
+    pub(crate) contents: Vec<u8>,
 }
-
-enum FileChangedBody {
-    Hashes(FileHashes),
-    Contents(FileContents),
-}
-
-struct FileHashes {
-    old_hash: String,
-    new_hash: String,
-}
-
-struct FileContents(Vec<u8>);
 
 impl FileChanged {
-    /// The hashes written for every changed file.
-    ///
-    /// `scope` is that file.
-    pub(crate) fn hashes(scope: Scope, old_hash: String, new_hash: String) -> Self {
-        Self {
-            scope,
-            body: FileChangedBody::Hashes(FileHashes { old_hash, new_hash }),
-        }
-    }
-
-    /// The bytes that replace a file which has no line edits.
-    ///
-    /// `scope` is that file.
-    pub(crate) fn contents(scope: Scope, contents: Vec<u8>) -> Self {
-        Self {
-            scope,
-            body: FileChangedBody::Contents(FileContents(contents)),
-        }
-    }
-
     /// The changed file recorded in a semdif.
     ///
-    /// `old` and `new` are the hashes. A replacement records `contents` and
-    /// `encoding` instead.
+    /// `contents` and `encoding` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        if fields.contains("contents") {
-            return Ok(Box::new(Self::contents(
-                scope,
-                fields.get_bytes("contents", "encoding", "file-changed")?,
-            )));
-        }
-        Ok(Box::new(Self::hashes(
+        Ok(Box::new(Self {
             scope,
-            fields.get_hash("old", "file-changed")?,
-            fields.get_hash("new", "file-changed")?,
-        )))
+            contents: fields.get_bytes("contents", "encoding", "file-changed")?,
+        }))
     }
 }
 
 impl Change for FileChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        match &self.body {
-            FileChangedBody::Hashes(hashes) => {
-                fields.set_string("old", &hashes.old_hash);
-                fields.set_string("new", &hashes.new_hash);
-            }
-            FileChangedBody::Contents(FileContents(contents)) => {
-                fields.set_bytes("contents", contents, "encoding");
-            }
-        }
+        fields.set_bytes("contents", &self.contents, "encoding");
         fields
     }
 
@@ -394,18 +413,8 @@ impl Change for FileChanged {
         Some(self)
     }
 
-    fn digest(&self) -> Option<&dyn Digest> {
-        match &self.body {
-            FileChangedBody::Hashes(hashes) => Some(hashes),
-            FileChangedBody::Contents(_) => None,
-        }
-    }
-
     fn replacement(&self) -> Option<&dyn Replacement> {
-        match &self.body {
-            FileChangedBody::Contents(contents) => Some(contents),
-            FileChangedBody::Hashes(_) => None,
-        }
+        Some(self)
     }
 }
 
@@ -415,18 +424,8 @@ impl Content for FileChanged {
     }
 }
 
-impl Digest for FileHashes {
-    fn old_hash(&self) -> &str {
-        &self.old_hash
-    }
-
-    fn new_hash(&self) -> &str {
-        &self.new_hash
-    }
-}
-
-impl Replacement for FileContents {
+impl Replacement for FileChanged {
     fn bytes(&self) -> &[u8] {
-        &self.0
+        &self.contents
     }
 }

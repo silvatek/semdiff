@@ -29,7 +29,7 @@ fn the_samples_include_every_change_type() {
         "file-deleted",
         "file-renamed",
         "file-moved",
-        "file-changed",
+        "hash-check",
         "line-added",
         "line-removed",
         "line-modified",

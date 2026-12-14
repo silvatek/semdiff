@@ -85,7 +85,7 @@ fn adds_file(changes: &ChangeList, path: &str) -> bool {
     false
 }
 
-/// Applies every edit of one file, including a directory rename that covers it.
+/// Applies every edit of one file, including a path-scoped identifier rename that covers it.
 fn apply_file(
     fs: &dyn FileSystem,
     source: &Path,
@@ -153,10 +153,7 @@ fn file_digest(batch: &[&dyn Change]) -> Result<Option<(String, String)>, String
             .map(|digest| (digest.old_hash().to_string(), digest.new_hash().to_string()));
         if let Some(hashes) = hashes {
             if found.is_some() {
-                return Err(format!(
-                    "{} has more than one file-changed hash",
-                    change.scope()
-                ));
+                return Err(format!("{} has more than one hash-check", change.scope()));
             }
             found = Some(hashes);
         }
@@ -189,9 +186,9 @@ fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<
         }
     }
     if let Some(contents) = replacement {
-        // A directory rename joins every file it covers. A file whose record is
-        // the whole new contents already has the renamed text, so the line edit
-        // is not applied again.
+        // A path-scoped identifier rename joins every file under that directory.
+        // The whole-file bytes already include the renamed text, so that rename
+        // is not applied again as a text edit.
         if lines.is_empty()
             || lines
                 .iter()
