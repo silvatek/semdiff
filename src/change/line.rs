@@ -1538,6 +1538,17 @@ impl Change for LineModified {
     fn is_semantic(&self) -> bool {
         self.body.is_comment || self.body.is_whitespace
     }
+
+    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+        for (offset, line) in self.body.text.split('\n').enumerate() {
+            let line_no =
+                self.body.old.checked_add(offset).ok_or_else(|| {
+                    format!("line {} is outside {}", self.body.old, file.display())
+                })?;
+            plan.replace(file, line_no, line.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 impl Content for LineModified {
@@ -1597,11 +1608,14 @@ impl LineEdit for LineModified {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use std::path::Path;
+
     use super::super::{Change, ChangeList, Scope, SourceText};
     use super::{
         merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
         LineRemoved,
     };
+    use crate::apply::LinePlan;
     use crate::semdif::write_fields;
 
     /// A change list holding these changes, in order.
@@ -2981,5 +2995,170 @@ mod tests {
 
         assert_eq!(changes[4].line_edit().expect("brace").position(), (3, 7));
         assert_eq!(changes[4].line_edit().expect("brace").text(), Some("}"));
+    }
+
+    /// A modified line in `src/main.rs`.
+    fn modified_at(old: usize, new_line: usize, text: &str) -> LineModified {
+        LineModified::new(
+            Scope::file("src/main.rs"),
+            old,
+            new_line,
+            text.to_string(),
+            false,
+            false,
+        )
+    }
+
+    /// The file's lines once `change` has supplied its edit.
+    fn lines_after(change: &LineModified, lines: &[&str], replaced: &[usize]) -> Vec<String> {
+        let file = Path::new("src/main.rs");
+        let source: Vec<String> = lines.iter().copied().map(str::to_string).collect();
+        let mut plan = LinePlan::new();
+        change.apply_content(file, &mut plan).expect("content");
+        for line_no in 1..=lines.len() {
+            assert_eq!(
+                plan.changes_line(line_no),
+                replaced.contains(&line_no),
+                "line {line_no}"
+            );
+            assert!(!plan.removes_line(line_no), "line {line_no}");
+        }
+        for before in 1..=lines.len() + 1 {
+            assert_eq!(plan.inserted_before(before), 0, "before {before}");
+        }
+        plan.rebuild(file, &source).expect("rebuild")
+    }
+
+    #[test]
+    fn a_modified_line_replaces_the_old_line() {
+        let longer = lines_after(
+            &modified_at(2, 4, "replaced text"),
+            &["keep", "old", "tail"],
+            &[2],
+        );
+        assert_eq!(longer, ["keep", "replaced text", "tail"]);
+
+        let shorter = lines_after(
+            &modified_at(2, 2, "x"),
+            &["keep", "a much longer line", "tail"],
+            &[2],
+        );
+        assert_eq!(shorter, ["keep", "x", "tail"]);
+    }
+
+    #[test]
+    fn a_modified_run_replaces_each_old_line() {
+        let lines = lines_after(
+            &modified_at(2, 2, "alpha\n\nbeta"),
+            &["keep", "one", "two", "three", "tail"],
+            &[2, 3, 4],
+        );
+        assert_eq!(lines, ["keep", "alpha", "", "beta", "tail"]);
+    }
+
+    #[test]
+    fn the_first_and_last_lines_are_replaced() {
+        let file = Path::new("note.txt");
+        let source = ["first", "keep", "last"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let mut plan = LinePlan::new();
+        LineModified::new(
+            Scope::file("note.txt"),
+            1,
+            1,
+            "one".to_string(),
+            false,
+            false,
+        )
+        .apply_content(file, &mut plan)
+        .expect("first");
+        LineModified::new(
+            Scope::file("note.txt"),
+            3,
+            3,
+            "three".to_string(),
+            false,
+            false,
+        )
+        .apply_content(file, &mut plan)
+        .expect("last");
+
+        assert!(plan.changes_line(1));
+        assert!(!plan.changes_line(2));
+        assert!(plan.changes_line(3));
+        assert!(!plan.removes_line(1));
+        assert_eq!(plan.inserted_before(1), 0);
+        let rebuilt = plan.rebuild(file, &source).expect("rebuild");
+        assert_eq!(rebuilt, ["one", "keep", "three"]);
+    }
+
+    #[test]
+    fn an_empty_or_multibyte_replacement_replaces_the_line() {
+        let empty = lines_after(&modified_at(2, 2, ""), &["keep", "old", "tail"], &[2]);
+        assert_eq!(empty, ["keep", "", "tail"]);
+
+        let multibyte = lines_after(&modified_at(1, 1, "café"), &["old"], &[1]);
+        assert_eq!(multibyte, ["café"]);
+    }
+
+    #[test]
+    fn a_comment_or_whitespace_modification_records_the_new_text() {
+        let comment = LineModified::new(
+            Scope::file("src/main.rs"),
+            1,
+            1,
+            "// new".to_string(),
+            true,
+            false,
+        );
+        assert_eq!(lines_after(&comment, &["// old"], &[1]), ["// new"]);
+
+        let whitespace = LineModified::new(
+            Scope::file("src/main.rs"),
+            1,
+            1,
+            "    ".to_string(),
+            false,
+            true,
+        );
+        assert_eq!(lines_after(&whitespace, &["\t"], &[1]), ["    "]);
+    }
+
+    #[test]
+    fn a_line_modified_twice_is_rejected() {
+        let file = Path::new("/tmp/work/src/main.rs");
+        let mut plan = LinePlan::new();
+        modified_at(2, 2, "alpha\nbeta")
+            .apply_content(file, &mut plan)
+            .expect("run");
+        let error = modified_at(3, 3, "other")
+            .apply_content(file, &mut plan)
+            .expect_err("overlap");
+        assert!(
+            error.contains("line 3 is modified more than once in /tmp/work/src/main.rs"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_line_number_that_overflows_is_outside_the_file() {
+        let change = LineModified::new(
+            Scope::file("src/main.rs"),
+            usize::MAX,
+            usize::MAX,
+            "one\ntwo".to_string(),
+            false,
+            false,
+        );
+        let error = change
+            .apply_content(Path::new("src/main.rs"), &mut LinePlan::new())
+            .expect_err("overflow");
+        let line = usize::MAX;
+        assert!(
+            error.contains(&format!("line {line} is outside src/main.rs")),
+            "{error}"
+        );
     }
 }

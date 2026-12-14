@@ -113,12 +113,13 @@ pub(crate) trait Change {
     /// apply is left out.
     fn fields(&self) -> SemdifFields;
 
-    /// Replays this change on its own.
-    ///
-    /// The default changes nothing. A change that writes on its own overrides
-    /// this. A content edit is replayed with the other edits of its file, and
-    /// a change may do both.
+    /// Writes this change into the tree.
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Records this change for one file's new lines.
+    fn apply_content(&self, _file: &Path, _plan: &mut LinePlan) -> Result<(), String> {
         Ok(())
     }
 
