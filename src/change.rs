@@ -23,7 +23,7 @@ mod span;
 
 pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{DirectoryChange, Operation};
-pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed};
+pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck};
 pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
     LineRemoved, NamedBlockAdded, NamedBlockRemoved,
@@ -53,7 +53,7 @@ use crate::Strings;
 pub(crate) enum ChangeLevel {
     /// A directory added to or removed from the tree.
     Directory,
-    /// A file added, removed, renamed, moved, or replaced as a whole.
+    /// A file added, removed, renamed, moved, replaced, or checked as a whole.
     File,
     /// A whole line, including a named block.
     Line,

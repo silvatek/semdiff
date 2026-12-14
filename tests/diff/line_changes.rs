@@ -28,13 +28,13 @@ fn records_line_changes_for_a_pair_whose_contents_differ() {
 
     assert!(!document.contains("same.txt"), "{document}");
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"drop.txt\"\n    details:\n      new: \"f660a7996deacfbc7560e4240054a8ad82eb02fe25a95064257e07084bcacb85\"\n      old: \"3282251a9b2bf054b863c3712910d292ff2f0c57d0fb16bb43c50157b20cce56\"\n  - type: line-removed\n    scope: \"drop.txt\"\n    details:\n      lines: -1\n      new: 2\n      old: 2\n      text: \"gone\"\n"
+        "  - type: hash-check\n    scope: \"drop.txt\"\n    details:\n      new: \"f660a7996deacfbc7560e4240054a8ad82eb02fe25a95064257e07084bcacb85\"\n      old: \"3282251a9b2bf054b863c3712910d292ff2f0c57d0fb16bb43c50157b20cce56\"\n  - type: line-removed\n    scope: \"drop.txt\"\n    details:\n      lines: -1\n      new: 2\n      old: 2\n      text: \"gone\"\n"
     ));
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      new: \"f77de5e87174686ce6fca0e3d03893b38dc6020febaa55578a8b20b289b5c362\"\n      old: \"9e9894bfcaf8d63b9898e90db0fe05f5a0388d45bcf60a0a208ad31153072142\"\n"
+        "  - type: hash-check\n    scope: \"note.txt\"\n    details:\n      new: \"f77de5e87174686ce6fca0e3d03893b38dc6020febaa55578a8b20b289b5c362\"\n      old: \"9e9894bfcaf8d63b9898e90db0fe05f5a0388d45bcf60a0a208ad31153072142\"\n"
     ));
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"data.bin\"\n    details:\n      new: \"06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8\"\n      old: \"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\"\n"
+        "  - type: hash-check\n    scope: \"data.bin\"\n    details:\n      new: \"06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8\"\n      old: \"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4\"\n"
     ));
     assert!(document.contains(
         "  - type: line-modified\n    scope: \"note.txt\"\n    details:\n      lines: +0\n      new: 1\n      old: 1\n      text: \"He said \\\"hello\\\"\"\n  - type: line-added\n    scope: \"note.txt\"\n    details:\n      lines: +1\n      new: 2\n      old: 2\n      text: \"Next line\"\n"

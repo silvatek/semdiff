@@ -16,7 +16,7 @@ fn replays_a_modification_a_removal_and_an_addition() {
 
     assert_eq!(
         document.split_once("changes:\n").expect("changes list").1,
-        "  - type: file-changed\n    scope: \"edit.txt\"\n    details:\n      new: \"21f14a6d40bb2fcf5c54176224f1ae9cfb50dad1e6561d62c2cadff3bd848ca2\"\n      old: \"38a0e71cdc417583a6f82094581552227c96aaa4dbb897edece3f69a71d31464\"\n  - type: line-modified\n    scope: \"edit.txt\"\n    details:\n      lines: +0\n      new: 2\n      old: 2\n      text: \"new\"\n  - type: line-removed\n    scope: \"edit.txt\"\n    details:\n      lines: -1\n      new: 3\n      old: 3\n      text: \"gone\"\n  - type: line-added\n    scope: \"edit.txt\"\n    details:\n      lines: +1\n      new: 4\n      old: 5\n      text: \"extra\"\n"
+        "  - type: hash-check\n    scope: \"edit.txt\"\n    details:\n      new: \"21f14a6d40bb2fcf5c54176224f1ae9cfb50dad1e6561d62c2cadff3bd848ca2\"\n      old: \"38a0e71cdc417583a6f82094581552227c96aaa4dbb897edece3f69a71d31464\"\n  - type: line-modified\n    scope: \"edit.txt\"\n    details:\n      lines: +0\n      new: 2\n      old: 2\n      text: \"new\"\n  - type: line-removed\n    scope: \"edit.txt\"\n    details:\n      lines: -1\n      new: 3\n      old: 3\n      text: \"gone\"\n  - type: line-added\n    scope: \"edit.txt\"\n    details:\n      lines: +1\n      new: 4\n      old: 5\n      text: \"extra\"\n"
     );
 
     tree.apply("edited", &document).unwrap();

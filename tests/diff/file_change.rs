@@ -229,7 +229,7 @@ fn records_a_whole_file_when_only_the_final_newline_differs() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      new: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n      old: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n"
+        "  - type: hash-check\n    scope: \"note.txt\"\n    details:\n      new: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n      old: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -250,7 +250,7 @@ fn records_a_file_moved_when_one_name_keeps_most_lines_in_order() {
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert_eq!(
         changes,
-        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      to: \"new/note.txt\"\n  - type: file-changed\n    scope: \"new/note.txt\"\n    details:\n      new: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      lines: +0\n      new: 4\n      old: 4\n      text: \"y\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
+        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      to: \"new/note.txt\"\n  - type: hash-check\n    scope: \"new/note.txt\"\n    details:\n      new: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      lines: +0\n      new: 4\n      old: 4\n      text: \"y\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
     );
 
     tree.apply("edited", &document).unwrap();
@@ -405,7 +405,7 @@ changes:
       from: \"old/note.txt\"
       to: \"new/note.txt\"
       hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
-  - type: file-changed
+  - type: hash-check
     scope: \"new/note.txt\"
     details:
       old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"

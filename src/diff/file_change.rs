@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::line_changes::{common_lengths, split_text, text_line_changes};
 use crate::change::{
-    ChangeList, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, Scope,
+    ChangeList, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, Scope,
 };
 use crate::filesystem::FileSystem;
 
@@ -129,11 +129,12 @@ pub(crate) fn file_changes(
 
 /// Changes for files present at the same path on both sides.
 ///
-/// Matching copies are left out. A file whose bytes differ records both
-/// SHA-256s. When both copies are text and a line differs, the line records
-/// follow. Otherwise the new bytes are one whole-file change. That includes a
-/// file that is not text, and a text file whose only difference is the final
-/// newline. Each paired line is classified from its changed spans.
+/// Matching copies are left out. A file whose bytes differ records a
+/// hash-check of both SHA-256s. When both copies are text and a line differs,
+/// the line records follow. Otherwise the new bytes are a file-changed
+/// record. That includes a file that is not text, and a text file whose only
+/// difference is the final newline. Each paired line is classified from its
+/// changed spans.
 pub(crate) fn paired_changes(
     fs: &dyn FileSystem,
     sources: &crate::Sources,
@@ -164,14 +165,17 @@ fn paired_change(
     }
     let file = Scope::file(path);
     let mut changes = ChangeList::new();
-    changes.add(FileChanged::hashes(
-        file.clone(),
-        sha256_hex(&before),
-        sha256_hex(&after),
-    ));
+    changes.add(HashCheck {
+        scope: file.clone(),
+        original_hash: sha256_hex(&before),
+        updated_hash: sha256_hex(&after),
+    });
     match text_line_changes(&file, &before, &after)? {
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
-        _ => changes.add(FileChanged::contents(file, after)),
+        _ => changes.add(FileChanged {
+            scope: file,
+            contents: after,
+        }),
     }
     Ok(changes)
 }

@@ -4,9 +4,9 @@ use super::fields::SemdifFields;
 
 use crate::change::{
     Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
-    FileChanged, FileDeleted, FileMoved, FileRenamed, IdentifierRenamed, ImportMoved, LineAdded,
-    LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope, WhitespaceAdded,
-    WhitespaceRemoved, WordChanged,
+    FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, IdentifierRenamed, ImportMoved,
+    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope,
+    WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
 /// The changes recorded in a semdif file.
 ///
@@ -86,6 +86,7 @@ impl PartialChange {
             "file-moved" => FileMoved::from(scope, self.fields)?,
             "file-deleted" => FileDeleted::from(scope, self.fields)?,
             "file-added" => FileAdded::from(scope, self.fields)?,
+            "hash-check" => HashCheck::from(scope, self.fields)?,
             "file-changed" => FileChanged::from(scope, self.fields)?,
             "line-added" => LineAdded::from(scope, self.fields)?,
             "named-block-added" => NamedBlockAdded::from(scope, self.fields)?,
@@ -275,10 +276,18 @@ changes:
             (
                 "\
 changes:
+  - type: hash-check
+    scope: \"a\"
+",
+                "hash-check is missing old",
+            ),
+            (
+                "\
+changes:
   - type: file-changed
     scope: \"a\"
 ",
-                "file-changed is missing old",
+                "file-changed is missing contents",
             ),
             (
                 "\
@@ -391,13 +400,10 @@ changes:
                 ),
                 "file-changed contents are not valid base64",
             ),
+            (record("hash-check", &[&old]), "hash-check is missing new"),
             (
-                record("file-changed", &[&old]),
-                "file-changed is missing new",
-            ),
-            (
-                record("file-changed", &[&old, &invalid_new]),
-                "file-changed has invalid new",
+                record("hash-check", &[&old, &invalid_new]),
+                "hash-check has invalid new",
             ),
         ];
         for (document, message) in cases {

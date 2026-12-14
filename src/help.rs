@@ -101,7 +101,7 @@ Arguments
       Applies a file-added, file-deleted, file-renamed, or file-moved change
       when its recorded SHA-256 does not match. The flag is valid only with
       apply, and it may appear anywhere after that command. A second copy is
-      a usage error. A file-changed record still checks its old and new hashes.
+      a usage error. A hash-check record still checks its old and new hashes.
       A missing hash is still rejected, as \"file-deleted is missing hash\"
       and the same form for the other kinds. A hash that is not 64 hexadecimal
       digits is rejected as \"file-deleted has invalid hash\".
@@ -165,8 +165,11 @@ Supported change types
   - File moved
     A file was moved, with changes made during the move
 
+  - Hash check
+    The old and new SHA-256 hashes of a changed file
+
   - File changed
-    A file was changed; used if a the details of the change could not be identified
+    The new bytes of a file, when the edit is not recorded as lines
 
   - Line added
     A new line was added to an existing file
