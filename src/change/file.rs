@@ -58,10 +58,12 @@ impl Change for FileRenamed {
         (&self.from, &self.to)
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, &self.from)?;
-        let bytes = fs.read(&path)?;
-        require_recorded_hash(&path, &bytes, &self.hash)
+    fn original_bytes(&self) -> Option<(&str, &str)> {
+        Some((&self.from, &self.hash))
+    }
+
+    fn relocates_to(&self) -> Option<&str> {
+        Some(&self.to)
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -130,10 +132,12 @@ impl Change for FileMoved {
         Some(self)
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, &self.from)?;
-        let bytes = fs.read(&path)?;
-        require_recorded_hash(&path, &bytes, &self.hash)
+    fn original_bytes(&self) -> Option<(&str, &str)> {
+        Some((&self.from, &self.hash))
+    }
+
+    fn relocates_to(&self) -> Option<&str> {
+        Some(&self.to)
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -193,10 +197,8 @@ impl Change for FileDeleted {
         (&self.path, "")
     }
 
-    fn check_recorded_hash(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, &self.path)?;
-        let bytes = fs.read(&path)?;
-        require_recorded_hash(&path, &bytes, &self.hash)
+    fn original_bytes(&self) -> Option<(&str, &str)> {
+        Some((&self.path, &self.hash))
     }
 
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
@@ -292,10 +294,9 @@ impl AddedFile for FileAdded {
     }
 }
 
-/// Rejects a tree edit whose bytes are not the recorded SHA-256.
+/// Rejects stored bytes that are not the recorded SHA-256.
 ///
-/// A deletion, a rename, and a move check the file still in the tree. An
-/// addition or a changed file checks the bytes about to be written. A
+/// An addition or a changed file checks the bytes about to be written. A
 /// mismatch leaves the tree unchanged.
 fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<(), String> {
     let actual = sha256_hex(bytes);
@@ -311,8 +312,9 @@ fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<()
 
 /// The recorded SHA-256 of a changed file before the edit and after it.
 ///
-/// The check runs around the file's write. A mismatch leaves the file
-/// unchanged. `--ignore-hash` does not skip the check.
+/// The old hash is checked before any write. The new hash is checked against
+/// the bytes about to be written. A mismatch leaves the file unchanged.
+/// `--ignore-hash` skips the old hash.
 pub(crate) struct HashCheck {
     pub(crate) scope: Scope,
     pub(crate) original_hash: String,
@@ -362,6 +364,10 @@ impl Change for HashCheck {
 
     fn updated_hash(&self) -> Option<&str> {
         Some(&self.updated_hash)
+    }
+
+    fn original_bytes(&self) -> Option<(&str, &str)> {
+        Some((self.scope.path(), self.old_hash()))
     }
 }
 

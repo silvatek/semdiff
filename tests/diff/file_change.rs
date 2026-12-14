@@ -135,7 +135,7 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the hash"), "{message}");
+    assert!(message.contains("do not match the old hash"), "{message}");
     assert_eq!(tree.read("source/notes.txt"), b"left only\n");
 }
 
@@ -187,7 +187,7 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the hash"), "{message}");
+    assert!(message.contains("do not match the old hash"), "{message}");
     assert_eq!(
         tree.read("source/quote.txt"),
         b"Brevity is the soul of wit.\n"
@@ -382,7 +382,42 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the hash"), "{message}");
+    assert!(message.contains("do not match the old hash"), "{message}");
+    assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
+    assert!(!tree.exists("source/new/note.txt"));
+}
+
+#[test]
+fn rejects_a_move_when_the_edits_old_hash_differs() {
+    let tree = Tree::new();
+    tree.write("source/old/note.txt", "a\nb\nc\nd\n");
+    let message = tree
+        .apply(
+            "source",
+            "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-moved
+    scope: \".\"
+    details:
+      from: \"old/note.txt\"
+      to: \"new/note.txt\"
+      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+  - type: hash-check
+    scope: \"new/note.txt\"
+    details:
+      old: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      new: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+",
+        )
+        .unwrap_err();
+
+    assert!(
+        message.contains("source/new/note.txt has two different old hashes"),
+        "{message}"
+    );
     assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
     assert!(!tree.exists("source/new/note.txt"));
 }

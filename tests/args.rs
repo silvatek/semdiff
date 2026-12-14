@@ -272,7 +272,7 @@ changes:
     let rejected = run(&["apply", semdif, source_arg]);
     let stderr = String::from_utf8(rejected.stderr).expect("stderr was not utf-8");
     assert_eq!(rejected.status.code(), Some(1));
-    assert!(stderr.contains("do not match the hash"), "{stderr}");
+    assert!(stderr.contains("do not match the old hash"), "{stderr}");
     assert_eq!(fs::read(source.join("notes.txt")).unwrap(), b"left only\n");
     assert!(source.join("quote.txt").is_file());
     assert!(!source.join("other.txt").exists());

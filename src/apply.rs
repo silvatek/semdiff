@@ -47,14 +47,15 @@ pub(crate) fn apply(
 
 /// Replays `changes` onto the tree at `source`.
 ///
-/// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
-/// file when its recorded hash does not match. Every change's apply runs
-/// first, and then every change is offered as a content edit. A change may
-/// write in its apply, edit content, or do both. A content edit skips a file
-/// whose bytes already match that new hash. A path-scoped identifier rename
-/// is the name change, and it is left alone on that file. Two different new
-/// hashes for one file abort, and the file is left unchanged. `--ignore-hash`
-/// skips that check.
+/// Unless `ignore_hash` is set, every old hash is checked against the file it
+/// names, and two different old hashes or two different new hashes for one
+/// file abort before any write. `ignore_hash` still applies an added, changed,
+/// deleted, renamed, or moved file when its recorded hash does not match.
+/// Every change's apply runs next, and then every change is offered as a
+/// content edit. A change may write in its apply, edit content, or do both.
+/// A content edit skips a file whose bytes already match that new hash. A
+/// path-scoped identifier rename is the name change, and it is left alone on
+/// that file.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
@@ -62,7 +63,7 @@ pub(crate) fn apply_changes(
     ignore_hash: bool,
 ) -> Result<(), String> {
     if !ignore_hash {
-        reject_conflicting_hashes(changes, source)?;
+        check_hashes(fs, changes, source)?;
     }
     for change in changes {
         if !ignore_hash {
@@ -77,28 +78,65 @@ pub(crate) fn apply_changes(
     Ok(())
 }
 
-/// Stops before any write when one file records two different new hashes.
+/// Checks every old hash against the file it names, and rejects two different hashes for one file.
 ///
-/// The file is left unchanged.
-fn reject_conflicting_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
-    let mut hashes: BTreeMap<String, String> = BTreeMap::new();
+/// A rename or a move records that same hash at the path the file will have.
+/// The tree is left unchanged.
+fn check_hashes(fs: &dyn FileSystem, changes: &ChangeList, source: &Path) -> Result<(), String> {
+    let mut originals: BTreeMap<String, String> = BTreeMap::new();
+    let mut updated: BTreeMap<String, String> = BTreeMap::new();
     for change in changes {
-        let Some(updated) = change.updated_hash() else {
-            continue;
-        };
-        let Some(path) = change.path() else {
-            continue;
-        };
-        if let Some(existing) = hashes.get(path) {
-            if existing.as_str() != updated {
-                let full = path_inside(source, path)?;
-                return Err(format!("{} has two different new hashes", full.display()));
+        if let Some((path, hash)) = change.original_bytes() {
+            if note_hash(&mut originals, source, path, hash, "old")? {
+                confirm_original(fs, source, path, hash)?;
             }
-        } else {
-            hashes.insert(path.to_string(), updated.to_string());
+            if let Some(dest) = change.relocates_to() {
+                let _ = note_hash(&mut originals, source, dest, hash, "old")?;
+            }
+        }
+        if let Some(hash) = change.updated_hash() {
+            if let Some(path) = change.path() {
+                note_hash(&mut updated, source, path, hash, "new")?;
+            }
         }
     }
     Ok(())
+}
+
+/// Records `hash` for `path`.
+///
+/// The same hash again is the one already recorded. A different hash is a conflict.
+fn note_hash(
+    hashes: &mut BTreeMap<String, String>,
+    source: &Path,
+    path: &str,
+    hash: &str,
+    side: &str,
+) -> Result<bool, String> {
+    if let Some(existing) = hashes.get(path) {
+        if existing.as_str() != hash {
+            let full = path_inside(source, path)?;
+            return Err(format!(
+                "{} has two different {side} hashes",
+                full.display()
+            ));
+        }
+        return Ok(false);
+    }
+    hashes.insert(path.to_string(), hash.to_string());
+    Ok(true)
+}
+
+/// Reads the file at `path` and requires `hash`.
+fn confirm_original(
+    fs: &dyn FileSystem,
+    source: &Path,
+    path: &str,
+    hash: &str,
+) -> Result<(), String> {
+    let full = path_inside(source, path)?;
+    let bytes = fs.read(&full)?;
+    check_hash(&full, &bytes, hash, "old")
 }
 
 /// Applies one content edit, skipping a file that already has its new hash.
@@ -177,10 +215,10 @@ fn apply_file(
     apply_content(fs, source, path, &batch)
 }
 
-/// Checks one changed file, builds its new bytes, and writes them when the hashes match.
+/// Builds one file's new bytes and writes them when the new hash matches.
 ///
-/// The old hash is checked against the file as it is. The new hash is checked
-/// against the bytes about to be written, so a mismatch leaves the file unchanged.
+/// The new hash is checked against the bytes about to be written, so a
+/// mismatch leaves the file unchanged.
 fn apply_content(
     fs: &dyn FileSystem,
     root: &Path,
@@ -189,13 +227,10 @@ fn apply_content(
 ) -> Result<(), String> {
     let path = path_inside(root, relative)?;
     let bytes = fs.read(&path)?;
-    let digest = file_digest(batch)?;
-    if let Some((old_hash, _)) = &digest {
-        check_hash(&path, &bytes, old_hash, "old")?;
-    }
+    let new_hash = file_digest(batch)?;
     let new_bytes = new_contents(&path, &bytes, batch)?;
-    if let Some((_, new_hash)) = &digest {
-        check_hash(&path, &new_bytes, new_hash, "new")?;
+    if let Some(hash) = &new_hash {
+        check_hash(&path, &new_bytes, hash, "new")?;
     }
     if new_bytes != bytes {
         fs.write(&path, &new_bytes)
@@ -204,18 +239,16 @@ fn apply_content(
     Ok(())
 }
 
-fn file_digest(batch: &[&dyn Change]) -> Result<Option<(String, String)>, String> {
+fn file_digest(batch: &[&dyn Change]) -> Result<Option<String>, String> {
     let mut found = None;
     for change in batch {
-        let hashes = change
-            .digest()
-            .map(|digest| (digest.old_hash().to_string(), digest.new_hash().to_string()));
-        if let Some(hashes) = hashes {
-            if found.is_some() {
-                return Err(format!("{} has more than one hash-check", change.scope()));
-            }
-            found = Some(hashes);
+        let Some(digest) = change.digest() else {
+            continue;
+        };
+        if found.is_some() {
+            return Err(format!("{} has more than one hash-check", change.scope()));
         }
+        found = Some(digest.new_hash().to_string());
     }
     Ok(found)
 }

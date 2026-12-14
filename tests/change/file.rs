@@ -418,6 +418,75 @@ changes:
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
 }
 
+#[test]
+fn rejects_two_different_old_hashes_for_one_file() {
+    let tree = Tree::new();
+    tree.write("edited/note.txt", "old\n");
+    let message = tree
+        .apply(
+            "edited",
+            &format!(
+                "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-deleted
+    scope: \".\"
+    details:
+      path: \"note.txt\"
+      hash: \"{OLD_LINE}\"
+  - type: file-deleted
+    scope: \".\"
+    details:
+      path: \"note.txt\"
+      hash: \"{HASH}\"
+"
+            ),
+        )
+        .unwrap_err();
+
+    assert!(
+        message.contains("edited/note.txt has two different old hashes"),
+        "{message}"
+    );
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
+}
+
+#[test]
+fn rejects_a_bad_old_hash_before_any_write() {
+    let tree = Tree::new();
+    tree.write("edited/note.txt", "old\n");
+    let message = tree
+        .apply(
+            "edited",
+            &format!(
+                "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-added
+    scope: \".\"
+    details:
+      path: \"extra.txt\"
+      hash: \"{ADDED}\"
+      contents: \"added\\n\"
+  - type: file-deleted
+    scope: \".\"
+    details:
+      path: \"note.txt\"
+      hash: \"{HASH}\"
+"
+            ),
+        )
+        .unwrap_err();
+
+    assert!(message.contains("do not match the old hash"), "{message}");
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
+    assert!(!tree.exists("edited/extra.txt"));
+}
+
 fn changed_note() -> (Tree, String) {
     let tree = Tree::new();
     tree.write("left/note.txt", "old line\n");
