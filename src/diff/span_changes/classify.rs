@@ -17,10 +17,11 @@
 
 use std::path::Path;
 
-use crate::apply::{record_line_edit, LinePlan};
+use crate::apply::LinePlan;
 use crate::change::{
-    disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
-    ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
+    disambiguate_line, Change, ChangeList, ConstantChanged, ContentChangeContext,
+    ExpressionChanged, IdentifierRenamed, ImportMoved, LineModified, Scope, WhitespaceAdded,
+    WhitespaceRemoved, WordChanged,
 };
 use crate::dialect::{Dialect, ImportPath};
 use crate::diff::import_line::import_bounds;
@@ -77,7 +78,16 @@ fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_t
         if change.line_edit().is_none() {
             return false;
         }
-        if record_line_edit(change, file, &lines, &mut plan).is_err() {
+        if change
+            .apply_content(
+                &mut plan,
+                &ContentChangeContext {
+                    file,
+                    source_lines: &lines,
+                },
+            )
+            .is_err()
+        {
             return false;
         }
     }

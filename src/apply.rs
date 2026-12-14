@@ -265,16 +265,6 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
     Ok(())
 }
 
-/// Adds one line edit to one file's plan.
-pub(crate) fn record_line_edit(
-    change: &dyn Change,
-    file: &Path,
-    source_lines: &[String],
-    plan: &mut LinePlan,
-) -> Result<(), String> {
-    change.apply_content(plan, &ContentChangeContext { file, source_lines })
-}
-
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
     let mut lines = Vec::new();
     for change in batch {
@@ -304,7 +294,13 @@ fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<
     let source_lines = split_text(&text);
     let mut plan = LinePlan::new();
     for change in &lines {
-        record_line_edit(*change, path, &source_lines.lines, &mut plan)?;
+        change.apply_content(
+            &mut plan,
+            &ContentChangeContext {
+                file: path,
+                source_lines: &source_lines.lines,
+            },
+        )?;
     }
     let rebuilt = plan.rebuild(path, &source_lines.lines)?;
     Ok(join_text(&Text {
