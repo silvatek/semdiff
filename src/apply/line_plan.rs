@@ -36,6 +36,31 @@ impl LinePlan {
         }
     }
 
+    /// Replaces one byte range of one old line with `text`.
+    ///
+    /// `start` and `end` name that line, so they are equal. `place` reads the
+    /// original line and returns the bytes to replace. A line outside the
+    /// file, or a run of more than one line, is an error.
+    pub(crate) fn substitute_line(
+        &mut self,
+        file: &Path,
+        source_lines: &[String],
+        start: usize,
+        end: usize,
+        text: String,
+        place: impl FnOnce(&str) -> Result<(usize, usize), String>,
+    ) -> Result<(), String> {
+        if start == 0 || start != end || start > source_lines.len() {
+            return Err(format!(
+                "line {start} is outside {} which has {} lines",
+                file.display(),
+                source_lines.len()
+            ));
+        }
+        let (from, to) = place(&source_lines[start - 1])?;
+        self.substitute(file, start, from, to, text)
+    }
+
     /// Replaces `line[start..end]` with `text` when the file is rebuilt.
     ///
     /// The offsets are bytes on the original line. Another substitution on
