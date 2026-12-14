@@ -98,7 +98,7 @@ fn check_old_hashes(
         let Some((path, hash)) = change.original_bytes() else {
             continue;
         };
-        confirm_original(fs, source, still_at_old_path(changes, path), hash)?;
+        verify_hash(fs, source, still_at_old_path(changes, path), hash, "old")?;
     }
     Ok(())
 }
@@ -143,16 +143,17 @@ fn reject_conflicting_new_hashes(changes: &ChangeList, source: &Path) -> Result<
     Ok(())
 }
 
-/// Reads the file at `path` and requires `hash`.
-fn confirm_original(
+/// Reads the file at `path` and requires its bytes to have `hash`.
+fn verify_hash(
     fs: &dyn FileSystem,
     source: &Path,
     path: &str,
     hash: &str,
+    side: &str,
 ) -> Result<(), String> {
     let full = path_inside(source, path)?;
     let bytes = fs.read(&full)?;
-    check_hash(&full, &bytes, hash, "old")
+    check_hash(&full, &bytes, hash, side)
 }
 
 /// Applies one content edit, skipping a file that already has its new hash.
