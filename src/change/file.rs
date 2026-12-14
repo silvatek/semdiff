@@ -371,8 +371,8 @@ impl Digest for HashCheck {
 
 /// The new bytes of a changed file.
 ///
-/// These bytes replace the file as a whole. A file whose edit is recorded
-/// as lines does not carry them.
+/// These bytes replace the file as a whole. Apply writes them into the file.
+/// A file whose edit is recorded as lines does not carry them.
 pub(crate) struct FileChanged {
     pub(crate) scope: Scope,
     pub(crate) contents: Vec<u8>,
@@ -409,18 +409,17 @@ impl Change for FileChanged {
         &self.scope
     }
 
-    fn content(&self) -> Option<&dyn Content> {
-        Some(self)
+    fn changed_file(&self) -> Option<&str> {
+        Some(self.scope.path())
+    }
+
+    fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+        fs.write_file(source, self.scope.path(), &self.contents)?;
+        Ok(())
     }
 
     fn replacement(&self) -> Option<&dyn Replacement> {
         Some(self)
-    }
-}
-
-impl Content for FileChanged {
-    fn file(&self) -> &str {
-        self.scope.path()
     }
 }
 

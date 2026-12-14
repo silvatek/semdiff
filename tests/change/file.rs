@@ -48,6 +48,13 @@ fn added(path: &str) -> String {
     ))
 }
 
+/// A `file-changed` change for `path`.
+fn changed(path: &str) -> String {
+    semdif(&format!(
+        "  - type: file-changed\n    scope: \"{path}\"\n    details:\n      contents: \"added\\n\"\n"
+    ))
+}
+
 #[test]
 fn rejects_a_file_whose_old_hash_does_not_match() {
     let (tree, document) = changed_note();
@@ -83,6 +90,7 @@ fn rejects_a_path_that_leaves_the_source() {
         moved(outside, "new/note.txt"),
         deleted(outside),
         added(outside),
+        changed(outside),
     ];
     for document in documents {
         let tree = Tree::new();
@@ -126,6 +134,7 @@ fn rejects_an_edit_that_fails_when_the_hash_check_is_skipped() {
         renamed(outside, "quotation.txt"),
         moved(outside, "new/note.txt"),
         deleted(outside),
+        changed(outside),
     ];
     for document in documents {
         let stderr = apply_ignoring_hash(&root, &document, |source| {
@@ -174,6 +183,186 @@ fn apply_ignoring_hash(root: &Path, document: &str, prepare: impl FnOnce(&Path))
     let stderr = String::from_utf8(output.stderr).expect("stderr was not utf-8");
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     stderr
+}
+
+const FOO: &str = "6d663149e0355063ef5ab998155caf69146714bec5bf09754549fcf9fc5661fd";
+const FOO_KEPT: &str = "8b755e74cdc014656239865c4c39e424e39179cf835173628276796233517642";
+const OLD_LINE: &str = "01d09d19c2139a46aebfb577780d123d7396e97201bc7ead210a2ebff8239dee";
+const STORED_LINE: &str = "d5d52eb1da8d32a33d92da2151eccf790a297de64217094d16475a4962d1a0ed";
+
+#[test]
+fn writes_a_changed_file_once_and_leaves_a_path_scoped_identifier_rename_alone() {
+    let tree = Tree::new();
+    tree.write("edited/src/kept.rs", "fn foo() {}\n");
+    tree.write("edited/src/other.rs", "fn foo() {}\n");
+    tree.apply(
+        "edited",
+        &format!(
+            "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: hash-check
+    scope: \"src/kept.rs\"
+    details:
+      old: \"{FOO}\"
+      new: \"{FOO_KEPT}\"
+  - type: file-changed
+    scope: \"src/kept.rs\"
+    details:
+      contents: \"fn foo() {{}}\\n// kept\\n\"
+  - type: line-modified
+    scope: \"src/kept.rs\"
+    details:
+      old: 1
+      lines: +0
+      new: 1
+      text: \"fn edited() {{}}\"
+  - type: identifier-renamed
+    scope: \"src\"
+    details:
+      newname: \"bar\"
+      oldname: \"foo\"
+"
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(tree.read("edited/src/kept.rs"), b"fn foo() {}\n// kept\n");
+    assert_eq!(tree.read("edited/src/other.rs"), b"fn bar() {}\n");
+}
+
+#[test]
+fn writes_an_added_file_once_and_leaves_a_path_scoped_identifier_rename_alone() {
+    let tree = Tree::new();
+    tree.write("edited/src/other.rs", "fn foo() {}\n");
+    tree.apply(
+        "edited",
+        &format!(
+            "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-added
+    scope: \".\"
+    details:
+      path: \"src/new.rs\"
+      hash: \"{FOO}\"
+      contents: \"fn foo() {{}}\\n\"
+  - type: line-modified
+    scope: \"src/new.rs\"
+    details:
+      old: 1
+      lines: +0
+      new: 1
+      text: \"fn edited() {{}}\"
+  - type: identifier-renamed
+    scope: \"src\"
+    details:
+      newname: \"bar\"
+      oldname: \"foo\"
+"
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(tree.read("edited/src/new.rs"), b"fn foo() {}\n");
+    assert_eq!(tree.read("edited/src/other.rs"), b"fn bar() {}\n");
+}
+
+#[test]
+fn rejects_a_changed_file_whose_old_hash_does_not_match() {
+    let tree = Tree::new();
+    tree.write("edited/note.txt", "old\n");
+    let message = tree
+        .apply(
+            "edited",
+            &format!(
+                "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: hash-check
+    scope: \"note.txt\"
+    details:
+      old: \"{HASH}\"
+      new: \"{STORED_LINE}\"
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"stored\\n\"
+"
+            ),
+        )
+        .unwrap_err();
+
+    assert!(message.contains("do not match the old hash"), "{message}");
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
+}
+
+#[test]
+fn rejects_a_changed_file_whose_new_hash_does_not_match() {
+    let tree = Tree::new();
+    tree.write("edited/note.txt", "old\n");
+    let message = tree
+        .apply(
+            "edited",
+            &format!(
+                "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: hash-check
+    scope: \"note.txt\"
+    details:
+      old: \"{OLD_LINE}\"
+      new: \"{HASH}\"
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"stored\\n\"
+"
+            ),
+        )
+        .unwrap_err();
+
+    assert!(message.contains("do not match the new hash"), "{message}");
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
+}
+
+#[test]
+fn rejects_two_replacements_of_one_changed_file() {
+    let tree = Tree::new();
+    tree.write("edited/note.txt", "old\n");
+    let message = tree
+        .apply(
+            "edited",
+            "\
+header:
+  semdiff: \"0.1.0\"
+  timestamp: \"2020-01-01T00:00:00Z\"
+changes:
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"stored\\n\"
+  - type: file-changed
+    scope: \"note.txt\"
+    details:
+      contents: \"other\\n\"
+",
+        )
+        .unwrap_err();
+
+    assert!(
+        message.contains("edited/note.txt has more than one replacement"),
+        "{message}"
+    );
+    assert_eq!(tree.read("edited/note.txt"), b"old\n");
 }
 
 fn changed_note() -> (Tree, String) {

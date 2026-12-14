@@ -47,7 +47,11 @@ pub(crate) fn apply(
 /// Replays `changes` onto the tree at `source`.
 ///
 /// `ignore_hash` still applies an added, deleted, renamed, or moved file
-/// when its recorded hash does not match.
+/// when its recorded hash does not match. A file that has a file-changed
+/// record is written once, and no other change is made to that file. A
+/// file-added file is written once from the bytes it stores, and no other
+/// change is made to that file. A path-scoped identifier rename that also
+/// covers the file is left alone.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
@@ -56,15 +60,23 @@ pub(crate) fn apply_changes(
 ) -> Result<(), String> {
     let mut applied_content = BTreeSet::new();
     for change in changes {
-        if let Some(content) = change.content() {
+        if let Some(path) = stored_path(change) {
+            if !applied_content.insert(path.to_string()) {
+                continue;
+            }
+            apply_stored_file(fs, source, path, change, changes, ignore_hash)?;
+        } else if let Some(content) = change.content() {
             let path = content.file();
+            if holds_stored_bytes(changes, path) {
+                continue;
+            }
             if !applied_content.insert(path.to_string()) {
                 continue;
             }
             apply_file(fs, source, path, changes)?;
         } else if change.directory_scope().is_some() {
             for path in fs.collect_files(source)? {
-                if !change.edits_file(&path) || adds_file(changes, &path) {
+                if !change.edits_file(&path) || holds_stored_bytes(changes, &path) {
                     continue;
                 }
                 if !applied_content.insert(path.clone()) {
@@ -79,20 +91,84 @@ pub(crate) fn apply_changes(
     Ok(())
 }
 
-/// Whether this semdif adds `path`.
+/// The path whose new bytes this change stores.
 ///
-/// The added file already holds the bytes from the new tree. A directory
-/// edit must leave that file as it was written.
-fn adds_file(changes: &ChangeList, path: &str) -> bool {
+/// A file-added record stores the created file. A file-changed record stores
+/// the replacement for the file it names.
+fn stored_path(change: &dyn Change) -> Option<&str> {
+    if let Some(added) = change.added_file() {
+        return Some(added.path());
+    }
+    if change.replacement().is_some() {
+        return Some(change.scope().path());
+    }
+    None
+}
+
+/// Whether `path` is written from bytes stored on a change.
+///
+/// A path-scoped identifier rename that also covers the file is left alone.
+fn holds_stored_bytes(changes: &ChangeList, path: &str) -> bool {
     for change in changes {
-        if change
-            .added_file()
-            .is_some_and(|added| added.path() == path)
-        {
+        if stored_path(change) == Some(path) {
             return true;
         }
     }
     false
+}
+
+/// Writes the bytes stored for `path`.
+///
+/// An added file is written with the hash recorded on that change. A changed
+/// file is written from its stored bytes after the old hash matches the file
+/// as it is and the new hash matches those bytes. A mismatch leaves the file
+/// unchanged.
+fn apply_stored_file(
+    fs: &dyn FileSystem,
+    source: &Path,
+    path: &str,
+    change: &dyn Change,
+    changes: &ChangeList,
+    ignore_hash: bool,
+) -> Result<(), String> {
+    if replacement_count(changes, path) > 1 {
+        let full = path_inside(source, path)?;
+        return Err(format!("{} has more than one replacement", full.display()));
+    }
+    let Some(stored) = change.replacement() else {
+        return apply_change(fs, source, change, ignore_hash);
+    };
+    let full = path_inside(source, path)?;
+    let current = fs.read(&full)?;
+    if let Some((original_hash, updated_hash)) = recorded_hashes(changes, path)? {
+        check_hash(&full, &current, &original_hash, "old")?;
+        check_hash(&full, stored.bytes(), &updated_hash, "new")?;
+    }
+    change.apply(fs, source)
+}
+
+/// How many file-changed records name `path`.
+///
+/// A second record is rejected. The file is left as it was.
+fn replacement_count(changes: &ChangeList, path: &str) -> usize {
+    let mut count = 0;
+    for change in changes {
+        if change.replacement().is_some() && change.scope().path() == path {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The hash-check for `path`, when the semdif has one.
+fn recorded_hashes(changes: &ChangeList, path: &str) -> Result<Option<(String, String)>, String> {
+    let mut batch = Vec::new();
+    for change in changes {
+        if change.digest().is_some() && change.scope().path() == path {
+            batch.push(change);
+        }
+    }
+    file_digest(&batch)
 }
 
 /// Applies every edit of one file, including a path-scoped identifier rename that covers it.
@@ -183,33 +259,11 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
 }
 
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
-    let mut replacement = None;
     let mut lines = Vec::new();
     for change in batch {
-        if let Some(contents) = change.replacement() {
-            if replacement.is_some() {
-                return Err(format!("{} has more than one replacement", path.display()));
-            }
-            replacement = Some(contents.bytes().to_vec());
-        } else if change.line_edit().is_some() {
+        if change.line_edit().is_some() {
             lines.push(*change);
         }
-    }
-    if let Some(contents) = replacement {
-        // A path-scoped identifier rename joins every file under that directory.
-        // The whole-file bytes already include the renamed text, so that rename
-        // is not applied again as a text edit.
-        if lines.is_empty()
-            || lines
-                .iter()
-                .all(|change| change.directory_scope().is_some())
-        {
-            return Ok(contents);
-        }
-        return Err(format!(
-            "{} has both line edits and replacement contents",
-            path.display()
-        ));
     }
     if lines.is_empty() {
         return Ok(bytes.to_vec());
@@ -232,8 +286,7 @@ fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<
     };
     let source_lines = split_text(&text);
     // The only place a LinePlan is built. Each line edit adds the lines it
-    // changes, then `rebuild` produces the new lines of this file. A
-    // whole-file replacement returned above and never reaches here.
+    // changes, then `rebuild` produces the new lines of this file.
     let mut plan = LinePlan::new();
     for change in &lines {
         let Some(line) = change.line_edit() else {
