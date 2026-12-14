@@ -272,14 +272,6 @@ pub(crate) fn record_line_edit(
     source_lines: &[String],
     plan: &mut LinePlan,
 ) -> Result<(), String> {
-    if matches!(
-        change.kind(),
-        "identifier-renamed" | "import-moved" | "constant-changed"
-    ) {
-        if let Some(line) = change.line_edit() {
-            return line.rebuild(file, source_lines, plan);
-        }
-    }
     change.apply_content(plan, &ContentChangeContext { file, source_lines })
 }
 

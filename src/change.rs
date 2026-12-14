@@ -400,19 +400,6 @@ pub(crate) trait LineEdit {
     /// `old`, then `new`.
     fn position(&self) -> (usize, usize);
 
-    /// Adds this edit to the file's [`LinePlan`].
-    ///
-    /// A kind that supplies those lines itself leaves this unimplemented.
-    /// [`LinePlan::rebuild`] turns that plan into the file's new lines.
-    fn rebuild(
-        &self,
-        _file: &Path,
-        _source_lines: &[String],
-        _plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        Err("this edit does not rebuild a line".to_string())
-    }
-
     /// Joins `next` onto this edit when the two are one adjacent run.
     fn extend(&mut self, _next: &dyn Change) -> bool {
         false
