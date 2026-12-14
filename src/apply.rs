@@ -266,13 +266,16 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
 }
 
 /// Adds one line edit to one file's plan.
-fn record_line_edit(
+pub(crate) fn record_line_edit(
     change: &dyn Change,
     file: &Path,
     source_lines: &[String],
     plan: &mut LinePlan,
 ) -> Result<(), String> {
-    if change.kind() == "line-modified" {
+    if change.kind() == "line-modified"
+        || change.kind() == "line-removed"
+        || change.kind() == "line-added"
+    {
         return change.apply_content(file, plan);
     }
     let Some(line) = change.line_edit() else {

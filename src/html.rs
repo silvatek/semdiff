@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::apply::LinePlan;
+use crate::apply::{record_line_edit, LinePlan};
 use crate::change::{Change, ChangeLevel, ChangeList};
 use crate::dialect::dialect_for_path;
 use crate::filesystem::{path_inside, FileSystem};
@@ -671,9 +671,7 @@ fn line_plan(changes: &ChangeList, file: &str, lines: &[String]) -> Result<LineP
         if !change.edits_file(file) {
             continue;
         }
-        if let Some(edit) = change.line_edit() {
-            edit.rebuild(path, lines, &mut plan)?;
-        }
+        record_line_edit(change, path, lines, &mut plan)?;
     }
     Ok(plan)
 }
