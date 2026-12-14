@@ -16,8 +16,8 @@ use crate::semdif::{parse_changes, read_document};
 ///
 /// The semdif file is the record of what changed, so the same edits can be replayed
 /// on another copy of that directory. A semdif path of `-` is read from standard
-/// input. `ignore_hash` still applies an added, changed, deleted, renamed, or
-/// moved file when its recorded hash does not match.
+/// input. `ignore_hash` still applies a deleted, renamed, or moved file when
+/// its bytes do not have the recorded hash.
 pub fn apply(
     fs: &dyn FileSystem,
     semdif: &str,
@@ -33,8 +33,6 @@ pub fn apply(
 ///
 /// Unless `ignore_hash` is set, every old hash is checked by reading the file
 /// it names, and two different new hashes for one file abort before any write.
-/// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
-/// file when its recorded hash does not match.
 /// Every change's apply runs next, and then every change is offered as a
 /// content edit. A change may write in its apply, edit content, or do both.
 /// A content edit skips a file whose bytes already match that new hash. A
@@ -50,9 +48,6 @@ pub(crate) fn apply_changes(
         check_hashes(fs, changes, source)?;
     }
     for change in changes {
-        if !ignore_hash {
-            change.check_recorded_hash(fs, source)?;
-        }
         change.apply(fs, source)?;
     }
     let mut applied_content = BTreeSet::new();

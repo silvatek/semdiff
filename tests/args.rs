@@ -261,7 +261,7 @@ changes:
     scope: \".\"
     details:
       path: \"other.txt\"
-      hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      hash: \"38018bc42d71ecc429f52ac65cefc8447db479ddb67eae66deb8d9fe270a497a\"
       contents: \"right only\\n\"
 ",
     )

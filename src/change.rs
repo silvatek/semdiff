@@ -133,14 +133,6 @@ pub(crate) trait Change {
         Ok(())
     }
 
-    /// Confirms the bytes this change writes match its recorded SHA-256.
-    ///
-    /// An added or changed file records that digest. A mismatch is an error,
-    /// so apply leaves the tree unchanged. `--ignore-hash` skips this check.
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        Ok(())
-    }
-
     /// This change edits lines of its file, when it does.
     fn line_edit(&self) -> Option<&dyn LineEdit> {
         None

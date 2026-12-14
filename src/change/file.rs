@@ -225,8 +225,8 @@ impl Change for FileDeleted {
 
 /// A file added to the tree.
 ///
-/// `hash` is the SHA-256 of `contents`. Apply writes the file only when those
-/// bytes have that hash. `--ignore-hash` writes them anyway.
+/// `hash` is the SHA-256 of `contents`. The file is written when those bytes
+/// have that hash.
 pub(crate) struct FileAdded {
     pub(crate) scope: Scope,
     pub(crate) path: String,
@@ -285,12 +285,9 @@ impl Change for FileAdded {
         Some(&self.hash)
     }
 
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, &self.path)?;
-        require_recorded_hash(&path, &self.contents, &self.hash)
-    }
-
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+        let path = path_inside(source, &self.path)?;
+        require_recorded_hash(&path, &self.contents, &self.hash)?;
         fs.write_file(source, &self.path, &self.contents)?;
         Ok(())
     }
@@ -307,9 +304,6 @@ impl AddedFile for FileAdded {
 }
 
 /// Rejects stored bytes that are not the recorded SHA-256.
-///
-/// An addition or a changed file checks the bytes about to be written. A
-/// mismatch leaves the tree unchanged.
 fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<(), String> {
     let actual = sha256_hex(bytes);
     if actual == expected {
@@ -405,9 +399,8 @@ impl Digest for HashCheck {
 
 /// The new bytes of a changed file.
 ///
-/// `hash` is the SHA-256 of those bytes. Apply writes the file only when
-/// the bytes have that hash. `--ignore-hash` writes them anyway. A file
-/// whose edit is recorded as lines does not carry them.
+/// `hash` is the SHA-256 of those bytes. The file is written when they have
+/// that hash. A file whose edit is recorded as lines does not carry them.
 pub(crate) struct FileChanged {
     pub(crate) scope: Scope,
     pub(crate) hash: String,
@@ -456,12 +449,9 @@ impl Change for FileChanged {
         Some(&self.hash)
     }
 
-    fn check_recorded_hash(&self, _fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
-        let path = path_inside(source, self.scope.path())?;
-        require_recorded_hash(&path, &self.contents, &self.hash)
-    }
-
     fn apply(&self, fs: &dyn FileSystem, source: &Path) -> Result<(), String> {
+        let path = path_inside(source, self.scope.path())?;
+        require_recorded_hash(&path, &self.contents, &self.hash)?;
         fs.write_file(source, self.scope.path(), &self.contents)?;
         Ok(())
     }

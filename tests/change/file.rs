@@ -45,7 +45,7 @@ fn deleted(path: &str) -> String {
 /// A `file-added` change for `path`.
 fn added(path: &str) -> String {
     semdif(&format!(
-        "  - type: file-added\n    scope: \".\"\n    details:\n      path: \"{path}\"\n      hash: \"{HASH}\"\n      contents: \"added\\n\"\n"
+        "  - type: file-added\n    scope: \".\"\n    details:\n      path: \"{path}\"\n      hash: \"{ADDED}\"\n      contents: \"added\\n\"\n"
     ))
 }
 
