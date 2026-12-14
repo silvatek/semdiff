@@ -272,16 +272,21 @@ pub(crate) fn record_line_edit(
     source_lines: &[String],
     plan: &mut LinePlan,
 ) -> Result<(), String> {
-    if change.kind() == "line-modified"
-        || change.kind() == "line-removed"
-        || change.kind() == "line-added"
-    {
-        return change.apply_content(file, plan);
+    if matches!(
+        change.kind(),
+        "identifier-renamed"
+            | "import-moved"
+            | "constant-changed"
+            | "expression-changed"
+            | "word-changed"
+            | "whitespace-added"
+            | "whitespace-removed"
+    ) {
+        if let Some(line) = change.line_edit() {
+            return line.rebuild(file, source_lines, plan);
+        }
     }
-    let Some(line) = change.line_edit() else {
-        return Ok(());
-    };
-    line.rebuild(file, source_lines, plan)
+    change.apply_content(file, plan)
 }
 
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
