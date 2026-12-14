@@ -103,10 +103,7 @@ fn check_old_hashes(
     Ok(())
 }
 
-/// The path the file still has.
-///
-/// When `path` is the destination of a move or a rename, the result is the
-/// `from` path. Otherwise the result is `path`.
+/// The path the file still has when the given path is the destination of a move or a rename.
 fn original_path<'a>(path: &'a str, changes: &'a ChangeList) -> &'a str {
     for change in changes {
         if change.relocates_to() != Some(path) {
