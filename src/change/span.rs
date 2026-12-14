@@ -24,8 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    applied_with_its_file, Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit,
-    LinePlan, Scope,
+    Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit, LinePlan, Scope,
 };
 
 use crate::dialect::dialect_for_path;
@@ -36,7 +35,6 @@ use crate::diff::span_changes::constant::{
 use crate::diff::span_changes::identifier::{name_ranges, occurrence_count};
 use crate::diff::span_changes::text_ranges;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
-use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
 use crate::Strings;
 
@@ -160,10 +158,6 @@ impl Change for IdentifierRenamed {
 
     fn content(&self) -> Option<&dyn Content> {
         lines_of(&self.scope).map(|_| self as &dyn Content)
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn identifier_rename(&self) -> Option<IdentifierRename<'_>> {
@@ -507,10 +501,6 @@ impl Change for ImportMoved {
 
     fn content(&self) -> Option<&dyn Content> {
         lines_of(&self.scope).map(|_| self as &dyn Content)
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
@@ -907,10 +897,6 @@ impl Change for ConstantChanged {
         self.spans += 1;
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn edits_file(&self, path: &str) -> bool {
         self.scope.path() == path
     }
@@ -1109,10 +1095,6 @@ impl Change for ExpressionChanged {
 
     fn increment_spans(&mut self) {
         self.spans += 1;
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn edits_file(&self, path: &str) -> bool {
@@ -1332,10 +1314,6 @@ impl Change for WordChanged {
         self.spans += 1;
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn edits_file(&self, path: &str) -> bool {
         self.scope.path() == path
     }
@@ -1515,10 +1493,6 @@ impl Change for WhitespaceAdded {
         Ok(Some(vec![(at, at)]))
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn edits_file(&self, path: &str) -> bool {
         self.place.scope.path() == path
     }
@@ -1667,10 +1641,6 @@ impl Change for WhitespaceRemoved {
             )
         })?;
         Ok(Some(vec![(from, to)]))
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn edits_file(&self, path: &str) -> bool {

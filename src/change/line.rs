@@ -16,13 +16,9 @@ use std::path::Path;
 
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
-use super::{
-    applied_with_its_file, Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock,
-    Scope,
-};
+use super::{Change, ChangeLevel, Content, LineEdit, LinePlan, LineStart, NamedBlock, Scope};
 
 use crate::dialect::BlockCategory;
-use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
 
 /// The line numbers and text shared by a line addition, removal, and modification.
@@ -923,10 +919,6 @@ impl Change for LineAdded {
         Some(self)
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
@@ -1086,10 +1078,6 @@ impl Change for NamedBlockAdded {
         Some(self)
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn lines_added(&self) -> usize {
         line_count(&self.body.text)
     }
@@ -1242,10 +1230,6 @@ impl Change for NamedBlockRemoved {
         Some(self)
     }
 
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
-    }
-
     fn lines_removed(&self) -> usize {
         line_count(&self.body.text)
     }
@@ -1392,10 +1376,6 @@ impl Change for LineRemoved {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn lines_removed(&self) -> usize {
@@ -1552,10 +1532,6 @@ impl Change for LineModified {
 
     fn content(&self) -> Option<&dyn Content> {
         Some(self)
-    }
-
-    fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
     }
 
     fn is_semantic(&self) -> bool {

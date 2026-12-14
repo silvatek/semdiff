@@ -48,12 +48,13 @@ pub(crate) fn apply(
 /// Replays `changes` onto the tree at `source`.
 ///
 /// `ignore_hash` still applies an added, changed, deleted, renamed, or moved
-/// file when its recorded hash does not match. A file-changed or file-added
-/// record is applied before a content edit, and its apply writes the bytes it
-/// stores. A content edit skips a file whose bytes already match that new
-/// hash. A path-scoped identifier rename is the name change, and it is left
-/// alone on that file. Two different new hashes for one file abort, and the
-/// file is left unchanged. `--ignore-hash` skips that check.
+/// file when its recorded hash does not match. Every change's apply runs
+/// first, and then every change is offered as a content edit. A change may
+/// write in its apply, edit content, or do both. A content edit skips a file
+/// whose bytes already match that new hash. A path-scoped identifier rename
+/// is the name change, and it is left alone on that file. Two different new
+/// hashes for one file abort, and the file is left unchanged. `--ignore-hash`
+/// skips that check.
 pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
@@ -64,26 +65,16 @@ pub(crate) fn apply_changes(
         reject_conflicting_hashes(changes, source)?;
     }
     for change in changes {
-        if is_content_edit(change) {
-            continue;
+        if !ignore_hash {
+            change.check_recorded_hash(fs, source)?;
         }
-        apply_change(fs, source, change, ignore_hash)?;
+        change.apply(fs, source)?;
     }
     let mut applied_content = BTreeSet::new();
     for change in changes {
-        if !is_content_edit(change) {
-            continue;
-        }
         apply_content_change(fs, source, change, changes, &mut applied_content)?;
     }
     Ok(())
-}
-
-/// A line edit, a hash check, or a path-scoped identifier rename.
-///
-/// A path-scoped identifier rename is the name change.
-fn is_content_edit(change: &dyn Change) -> bool {
-    change.content().is_some() || change.directory_scope().is_some()
 }
 
 /// Stops before any write when one file records two different new hashes.
@@ -184,23 +175,6 @@ fn apply_file(
         }
     }
     apply_content(fs, source, path, &batch)
-}
-
-/// Writes one change that is not a content edit.
-///
-/// The change's apply writes that change. `ignore_hash` still applies an
-/// added, changed, deleted, renamed, or moved file when its recorded hash
-/// does not match.
-fn apply_change(
-    fs: &dyn FileSystem,
-    source: &Path,
-    change: &dyn Change,
-    ignore_hash: bool,
-) -> Result<(), String> {
-    if !ignore_hash {
-        change.check_recorded_hash(fs, source)?;
-    }
-    change.apply(fs, source)
 }
 
 /// Checks one changed file, builds its new bytes, and writes them when the hashes match.

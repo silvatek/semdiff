@@ -117,10 +117,11 @@ pub(crate) trait Change {
 
     /// Replays this change on its own.
     ///
-    /// A content edit is replayed with the other edits of its file, so the
-    /// default reports that instead of changing anything.
+    /// The default changes nothing. A change that writes on its own overrides
+    /// this. A content edit is replayed with the other edits of its file, and
+    /// a change may do both.
     fn apply(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
-        applied_with_its_file(self.kind())
+        Ok(())
     }
 
     /// Confirms a recorded hash before [`Change::apply`].
@@ -698,8 +699,4 @@ fn substituted_lines(
         replaced.insert(line, text);
     }
     Ok(replaced)
-}
-
-pub(super) fn applied_with_its_file(kind: &str) -> Result<(), String> {
-    Err(format!("{kind} is applied with its file"))
 }
