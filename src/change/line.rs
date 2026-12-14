@@ -12,12 +12,12 @@
 //! `named-block-removed`. Each record carries that block's name. Annotation
 //! lines directly above the block are part of its text.
 
-use std::path::Path;
-
 use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
-use super::{Change, ChangeLevel, Content, LineEdit, LineStart, NamedBlock, Scope};
+use super::{
+    Change, ChangeLevel, Content, ContentChangeContext, LineEdit, LineStart, NamedBlock, Scope,
+};
 
 use crate::dialect::BlockCategory;
 use crate::semdif::SemdifFields;
@@ -928,8 +928,12 @@ impl Change for LineAdded {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
-        plan.insert(file, self.body.old, self.body.new, &self.body.text)
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        plan.insert(context.file, self.body.old, self.body.new, &self.body.text)
     }
 }
 
@@ -1085,8 +1089,12 @@ impl Change for NamedBlockAdded {
         })
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
-        plan.insert(file, self.body.old, self.body.new, &self.body.text)
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        plan.insert(context.file, self.body.old, self.body.new, &self.body.text)
     }
 }
 
@@ -1232,14 +1240,20 @@ impl Change for NamedBlockRemoved {
         })
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let old_end = self
-            .body
-            .old
-            .checked_add(count - 1)
-            .ok_or_else(|| format!("line {} is outside {}", self.body.old, file.display()))?;
-        plan.remove_range(file, self.body.old, old_end)
+        let old_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+            format!(
+                "line {} is outside {}",
+                self.body.old,
+                context.file.display()
+            )
+        })?;
+        plan.remove_range(context.file, self.body.old, old_end)
     }
 }
 
@@ -1372,14 +1386,20 @@ impl Change for LineRemoved {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let old_end = self
-            .body
-            .old
-            .checked_add(count - 1)
-            .ok_or_else(|| format!("line {} is outside {}", self.body.old, file.display()))?;
-        plan.remove_range(file, self.body.old, old_end)
+        let old_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+            format!(
+                "line {} is outside {}",
+                self.body.old,
+                context.file.display()
+            )
+        })?;
+        plan.remove_range(context.file, self.body.old, old_end)
     }
 }
 
@@ -1519,13 +1539,20 @@ impl Change for LineModified {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
         for (offset, line) in self.body.text.split('\n').enumerate() {
-            let line_no =
-                self.body.old.checked_add(offset).ok_or_else(|| {
-                    format!("line {} is outside {}", self.body.old, file.display())
-                })?;
-            plan.replace(file, line_no, line.to_string())?;
+            let line_no = self.body.old.checked_add(offset).ok_or_else(|| {
+                format!(
+                    "line {} is outside {}",
+                    self.body.old,
+                    context.file.display()
+                )
+            })?;
+            plan.replace(context.file, line_no, line.to_string())?;
         }
         Ok(())
     }
@@ -1574,7 +1601,7 @@ impl LineEdit for LineModified {
 mod tests {
     use std::path::Path;
 
-    use super::super::{Change, ChangeList, Scope, SourceText};
+    use super::super::{Change, ChangeList, ContentChangeContext, Scope, SourceText};
     use super::{
         merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
         LineRemoved,
@@ -2978,7 +3005,15 @@ mod tests {
         let file = Path::new("src/main.rs");
         let source: Vec<String> = lines.iter().copied().map(str::to_string).collect();
         let mut plan = LinePlan::new();
-        change.apply_content(file, &mut plan).expect("content");
+        change
+            .apply_content(
+                &mut plan,
+                &ContentChangeContext {
+                    file,
+                    source_lines: &[],
+                },
+            )
+            .expect("content");
         for line_no in 1..=lines.len() {
             assert_eq!(
                 plan.changes_line(line_no),
@@ -3036,7 +3071,13 @@ mod tests {
             false,
             false,
         )
-        .apply_content(file, &mut plan)
+        .apply_content(
+            &mut plan,
+            &ContentChangeContext {
+                file,
+                source_lines: &[],
+            },
+        )
         .expect("first");
         LineModified::new(
             Scope::file("note.txt"),
@@ -3046,7 +3087,13 @@ mod tests {
             false,
             false,
         )
-        .apply_content(file, &mut plan)
+        .apply_content(
+            &mut plan,
+            &ContentChangeContext {
+                file,
+                source_lines: &[],
+            },
+        )
         .expect("last");
 
         assert!(plan.changes_line(1));
@@ -3095,10 +3142,22 @@ mod tests {
         let file = Path::new("/tmp/work/src/main.rs");
         let mut plan = LinePlan::new();
         modified_at(2, 2, "alpha\nbeta")
-            .apply_content(file, &mut plan)
+            .apply_content(
+                &mut plan,
+                &ContentChangeContext {
+                    file,
+                    source_lines: &[],
+                },
+            )
             .expect("run");
         let error = modified_at(3, 3, "other")
-            .apply_content(file, &mut plan)
+            .apply_content(
+                &mut plan,
+                &ContentChangeContext {
+                    file,
+                    source_lines: &[],
+                },
+            )
             .expect_err("overlap");
         assert!(
             error.contains("line 3 is modified more than once in /tmp/work/src/main.rs"),
@@ -3117,7 +3176,13 @@ mod tests {
             false,
         );
         let error = change
-            .apply_content(Path::new("src/main.rs"), &mut LinePlan::new())
+            .apply_content(
+                &mut LinePlan::new(),
+                &ContentChangeContext {
+                    file: Path::new("src/main.rs"),
+                    source_lines: &[],
+                },
+            )
             .expect_err("overflow");
         let line = usize::MAX;
         assert!(

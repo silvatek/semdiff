@@ -23,7 +23,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{Change, ChangeLevel, Content, IdentifierRename, ImportMove, LineEdit, Scope};
+use super::{
+    Change, ChangeLevel, Content, ContentChangeContext, IdentifierRename, ImportMove, LineEdit,
+    Scope,
+};
 
 use crate::apply::LinePlan;
 use crate::dialect::dialect_for_path;
@@ -1645,6 +1648,23 @@ impl Change for WhitespaceRemoved {
     fn edits_file(&self, path: &str) -> bool {
         self.place.scope.path() == path
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        let (line_no, line) = self.place.line(context.file, context.source_lines)?;
+        let (from, to) = removed_bytes(line, self.place.start, self.count).map_err(|reason| {
+            whitespace_error(
+                "remove whitespace",
+                line_no,
+                &context.file.display().to_string(),
+                reason,
+            )
+        })?;
+        plan.substitute(context.file, line_no, from, to, String::new())
+    }
 }
 
 impl Content for WhitespaceRemoved {
@@ -1656,24 +1676,6 @@ impl Content for WhitespaceRemoved {
 impl LineEdit for WhitespaceRemoved {
     fn position(&self) -> (usize, usize) {
         (self.place.scope.start(), self.place.new_line)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let (line_no, line) = self.place.line(file, source_lines)?;
-        let (from, to) = removed_bytes(line, self.place.start, self.count).map_err(|reason| {
-            whitespace_error(
-                "remove whitespace",
-                line_no,
-                &file.display().to_string(),
-                reason,
-            )
-        })?;
-        plan.substitute(file, line_no, from, to, String::new())
     }
 }
 

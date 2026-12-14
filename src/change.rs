@@ -59,6 +59,12 @@ pub(crate) enum ChangeLevel {
     Span,
 }
 
+/// One file and its lines before an edit of those lines.
+pub(crate) struct ContentChangeContext<'a> {
+    pub(crate) file: &'a Path,
+    pub(crate) source_lines: &'a [String],
+}
+
 /// What every change has.
 ///
 /// A list of changes holds `Box<dyn Change>`, so a rename, a line edit, and a
@@ -119,7 +125,11 @@ pub(crate) trait Change {
     }
 
     /// Records this change for one file's new lines.
-    fn apply_content(&self, _file: &Path, _plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        _plan: &mut LinePlan,
+        _context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
         Ok(())
     }
 
