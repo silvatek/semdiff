@@ -63,10 +63,9 @@ pub(crate) struct Differences {
 /// Adjacent removed, added, or modified lines that remain then become one
 /// record when every line in the run is a comment, or none of them is.
 /// Identifier renames of one name then join across files when the directory
-/// that covers them has no other occurrence of that name. A word change of
-/// that same old text and new text counts as one of those renames. Import
-/// moves of one import join the same way, when every import of that name in
-/// the directory is already one of those moves. Each paired line is classified
+/// that covers them has no other occurrence of that name. Import moves of one
+/// import join the same way, when every import of that name in the directory
+/// is already one of those moves. Each paired line is classified
 /// from its changed spans.
 pub(crate) fn find_differences(
     fs: &dyn FileSystem,

@@ -17,8 +17,7 @@ use super::{Annotation, BlockCategory, Dialect, KeywordQualifier, NamedBlockKeyw
 /// implementation. A `fn` inside `impl` or `trait` is a method. A `fn` inside
 /// another `fn` is a function. An annotation line opens with `#[` and closes
 /// with `]` on that line. `#![` is an inner attribute and is not one. The
-/// boolean constants are `true` and `false`. `use` introduces an import, and
-/// the path is the text after `use`.
+/// boolean constants are `true` and `false`. `use` introduces an import.
 pub(crate) static RUST: Dialect = Dialect {
     extensions: &[".rs"],
     block_prefixes: &["pub", "async", "unsafe", "const"],

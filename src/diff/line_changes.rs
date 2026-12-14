@@ -54,10 +54,8 @@ pub(crate) fn text_line_changes(
 /// characters: `start` is where the text starts and `end` is the character
 /// just past it. Renames of one name in
 /// that file become `path:start-end` when every occurrence of the old name
-/// between them is one of those renames. A word change whose original text
-/// and updated text are that old name and new name counts as one of them.
-/// The merged run does not record `new`. A word with no rename of that text
-/// stays a word change. Import moves of one import join the same way.
+/// between them is one of those renames. The merged run does not record
+/// `new`. Import moves of one import join the same way.
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
 /// file from the old positions, so that order is for reading.

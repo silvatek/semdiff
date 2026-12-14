@@ -116,7 +116,6 @@ fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
     }
 }
 
-/// Rejects an addition whose `lines` is not the count of lines in `text`.
 fn require_added_lines(
     lines: isize,
     text: &str,
@@ -129,10 +128,7 @@ fn require_added_lines(
     Ok(())
 }
 
-/// Rejects a removal whose `lines` is not the negative count of lines in `text`.
-///
-/// `lines` of `-1` removes one line. `-2` removes two. The old line plus that
-/// count has to stay a line number.
+/// The old line plus the removed line count has to stay a line number.
 fn require_removed_lines(
     lines: isize,
     old: usize,
@@ -154,10 +150,6 @@ fn require_removed_lines(
     Ok(())
 }
 
-/// Rejects a modification whose `lines` is not zero.
-///
-/// The text holds the replacement lines. Several updated lines are still `+0`,
-/// because a modification does not change how many lines the file has.
 fn require_modified_lines(lines: isize, fields: &SemdifFields) -> Result<(), String> {
     if lines != 0 {
         return Err(invalid_lines("line-modified", fields));
@@ -176,11 +168,10 @@ fn line_start(body: &LineBody) -> LineStart {
 ///
 /// A run of line edits in one scope becomes one change when every line is a
 /// comment, or none of them is. Removals follow one another on the old side
-/// and share the new line that follows them, so `lines` is `-1` or `-2`.
-/// Additions share an insertion point and follow one another on the new side,
-/// so `lines` is `+1` or `+2`. Modifications follow one another on both sides.
-/// They do not change the line count, so `lines` stays `+0`. The merged change
-/// keeps the first line number. Its text keeps every line, joined by a newline.
+/// and share the new line that follows them. Additions share an insertion
+/// point and follow one another on the new side. Modifications follow one
+/// another on both sides. The merged change keeps the first line number. Its
+/// text keeps every line, joined by a newline.
 /// A comment stays apart from a neighboring line that is not a comment. A
 /// whitespace edit stays apart from a line that is not whitespace. A span
 /// change stays its own change.
@@ -856,7 +847,7 @@ impl LineAdded {
     /// The added lines recorded in a semdif.
     ///
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details. `lines` counts the lines in `text`.
+    /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let old = fields.get_line("old", "line-added")?;
         let lines = fields.get_lines("lines", "line-added")?;
@@ -1015,8 +1006,8 @@ impl NamedBlockAdded {
     /// The added block recorded in a semdif.
     ///
     /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
-    /// details. `lines` counts the lines in `text`. `category` is a kind of
-    /// block every dialect shares, and `name` is not empty.
+    /// details. `category` is a kind of block every dialect shares, and `name`
+    /// is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let old = fields.get_line("old", "named-block-added")?;
         let lines = fields.get_lines("lines", "named-block-added")?;
@@ -1166,8 +1157,8 @@ impl NamedBlockRemoved {
     /// The removed block recorded in a semdif.
     ///
     /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
-    /// details. `lines` is the negative count of lines in `text`. `category`
-    /// is a kind of block every dialect shares, and `name` is not empty.
+    /// details. `category` is a kind of block every dialect shares, and `name`
+    /// is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let old = fields.get_line("old", "named-block-removed")?;
         let lines = fields.get_lines("lines", "named-block-removed")?;
@@ -1314,7 +1305,7 @@ impl LineRemoved {
     /// The removed lines recorded in a semdif.
     ///
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details. `lines` is the negative count of lines in `text`.
+    /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let old = fields.get_line("old", "line-removed")?;
         let lines = fields.get_lines("lines", "line-removed")?;
@@ -1470,8 +1461,7 @@ impl LineModified {
     /// The modified lines recorded in a semdif.
     ///
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details. `lines` is `+0`, because the edit does not change
-    /// how many lines the file has.
+    /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let old = fields.get_line("old", "line-modified")?;
         let lines = fields.get_lines("lines", "line-modified")?;

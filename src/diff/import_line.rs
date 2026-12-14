@@ -82,7 +82,6 @@ fn located_import<'a>(dialect: &Dialect, line: &'a str) -> Option<LocatedImport<
     }
 }
 
-/// The path after the keyword, without a trailing semicolon.
 fn remainder_path<'a>(
     line: &'a str,
     after_keyword: usize,
@@ -102,7 +101,6 @@ fn remainder_path<'a>(
     })
 }
 
-/// The module before `import` when the keyword is `from`, otherwise the remainder.
 fn module_path<'a>(
     characters: &IdentifierCharacters,
     keyword: &str,
@@ -129,7 +127,6 @@ fn module_path<'a>(
     })
 }
 
-/// The text inside the first `"` `"` or `<` `>` after the keyword.
 fn delimited_path<'a>(
     line: &'a str,
     after_keyword: usize,
@@ -172,8 +169,6 @@ fn delimited_path<'a>(
     })
 }
 
-/// The quoted string after the first `from` that introduces one.
-///
 /// A binding named `from` is skipped, because the path follows the keyword.
 fn string_after_from<'a>(
     dialect: &Dialect,

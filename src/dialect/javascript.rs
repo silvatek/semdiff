@@ -25,8 +25,7 @@ const IDENTIFIER_CONTINUE: &str =
 /// and `catch` stay line edits. A decorator line opens with `@` and runs to
 /// the end of the line. A generator written `function*`, and other text above
 /// the keyword, stay line edits. The boolean constants are `true` and
-/// `false`. `import` introduces an import. The path is the quoted string
-/// after `from`, and the bindings stay on the line.
+/// `false`. `import` introduces an import.
 pub(crate) static JAVASCRIPT: Dialect = Dialect {
     extensions: &[".js"],
     identifier_characters: IdentifierCharacters {

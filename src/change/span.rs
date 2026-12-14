@@ -11,10 +11,8 @@
 //! rename is the first span change. An import move uses the same scope. A
 //! constant, an expression, a word, and a whitespace span name one old line.
 //! A word change records one word that cannot be an identifier, and whether
-//! that word sits in a string or a comment. A word whose original text and
-//! updated text are a rename's old name and new name joins that rename when
-//! the renames are merged. A word with no such rename stays a word change. A
-//! rename or an import move of one name across files drops the line numbers
+//! that word sits in a string or a comment. A rename or an import move of one
+//! name across files drops the line numbers
 //! and names the directory that covers those files. A whitespace addition
 //! records the inserted spaces and tabs. A whitespace removal records how
 //! many characters were deleted. A later conversion between tabs and spaces
@@ -1993,13 +1991,11 @@ fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
 
 /// Merges identifier renames of one name in one file.
 ///
-/// Every rename with the same old name and new name is a candidate. A word
-/// change whose original text and updated text are that old name and new name
-/// is a candidate too. Finding those candidates does not require the lines to
-/// be adjacent. A candidate merges with the next candidate of that name when
-/// every occurrence of the old name between them is already one of those
-/// candidates. The merged scope is `file` tightened to the lines the run
-/// covers. A run that holds no rename stays as separate word changes.
+/// Every rename with the same old name and new name is a candidate. Finding
+/// those candidates does not require the lines to be adjacent. A candidate
+/// merges with the next candidate of that name when every occurrence of the
+/// old name between them is already one of those candidates. The merged scope
+/// is `file` tightened to the lines the run covers.
 pub(crate) fn merge_identifier_spans(
     file: &Scope,
     old_lines: &[String],
@@ -2015,10 +2011,6 @@ pub(crate) fn merge_identifier_spans(
     )
 }
 
-/// One identifier rename, or a word change of that rename's old and new text.
-///
-/// A rename is an anchor: the merged record is a rename. A word can join that
-/// run. A word with no rename of its text is not an anchor, so it stays.
 fn identifier_line_move(change: &dyn Change) -> Option<MoveKey> {
     if let Some(rename) = change.identifier_rename() {
         return Some(MoveKey {
@@ -2083,10 +2075,6 @@ pub(crate) fn merge_import_spans(
 }
 
 /// One rename, import move, or matching word taken from the change list.
-///
-/// `anchor` is set when this change is the record the merge writes. A word
-/// change of the same text has it clear. The word can join a run, and a run
-/// with no anchor is left unchanged.
 struct MoveKey {
     oldname: String,
     newname: String,
@@ -2192,9 +2180,6 @@ struct Candidate {
 }
 
 /// A run of moves of one name that can share a scope.
-///
-/// `anchor` is set when the run holds the record the merge writes. A run of
-/// only word changes has it clear and is left unchanged.
 struct Run {
     first: usize,
     start: usize,
@@ -2254,13 +2239,11 @@ pub(crate) struct SourceText {
 /// Merges identifier renames of one name across files.
 ///
 /// Renames inside one file are already merged. Every remaining rename with the
-/// same old name and new name is a candidate, in path order. A word change
-/// whose original text and updated text are that old name and new name is a
-/// candidate too. Finding those candidates does not require the files to be
-/// adjacent. A candidate joins the next candidate when every occurrence of the
-/// old name in the directory that covers both is already one of those
-/// candidates. The merged scope is that directory, with no line numbers. A
-/// run that holds no rename stays as separate word changes.
+/// same old name and new name is a candidate, in path order. Finding those
+/// candidates does not require the files to be adjacent. A candidate joins the
+/// next candidate when every occurrence of the old name in the directory that
+/// covers both is already one of those candidates. The merged scope is that
+/// directory, with no line numbers.
 pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super::ChangeList) {
     merge_file_moves(
         sources,
@@ -2277,10 +2260,6 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
     );
 }
 
-/// One identifier rename in a file, or a word change of that rename's text.
-///
-/// A rename is an anchor: the merged record is a directory rename. A word can
-/// join that run. A word with no rename of its text is not an anchor, so it stays.
 fn identifier_file_move(change: &dyn Change) -> Option<FileMoveKey> {
     if let Some(rename) = change.identifier_rename() {
         return Some(FileMoveKey {
@@ -2336,10 +2315,6 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
 }
 
 /// One rename, import move, or matching word in a file, taken from the change list.
-///
-/// `anchor` is set when this change is the record the merge writes. A word
-/// change of the same text has it clear. The word can join a run, and a run
-/// with no anchor is left unchanged.
 struct FileMoveKey {
     file: String,
     oldname: String,
@@ -2464,8 +2439,6 @@ fn shift_past(index: &mut usize, removed: &[usize]) {
 }
 
 /// One rename, import move, or matching word in a file.
-///
-/// `anchor` is set when this change is the record the merge writes.
 struct FileCandidate {
     index: usize,
     file: String,
@@ -2475,9 +2448,6 @@ struct FileCandidate {
 }
 
 /// A run of moves of one name that can share a directory scope.
-///
-/// `anchor` is set when the run holds the record the merge writes. A run of
-/// only word changes has it clear and is left unchanged.
 struct FileRun {
     first: usize,
     directory: String,
