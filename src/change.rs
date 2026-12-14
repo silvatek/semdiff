@@ -125,7 +125,6 @@ pub(crate) trait Change {
     ///
     /// The default supplies nothing. A content edit overrides this. A file or
     /// directory change writes the tree with [`Change::apply`] instead.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn apply_content(&self, _file: &Path, _plan: &mut LinePlan) -> Result<(), String> {
         Ok(())
     }
