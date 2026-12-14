@@ -28,7 +28,7 @@ pub(crate) enum ScopeKind {
         start: usize,
         end: usize,
     },
-    /// The scope of a change is one Span.
+    /// The scope of a change is one [`Span`](crate::diff::span_changes::Span).
     ///
     /// It is used when the line alone does not say which change.
     Span {
