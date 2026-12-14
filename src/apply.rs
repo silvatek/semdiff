@@ -280,13 +280,12 @@ pub(crate) fn record_line_edit(
             | "expression-changed"
             | "word-changed"
             | "whitespace-added"
-            | "whitespace-removed"
     ) {
         if let Some(line) = change.line_edit() {
             return line.rebuild(file, source_lines, plan);
         }
     }
-    change.apply_content(file, plan)
+    change.apply_content(file, source_lines, plan)
 }
 
 fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {

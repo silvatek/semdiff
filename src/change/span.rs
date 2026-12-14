@@ -1645,20 +1645,8 @@ impl Change for WhitespaceRemoved {
     fn edits_file(&self, path: &str) -> bool {
         self.place.scope.path() == path
     }
-}
 
-impl Content for WhitespaceRemoved {
-    fn file(&self) -> &str {
-        self.place.scope.path()
-    }
-}
-
-impl LineEdit for WhitespaceRemoved {
-    fn position(&self) -> (usize, usize) {
-        (self.place.scope.start(), self.place.new_line)
-    }
-
-    fn rebuild(
+    fn apply_content(
         &self,
         file: &Path,
         source_lines: &[String],
@@ -1674,6 +1662,18 @@ impl LineEdit for WhitespaceRemoved {
             )
         })?;
         plan.substitute(file, line_no, from, to, String::new())
+    }
+}
+
+impl Content for WhitespaceRemoved {
+    fn file(&self) -> &str {
+        self.place.scope.path()
+    }
+}
+
+impl LineEdit for WhitespaceRemoved {
+    fn position(&self) -> (usize, usize) {
+        (self.place.scope.start(), self.place.new_line)
     }
 }
 

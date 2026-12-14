@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use crate::apply::LinePlan;
+use crate::apply::{record_line_edit, LinePlan};
 use crate::change::{
     disambiguate_line, Change, ChangeList, ConstantChanged, ExpressionChanged, IdentifierRenamed,
     ImportMoved, LineModified, Scope, WhitespaceAdded, WhitespaceRemoved, WordChanged,
@@ -74,10 +74,10 @@ fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_t
     let mut plan = LinePlan::new();
     let file = Path::new(scope.path());
     for change in changes {
-        let Some(edit) = change.line_edit() else {
+        if change.line_edit().is_none() {
             return false;
-        };
-        if edit.rebuild(file, &lines, &mut plan).is_err() {
+        }
+        if record_line_edit(change, file, &lines, &mut plan).is_err() {
             return false;
         }
     }

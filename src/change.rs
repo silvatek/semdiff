@@ -119,7 +119,14 @@ pub(crate) trait Change {
     }
 
     /// Records this change for one file's new lines.
-    fn apply_content(&self, _file: &Path, _plan: &mut LinePlan) -> Result<(), String> {
+    ///
+    /// `source_lines` are that file's lines before the edit.
+    fn apply_content(
+        &self,
+        _file: &Path,
+        _source_lines: &[String],
+        _plan: &mut LinePlan,
+    ) -> Result<(), String> {
         Ok(())
     }
 

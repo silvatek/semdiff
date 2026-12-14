@@ -928,7 +928,12 @@ impl Change for LineAdded {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        file: &Path,
+        _source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
         plan.insert(file, self.body.old, self.body.new, &self.body.text)
     }
 }
@@ -1085,7 +1090,12 @@ impl Change for NamedBlockAdded {
         })
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        file: &Path,
+        _source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
         plan.insert(file, self.body.old, self.body.new, &self.body.text)
     }
 }
@@ -1232,7 +1242,12 @@ impl Change for NamedBlockRemoved {
         })
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        file: &Path,
+        _source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
         let count = line_count(&self.body.text);
         let old_end = self
             .body
@@ -1372,7 +1387,12 @@ impl Change for LineRemoved {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        file: &Path,
+        _source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
         let count = line_count(&self.body.text);
         let old_end = self
             .body
@@ -1519,7 +1539,12 @@ impl Change for LineModified {
         self.body.is_comment || self.body.is_whitespace
     }
 
-    fn apply_content(&self, file: &Path, plan: &mut LinePlan) -> Result<(), String> {
+    fn apply_content(
+        &self,
+        file: &Path,
+        _source_lines: &[String],
+        plan: &mut LinePlan,
+    ) -> Result<(), String> {
         for (offset, line) in self.body.text.split('\n').enumerate() {
             let line_no =
                 self.body.old.checked_add(offset).ok_or_else(|| {
@@ -2978,7 +3003,7 @@ mod tests {
         let file = Path::new("src/main.rs");
         let source: Vec<String> = lines.iter().copied().map(str::to_string).collect();
         let mut plan = LinePlan::new();
-        change.apply_content(file, &mut plan).expect("content");
+        change.apply_content(file, &[], &mut plan).expect("content");
         for line_no in 1..=lines.len() {
             assert_eq!(
                 plan.changes_line(line_no),
@@ -3036,7 +3061,7 @@ mod tests {
             false,
             false,
         )
-        .apply_content(file, &mut plan)
+        .apply_content(file, &[], &mut plan)
         .expect("first");
         LineModified::new(
             Scope::file("note.txt"),
@@ -3046,7 +3071,7 @@ mod tests {
             false,
             false,
         )
-        .apply_content(file, &mut plan)
+        .apply_content(file, &[], &mut plan)
         .expect("last");
 
         assert!(plan.changes_line(1));
@@ -3095,10 +3120,10 @@ mod tests {
         let file = Path::new("/tmp/work/src/main.rs");
         let mut plan = LinePlan::new();
         modified_at(2, 2, "alpha\nbeta")
-            .apply_content(file, &mut plan)
+            .apply_content(file, &[], &mut plan)
             .expect("run");
         let error = modified_at(3, 3, "other")
-            .apply_content(file, &mut plan)
+            .apply_content(file, &[], &mut plan)
             .expect_err("overlap");
         assert!(
             error.contains("line 3 is modified more than once in /tmp/work/src/main.rs"),
@@ -3117,7 +3142,7 @@ mod tests {
             false,
         );
         let error = change
-            .apply_content(Path::new("src/main.rs"), &mut LinePlan::new())
+            .apply_content(Path::new("src/main.rs"), &[], &mut LinePlan::new())
             .expect_err("overflow");
         let line = usize::MAX;
         assert!(
