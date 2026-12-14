@@ -279,7 +279,6 @@ pub(crate) fn record_line_edit(
             | "constant-changed"
             | "expression-changed"
             | "word-changed"
-            | "whitespace-added"
     ) {
         if let Some(line) = change.line_edit() {
             return line.rebuild(file, source_lines, plan);

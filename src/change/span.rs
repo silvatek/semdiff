@@ -1498,6 +1498,31 @@ impl Change for WhitespaceAdded {
     fn edits_file(&self, path: &str) -> bool {
         self.place.scope.path() == path
     }
+
+    fn apply_content(
+        &self,
+        plan: &mut LinePlan,
+        context: &ContentChangeContext<'_>,
+    ) -> Result<(), String> {
+        let (line_no, line) = self.place.line(context.file, context.source_lines)?;
+        if self.text.is_empty() || !only_ascii_blank(&self.text) {
+            return Err(whitespace_error(
+                "add whitespace",
+                line_no,
+                &context.file.display().to_string(),
+                "the text is not spaces or tabs",
+            ));
+        }
+        let at = character_index(line, self.place.start).ok_or_else(|| {
+            whitespace_error(
+                "add whitespace",
+                line_no,
+                &context.file.display().to_string(),
+                "the position is outside the line",
+            )
+        })?;
+        plan.substitute(context.file, line_no, at, at, self.text.clone())
+    }
 }
 
 impl Content for WhitespaceAdded {
@@ -1509,32 +1534,6 @@ impl Content for WhitespaceAdded {
 impl LineEdit for WhitespaceAdded {
     fn position(&self) -> (usize, usize) {
         (self.place.scope.start(), self.place.new_line)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let (line_no, line) = self.place.line(file, source_lines)?;
-        if self.text.is_empty() || !only_ascii_blank(&self.text) {
-            return Err(whitespace_error(
-                "add whitespace",
-                line_no,
-                &file.display().to_string(),
-                "the text is not spaces or tabs",
-            ));
-        }
-        let at = character_index(line, self.place.start).ok_or_else(|| {
-            whitespace_error(
-                "add whitespace",
-                line_no,
-                &file.display().to_string(),
-                "the position is outside the line",
-            )
-        })?;
-        plan.substitute(file, line_no, at, at, self.text.clone())
     }
 }
 
