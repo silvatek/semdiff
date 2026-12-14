@@ -124,12 +124,10 @@ pub(crate) trait Change {
         Ok(())
     }
 
-    /// Confirms a recorded hash before [`Change::apply`].
+    /// Confirms the bytes this change writes match its recorded SHA-256.
     ///
-    /// An added, deleted, renamed, moved, or changed file records the SHA-256
-    /// of its bytes. A mismatch is an error, so apply leaves the tree
-    /// unchanged. A change with no hash succeeds. `--ignore-hash` skips this
-    /// check and applies the change anyway.
+    /// An added or changed file records that digest. A mismatch is an error,
+    /// so apply leaves the tree unchanged. `--ignore-hash` skips this check.
     fn check_recorded_hash(&self, _fs: &dyn FileSystem, _source: &Path) -> Result<(), String> {
         Ok(())
     }
@@ -156,6 +154,21 @@ pub(crate) trait Change {
 
     /// The SHA-256 the file has after this change, when the record stores one.
     fn updated_hash(&self) -> Option<&str> {
+        None
+    }
+
+    /// The path stored as the old file.
+    fn original_path(&self) -> Option<&str> {
+        None
+    }
+
+    /// The old hash stored with that path.
+    fn original_hash(&self) -> Option<&str> {
+        None
+    }
+
+    /// The path this change gives the file, when the path changes.
+    fn relocates_to(&self) -> Option<&str> {
         None
     }
 
@@ -354,8 +367,8 @@ pub(crate) struct ImportMove<'a> {
 
 /// A change applied with the other edits of one file.
 ///
-/// Apply groups these by [`Content::file`], checks the old hash, builds the
-/// new bytes, checks the new hash, and writes the file once. For a line
+/// Apply groups these by [`Content::file`], builds the new bytes, checks the
+/// new hash, and writes the file once. For a line
 /// change, that file is the change's scope. For a span change, the scope names
 /// the old lines and the file is their path. A rename whose scope is a
 /// directory joins the batch of each file it covers.
