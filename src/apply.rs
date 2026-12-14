@@ -266,7 +266,7 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
 }
 
 /// Adds one line edit to one file's plan.
-fn record_line_edit(
+pub(crate) fn record_line_edit(
     change: &dyn Change,
     file: &Path,
     source_lines: &[String],

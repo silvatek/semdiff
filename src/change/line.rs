@@ -969,15 +969,6 @@ impl LineEdit for LineAdded {
         let new_len = line_count(&self.body.text);
         extend_following(self, 0, new_len, next)
     }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        _source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        plan.insert(file, self.body.old, self.body.new, &self.body.text)
-    }
 }
 
 /// A line addition that opens a named block.
@@ -1438,21 +1429,6 @@ impl LineEdit for LineRemoved {
         let old_len = line_count(&self.body.text);
         extend_following(self, old_len, 0, next)
     }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        _source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        let count = line_count(&self.body.text);
-        let old_end = self
-            .body
-            .old
-            .checked_add(count - 1)
-            .ok_or_else(|| format!("line {} is outside {}", self.body.old, file.display()))?;
-        plan.remove_range(file, self.body.old, old_end)
-    }
 }
 
 pub(crate) struct LineModified {
@@ -1600,22 +1576,6 @@ impl LineEdit for LineModified {
     fn extend(&mut self, next: &dyn Change) -> bool {
         let count = line_count(&self.body.text);
         extend_following(self, count, count, next)
-    }
-
-    fn rebuild(
-        &self,
-        file: &Path,
-        _source_lines: &[String],
-        plan: &mut LinePlan,
-    ) -> Result<(), String> {
-        for (offset, line) in self.body.text.split('\n').enumerate() {
-            let line_no =
-                self.body.old.checked_add(offset).ok_or_else(|| {
-                    format!("line {} is outside {}", self.body.old, file.display())
-                })?;
-            plan.replace(file, line_no, line.to_string())?;
-        }
-        Ok(())
     }
 }
 
