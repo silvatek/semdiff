@@ -403,7 +403,8 @@ mod tests {
         }
         fs.write(file, old.as_bytes()).unwrap();
         let document = crate::semdif::document(changes);
-        crate::apply::apply_document(&fs, &document, Path::new("."), false).expect("apply");
+        let parsed = crate::semdif::parse_changes(&document).expect("parse");
+        crate::apply::apply_document(&fs, &parsed, Path::new("."), false).expect("apply");
         String::from_utf8(fs.read(file).unwrap()).expect("utf-8")
     }
 
