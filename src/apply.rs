@@ -35,7 +35,7 @@ pub(crate) fn apply(
             return ExitCode::from(1);
         }
     };
-    match apply_document(fs, &changes, Path::new(source), ignore_hash) {
+    match apply_changes(fs, &changes, Path::new(source), ignore_hash) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
@@ -48,7 +48,7 @@ pub(crate) fn apply(
 ///
 /// `ignore_hash` still applies an added, deleted, renamed, or moved file
 /// when its recorded hash does not match.
-pub(crate) fn apply_document(
+pub(crate) fn apply_changes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
     source: &Path,

@@ -117,5 +117,5 @@ pub fn compare_sources(fs: &dyn FileSystem, left: &str, right: &str) -> Result<S
 /// Replays a semdif document onto `source`.
 pub fn apply_document(fs: &dyn FileSystem, document: &str, source: &str) -> Result<(), String> {
     let changes = semdif::parse_changes(document)?;
-    apply::apply_document(fs, &changes, Path::new(source), false)
+    apply::apply_changes(fs, &changes, Path::new(source), false)
 }

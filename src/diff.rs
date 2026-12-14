@@ -238,7 +238,7 @@ mod tests {
         assert!(!text.contains("word-changed"), "{text}");
 
         let changes = crate::semdif::parse_changes(&text).expect("parse");
-        crate::apply::apply_document(&fs, &changes, Path::new("edited"), false).expect("apply");
+        crate::apply::apply_changes(&fs, &changes, Path::new("edited"), false).expect("apply");
         assert_eq!(fs.read(Path::new("edited/src/a.rs")).unwrap(), b"// bar\n");
         assert_eq!(
             fs.read(Path::new("edited/src/b.rs")).unwrap(),
