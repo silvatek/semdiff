@@ -150,12 +150,12 @@ const PAGE_END: &str = "\
 ///
 /// The page contains the header and, when the file has one, the summary.
 /// Each file with an added, removed, or replaced line follows, original text on
-/// the left and updated text on the right. `old` is the original source directory.
+/// the left and updated text on the right. `original` is the original source directory.
 /// When it is set, a replaced span includes the rest of that original line, and
 /// only the changed piece is marked. A problem is reported on stderr.
 pub(crate) fn write_view(
     fs: &dyn FileSystem,
-    old: Option<&str>,
+    original: Option<&str>,
     semdif: &str,
     output: &str,
 ) -> ExitCode {
@@ -180,7 +180,11 @@ pub(crate) fn write_view(
             return ExitCode::from(1);
         }
     };
-    let page = match page(&preamble, &changes, old.map(|root| (fs, Path::new(root)))) {
+    let page = match page(
+        &preamble,
+        &changes,
+        original.map(|root| (fs, Path::new(root))),
+    ) {
         Ok(page) => page,
         Err(message) => {
             eprintln!("{message}");
@@ -197,13 +201,13 @@ pub(crate) fn write_view(
 /// The HTML page for this preamble and these changes.
 ///
 /// The header, the summary, and the legend share one row, each a third of
-/// the page. Without a summary, the legend sits beside the header. `old` is
+/// the page. Without a summary, the legend sits beside the header. `original` is
 /// the filesystem and the original source directory. Lines of a replaced span are
 /// read from it.
 fn page(
     preamble: &Preamble,
     changes: &ChangeList,
-    old: Option<(&dyn FileSystem, &Path)>,
+    original: Option<(&dyn FileSystem, &Path)>,
 ) -> Result<String, String> {
     let mut page = String::from(PAGE_START);
     page.push_str("  <div class=\"overview\">\n");
@@ -213,7 +217,7 @@ fn page(
     }
     write_legend(&mut page);
     page.push_str("  </div>\n");
-    let mut tree = old.map(|(fs, root)| OriginalTree {
+    let mut tree = original.map(|(fs, root)| OriginalTree {
         fs,
         root,
         changes,
@@ -382,15 +386,15 @@ fn write_fields(page: &mut String, fields: &[(&str, &str)]) {
 /// is set, the left cell is the original line; otherwise that cell stays blank.
 /// A directory-scoped identifier rename is shown in each file under that
 /// directory when the original source is set, and as the two names under the
-/// directory when it is not. When `old` is set, a replaced span is drawn
+/// directory when it is not. When `original` is set, a replaced span is drawn
 /// inside the original line, and only the changed piece is marked. A narrow
 /// column before each text column numbers the lines on that side.
 fn write_files(
     page: &mut String,
     changes: &ChangeList,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<(), String> {
-    let files = rows_by_file(changes, old)?;
+    let files = rows_by_file(changes, original)?;
     for (index, (file, rows)) in files.iter().enumerate() {
         write_file(page, file, rows, index, files.len());
     }
@@ -612,11 +616,11 @@ fn change_summary(change: &dyn Change) -> String {
 /// The files that have an added or removed line, ordered by their full relative path.
 fn rows_by_file<'a>(
     changes: &'a ChangeList,
-    mut old: Option<&mut OriginalTree<'_>>,
+    mut original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Vec<(String, Vec<Row<'a>>)>, String> {
     let mut files: Vec<(String, Vec<LineRow<'a>>)> = Vec::new();
     for change in changes {
-        for (file, row) in rows_of(change, old.as_deref_mut())? {
+        for (file, row) in rows_of(change, original.as_deref_mut())? {
             if let Some((_, rows)) = files.iter_mut().find(|(path, _)| *path == file) {
                 rows.push(row);
             } else {
@@ -629,7 +633,7 @@ fn rows_by_file<'a>(
     }
     let mut shown = Vec::new();
     for (file, rows) in files {
-        let rows = match old.as_deref_mut() {
+        let rows = match original.as_deref_mut() {
             Some(tree) => with_unchanged(&file, rows, tree, changes)?,
             None => rows.into_iter().map(Row::Line).collect(),
         };
@@ -647,7 +651,7 @@ fn rows_by_file<'a>(
 fn with_unchanged<'a>(
     file: &str,
     rows: Vec<LineRow<'a>>,
-    old: &mut OriginalTree<'_>,
+    original: &mut OriginalTree<'_>,
     changes: &ChangeList,
 ) -> Result<Vec<Row<'a>>, String> {
     if rows
@@ -656,7 +660,7 @@ fn with_unchanged<'a>(
     {
         return Ok(rows.into_iter().map(Row::Line).collect());
     }
-    let lines = old.text_lines(file)?;
+    let lines = original.text_lines(file)?;
     let plan = line_plan(changes, file, &lines)?;
     Ok(abbreviate(place_rows(rows, &lines, &plan)))
 }
@@ -775,12 +779,12 @@ fn covered(side: Option<&Side<'_>>) -> usize {
 }
 
 /// One unchanged line, with the same text on both sides.
-fn unchanged_row(text: &str, old: usize, new: usize) -> LineRow<'static> {
+fn unchanged_row(text: &str, original: usize, updated: usize) -> LineRow<'static> {
     LineRow {
         old: Some(Side::Whole(Cow::Owned(text.to_string()))),
         new: Some(Side::Whole(Cow::Owned(text.to_string()))),
-        original_line: Some(old),
-        updated_line: Some(new),
+        original_line: Some(original),
+        updated_line: Some(updated),
         class: "line-unchanged",
         title: String::new(),
     }
@@ -870,11 +874,11 @@ fn order_rows(rows: &mut [LineRow<'_>]) {
 /// or a directory is not painted.
 fn rows_of<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     match change.level() {
-        ChangeLevel::Span => span_rows(change, old),
-        ChangeLevel::Line => line_rows(change, old),
+        ChangeLevel::Span => span_rows(change, original),
+        ChangeLevel::Line => line_rows(change, original),
         ChangeLevel::Directory | ChangeLevel::File => Ok(Vec::new()),
     }
 }
@@ -885,14 +889,14 @@ fn rows_of<'a>(
 /// one row, when it records a piece to mark.
 fn span_rows<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     if let Some(directory) = change.directory_scope() {
         if change.replaced_text().is_some() {
-            return directory_rows(change, directory, old);
+            return directory_rows(change, directory, original);
         }
     }
-    Ok(replaced_row(change, old)?
+    Ok(replaced_row(change, original)?
         .into_iter()
         .map(|(file, row)| (file.to_string(), row))
         .collect())
@@ -901,9 +905,9 @@ fn span_rows<'a>(
 /// The row for a whole line, when the record stores that line.
 fn line_rows<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    if let Some((file, row)) = modified_row(change, old)? {
+    if let Some((file, row)) = modified_row(change, original)? {
         return Ok(vec![(file.to_string(), row)]);
     }
     Ok(added_or_removed(change)
@@ -922,14 +926,14 @@ fn line_rows<'a>(
 fn directory_rows<'a>(
     change: &'a dyn Change,
     directory: &str,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     let Some((original_name, updated_name)) = change.replaced_text() else {
         return Ok(Vec::new());
     };
     let summary = change_summary(change);
     let class = span_class(change);
-    let Some(old) = old else {
+    let Some(original) = original else {
         return Ok(vec![name_row(
             directory,
             original_name,
@@ -939,11 +943,11 @@ fn directory_rows<'a>(
         )]);
     };
     let mut rows = Vec::new();
-    for file in files_under(old, directory)? {
+    for file in files_under(original, directory)? {
         rows.extend(rename_rows(
             change,
             &file,
-            old,
+            original,
             updated_name,
             &summary,
             class,
@@ -980,8 +984,8 @@ fn name_row<'a>(
 }
 
 /// Source files under `directory` that have a dialect, in path order.
-fn files_under(old: &OriginalTree<'_>, directory: &str) -> Result<Vec<String>, String> {
-    let mut files = old.fs.collect_files(old.root)?;
+fn files_under(original: &OriginalTree<'_>, directory: &str) -> Result<Vec<String>, String> {
+    let mut files = original.fs.collect_files(original.root)?;
     files.retain(|file| file_under(directory, file) && dialect_for_path(file).is_some());
     files.sort();
     Ok(files)
@@ -1002,12 +1006,12 @@ fn file_under(directory: &str, file: &str) -> bool {
 fn rename_rows<'a>(
     change: &'a dyn Change,
     file: &str,
-    old: &mut OriginalTree<'_>,
+    original: &mut OriginalTree<'_>,
     updated_name: &'a str,
     summary: &str,
     class: &'static str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
-    let lines = old.text_lines(file)?;
+    let lines = original.text_lines(file)?;
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         rows.extend(rename_row(
@@ -1063,7 +1067,7 @@ fn rename_row<'a>(
 /// stays blank. Both filled cells take the modified-line color.
 fn modified_row<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
     let Some(edit) = change.line_edit() else {
         return Ok(None);
@@ -1087,7 +1091,7 @@ fn modified_row<'a>(
     let Some(start) = original_line else {
         return Err(format!("line 0 is outside {file}"));
     };
-    let Some(old) = old else {
+    let Some(original) = original else {
         return Ok(Some((
             file,
             LineRow {
@@ -1100,7 +1104,7 @@ fn modified_row<'a>(
             },
         )));
     };
-    let original_text = joined_original_lines(old, file, start, text)?;
+    let original_text = joined_original_lines(original, file, start, text)?;
     Ok(Some((
         file,
         LineRow {
@@ -1116,7 +1120,7 @@ fn modified_row<'a>(
 
 /// The original lines a modification replaces, joined the way the updated text is stored.
 fn joined_original_lines(
-    old: &mut OriginalTree<'_>,
+    original: &mut OriginalTree<'_>,
     file: &str,
     start: usize,
     updated_text: &str,
@@ -1130,7 +1134,7 @@ fn joined_original_lines(
         let line_no = start
             .checked_add(offset)
             .ok_or_else(|| format!("line {start} is outside {file}"))?;
-        lines.push(old.line(file, line_no)?);
+        lines.push(original.line(file, line_no)?);
     }
     Ok(lines.join("\n"))
 }
@@ -1154,7 +1158,7 @@ fn span_pieces(change: &dyn Change) -> Option<(Option<&str>, &str)> {
 /// that line with the piece replaced. Only the piece is marked.
 fn replaced_row<'a>(
     change: &'a dyn Change,
-    old: Option<&mut OriginalTree<'_>>,
+    original: Option<&mut OriginalTree<'_>>,
 ) -> Result<Option<(&'a str, LineRow<'a>)>, String> {
     let Some((original_text, updated_text)) = span_pieces(change) else {
         return Ok(None);
@@ -1164,7 +1168,7 @@ fn replaced_row<'a>(
     };
     let (original_line, updated_line) = recorded_lines(change);
     let class = span_class(change);
-    let Some(old) = old else {
+    let Some(original) = original else {
         return Ok(Some((
             file,
             LineRow {
@@ -1180,7 +1184,7 @@ fn replaced_row<'a>(
             },
         )));
     };
-    let (original_parts, updated_parts) = line_sides(change, old, file, updated_text)?;
+    let (original_parts, updated_parts) = line_sides(change, original, file, updated_text)?;
     Ok(Some((
         file,
         LineRow {
@@ -1214,7 +1218,7 @@ fn span_class(change: &dyn Change) -> &'static str {
 /// hold the piece stays plain. A span that holds the piece nowhere is an error.
 fn line_sides(
     change: &dyn Change,
-    old: &mut OriginalTree<'_>,
+    original: &mut OriginalTree<'_>,
     file: &str,
     updated_text: &str,
 ) -> Result<(Vec<Part>, Vec<Part>), String> {
@@ -1227,7 +1231,7 @@ fn line_sides(
     let mut updated_parts = Vec::new();
     let mut marked = false;
     for line_no in start..=end {
-        let line = old.line(file, line_no)?;
+        let line = original.line(file, line_no)?;
         let ranges = change
             .original_ranges(file, line_no, &line)?
             .ok_or_else(|| format!("line {line_no} is outside {file}"))?;
