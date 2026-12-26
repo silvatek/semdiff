@@ -17,17 +17,21 @@ use crate::diff::span_changes::{before_line_comment, next_word};
 /// ends. A leading change is a block boundary, unless both lines are blank or
 /// both are full-line comments. Trailing space is insignificant. A carriage
 /// return stays part of the line.
-pub(crate) fn margin_whitespace(dialect: &Dialect, old_line: &str, new_line: &str) -> bool {
-    if strip_ascii_blank(old_line) != strip_ascii_blank(new_line) {
+pub(crate) fn margin_whitespace(
+    dialect: &Dialect,
+    original_line: &str,
+    updated_line: &str,
+) -> bool {
+    if strip_ascii_blank(original_line) != strip_ascii_blank(updated_line) {
         return false;
     }
-    if leading_ascii_blank(old_line) == leading_ascii_blank(new_line) {
+    if leading_ascii_blank(original_line) == leading_ascii_blank(updated_line) {
         return true;
     }
-    if only_ascii_blank(old_line) && only_ascii_blank(new_line) {
+    if only_ascii_blank(original_line) && only_ascii_blank(updated_line) {
         return true;
     }
-    is_line_comment(dialect, old_line) && is_line_comment(dialect, new_line)
+    is_line_comment(dialect, original_line) && is_line_comment(dialect, updated_line)
 }
 
 /// The named block in `text`, when this dialect's keywords say so.
