@@ -199,7 +199,7 @@ impl ChangeList {
     ///
     /// Each left-hand file is stored under its own path. A moved file is
     /// stored under its new path. The bytes are still read from the old path.
-    pub(crate) fn old_text_paths(&self, left_files: &[String]) -> Strings {
+    pub(crate) fn original_text_paths(&self, left_files: &[String]) -> Strings {
         let mut moved_from = BTreeSet::new();
         for change in self {
             if let Some(moved) = change.file_move() {

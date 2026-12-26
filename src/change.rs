@@ -247,7 +247,7 @@ pub(crate) trait Change {
     /// does not hold the piece. A line span that must hold the piece, and
     /// does not, is an error. A directory span uses `path` as the file under
     /// that directory.
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         _line_no: usize,
@@ -360,8 +360,8 @@ pub(crate) struct NamedBlock<'a> {
 /// merge reads the two paths the way an identifier rename reads its names.
 pub(crate) struct ImportMove<'a> {
     pub(crate) file: &'a str,
-    pub(crate) old_path: &'a str,
-    pub(crate) new_path: &'a str,
+    pub(crate) original_path: &'a str,
+    pub(crate) updated_path: &'a str,
     pub(crate) start: usize,
     pub(crate) end: usize,
 }
@@ -380,8 +380,8 @@ pub(crate) trait Content {
 
 /// The old and new SHA-256 hex hashes of one changed file.
 pub(crate) trait Digest {
-    fn old_hash(&self) -> &str;
-    fn new_hash(&self) -> &str;
+    fn original_hash(&self) -> &str;
+    fn updated_hash(&self) -> &str;
 }
 
 /// An edit of one or more lines.

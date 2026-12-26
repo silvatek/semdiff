@@ -41,7 +41,7 @@ use crate::Strings;
 /// An identifier rename on one or more old lines, or across the files in a directory.
 ///
 /// The scope is the one the record was given. Apply edits the file it names
-/// and replaces the old name on those lines. `new_line` is that line in the
+/// and replaces the old name on those lines. `updated_line` is that line in the
 /// new file when the record has one. A merged run does not record it, because
 /// the lines do not share one new line number. A directory scope names the
 /// directory that covers every file in the rename, and apply replaces the
@@ -51,7 +51,7 @@ use crate::Strings;
 /// including the one kept.
 pub(crate) struct IdentifierRenamed {
     scope: Scope,
-    new_line: Option<usize>,
+    updated_line: Option<usize>,
     oldname: String,
     newname: String,
     position: Option<usize>,
@@ -86,7 +86,7 @@ impl IdentifierRenamed {
     ) -> Self {
         Self {
             scope,
-            new_line: new,
+            updated_line: new,
             oldname,
             newname,
             position,
@@ -124,8 +124,8 @@ impl IdentifierRenamed {
 impl Change for IdentifierRenamed {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        if let Some(new_line) = self.new_line {
-            fields.set_line("new", new_line);
+        if let Some(updated_line) = self.updated_line {
+            fields.set_line("new", updated_line);
         }
         fields.set_string("oldname", &self.oldname);
         fields.set_string("newname", &self.newname);
@@ -197,7 +197,7 @@ impl Change for IdentifierRenamed {
         self.spans += 1;
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         path: &str,
         line_no: usize,
@@ -271,7 +271,7 @@ impl LineEdit for IdentifierRenamed {
         match lines_of(&self.scope) {
             Some(scope) => {
                 let old = scope.start();
-                (old, self.new_line.unwrap_or(old))
+                (old, self.updated_line.unwrap_or(old))
             }
             None => (0, 0),
         }
@@ -389,7 +389,7 @@ impl IdentifierRenamed {
 /// copies start with one of the dialect's import keywords and replacing the
 /// old path produces the new line. The scope is the one the record was given.
 /// Apply edits the file it names and replaces the import path on those lines.
-/// `new_line` is that line in the new file when the record has one. A merged
+/// `updated_line` is that line in the new file when the record has one. A merged
 /// run does not record it, because the lines do not share one new line number.
 /// A directory scope names the directory that covers every file in the move,
 /// and apply replaces the import path in each of those files. `position`, when
@@ -397,9 +397,9 @@ impl IdentifierRenamed {
 /// counts the spans that widened to this move, including the one kept.
 pub(crate) struct ImportMoved {
     scope: Scope,
-    new_line: Option<usize>,
-    old_path: String,
-    new_path: String,
+    updated_line: Option<usize>,
+    original_path: String,
+    updated_path: String,
     position: Option<usize>,
     spans: usize,
 }
@@ -408,8 +408,13 @@ impl ImportMoved {
     /// A move of one import on the old line named by `scope`.
     ///
     /// `new` is that line's number in the new file.
-    pub(crate) fn new(scope: Scope, new: usize, old_path: String, new_path: String) -> Self {
-        Self::recorded(scope, Some(new), old_path, new_path)
+    pub(crate) fn new(
+        scope: Scope,
+        new: usize,
+        original_path: String,
+        updated_path: String,
+    ) -> Self {
+        Self::recorded(scope, Some(new), original_path, updated_path)
     }
 
     /// A move of one import within `scope`.
@@ -418,14 +423,14 @@ impl ImportMoved {
     pub(crate) fn recorded(
         scope: Scope,
         new: Option<usize>,
-        old_path: String,
-        new_path: String,
+        original_path: String,
+        updated_path: String,
     ) -> Self {
         Self {
             scope,
-            new_line: new,
-            old_path,
-            new_path,
+            updated_line: new,
+            original_path,
+            updated_path,
             position: None,
             spans: 1,
         }
@@ -441,12 +446,12 @@ impl ImportMoved {
     ///
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
-    pub(crate) fn directory(scope: Scope, old_path: String, new_path: String) -> Self {
-        Self::recorded(scope, None, old_path, new_path)
+    pub(crate) fn directory(scope: Scope, original_path: String, updated_path: String) -> Self {
+        Self::recorded(scope, None, original_path, updated_path)
     }
 
-    fn merged(scope: Scope, old_path: String, new_path: String) -> Self {
-        Self::recorded(scope, None, old_path, new_path)
+    fn merged(scope: Scope, original_path: String, updated_path: String) -> Self {
+        Self::recorded(scope, None, original_path, updated_path)
     }
 
     /// The moved import recorded in a semdif.
@@ -466,11 +471,11 @@ impl ImportMoved {
 impl Change for ImportMoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        if let Some(new_line) = self.new_line {
-            fields.set_line("new", new_line);
+        if let Some(updated_line) = self.updated_line {
+            fields.set_line("new", updated_line);
         }
-        fields.set_string("oldPath", &self.old_path);
-        fields.set_string("newPath", &self.new_path);
+        fields.set_string("oldPath", &self.original_path);
+        fields.set_string("newPath", &self.updated_path);
         fields
     }
 
@@ -503,11 +508,11 @@ impl Change for ImportMoved {
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
-        Some((&self.old_path, &self.new_path))
+        Some((&self.original_path, &self.updated_path))
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position?, &self.old_path)
+        covered_text(self.position?, &self.original_path)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
@@ -517,7 +522,7 @@ impl Change for ImportMoved {
         if lines_of(&self.scope).is_none() {
             return;
         }
-        limit_placed_scope(&mut self.scope, line, position, &self.old_path);
+        limit_placed_scope(&mut self.scope, line, position, &self.original_path);
     }
 
     fn spans(&self) -> usize {
@@ -528,7 +533,7 @@ impl Change for ImportMoved {
         self.spans += 1;
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         path: &str,
         line_no: usize,
@@ -539,27 +544,29 @@ impl Change for ImportMoved {
             None => (path, false),
         };
         if let Some(scope) = lines_of(&self.scope) {
-            if let Some(range) = bytes_named(scope, line, &self.old_path).map_err(|reason| {
-                format!(
-                    "cannot move import {} on line {line_no} in {}: {reason}",
-                    self.old_path,
-                    scope.path()
-                )
-            })? {
+            if let Some(range) =
+                bytes_named(scope, line, &self.original_path).map_err(|reason| {
+                    format!(
+                        "cannot move import {} on line {line_no} in {}: {reason}",
+                        self.original_path,
+                        scope.path()
+                    )
+                })?
+            {
                 return Ok(Some(vec![range]));
             }
         }
-        let range = import_range(file, line, &self.old_path).map_err(|message| {
+        let range = import_range(file, line, &self.original_path).map_err(|message| {
             format!(
                 "cannot move import {} on line {line_no} in {file}: {message}",
-                self.old_path
+                self.original_path
             )
         })?;
         match range {
             Some((start, end)) => Ok(Some(vec![(start, end)])),
             None if single => Err(format!(
                 "cannot move import {} on line {line_no} in {file}: {} is not the import on this line",
-                self.old_path, self.old_path
+                self.original_path, self.original_path
             )),
             None => Ok(Some(Vec::new())),
         }
@@ -569,8 +576,8 @@ impl Change for ImportMoved {
         let scope = lines_of(&self.scope)?;
         Some(ImportMove {
             file: scope.path(),
-            old_path: &self.old_path,
-            new_path: &self.new_path,
+            original_path: &self.original_path,
+            updated_path: &self.updated_path,
             start: scope.start(),
             end: scope.end(),
         })
@@ -614,7 +621,7 @@ impl LineEdit for ImportMoved {
         match lines_of(&self.scope) {
             Some(scope) => {
                 let old = scope.start();
-                (old, self.new_line.unwrap_or(old))
+                (old, self.updated_line.unwrap_or(old))
             }
             None => (0, 0),
         }
@@ -644,8 +651,8 @@ impl ImportMoved {
                 line_no,
                 &path,
                 &source_lines[line_no - 1],
-                &self.old_path,
-                &self.new_path,
+                &self.original_path,
+                &self.updated_path,
             )?;
         }
         Ok(())
@@ -670,16 +677,16 @@ impl ImportMoved {
                 source_lines.len()
             ));
         }
-        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.old_path)
+        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.original_path)
             .map_err(|reason| {
                 format!(
                     "cannot move import {} on line {start} in {}: {reason}",
-                    self.old_path,
+                    self.original_path,
                     file.display()
                 )
             })?
         {
-            return plan.substitute(file, start, from, to, self.new_path.clone());
+            return plan.substitute(file, start, from, to, self.updated_path.clone());
         }
         if scope.is_single() {
             if !substitute_import(
@@ -688,14 +695,14 @@ impl ImportMoved {
                 start,
                 scope.path(),
                 &source_lines[start - 1],
-                &self.old_path,
-                &self.new_path,
+                &self.original_path,
+                &self.updated_path,
             )? {
                 return Err(format!(
                     "cannot move import {} on line {start} in {}: {} is not the import on this line",
-                    self.old_path,
+                    self.original_path,
                     scope.path(),
-                    self.old_path
+                    self.original_path
                 ));
             }
             return Ok(());
@@ -708,8 +715,8 @@ impl ImportMoved {
                 line_no,
                 scope.path(),
                 &source_lines[line_no - 1],
-                &self.old_path,
-                &self.new_path,
+                &self.original_path,
+                &self.updated_path,
             )? {
                 found = true;
             }
@@ -717,9 +724,9 @@ impl ImportMoved {
         if !found {
             return Err(format!(
                 "cannot move import {} on lines {start}-{end} in {}: {} does not occur",
-                self.old_path,
+                self.original_path,
                 file.display(),
-                self.old_path
+                self.original_path
             ));
         }
         Ok(())
@@ -727,11 +734,11 @@ impl ImportMoved {
 }
 
 /// Whether both values are integers, or both are boolean spellings for `path`.
-fn constant_pair(path: &str, old_value: &str, new_value: &str) -> bool {
-    if is_integer(old_value) && is_integer(new_value) {
+fn constant_pair(path: &str, original_value: &str, updated_value: &str) -> bool {
+    if is_integer(original_value) && is_integer(updated_value) {
         return true;
     }
-    is_boolean(path, old_value) && is_boolean(path, new_value)
+    is_boolean(path, original_value) && is_boolean(path, updated_value)
 }
 
 /// Whether `text` is an integer or a boolean spelling for `path`.
@@ -749,9 +756,9 @@ fn constant_value(path: &str, text: &str) -> bool {
 /// widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
     scope: Scope,
-    new_line: usize,
-    old_value: String,
-    new_value: String,
+    updated_line: usize,
+    original_value: String,
+    updated_value: String,
     position: Option<usize>,
     spans: usize,
 }
@@ -759,13 +766,18 @@ pub(crate) struct ConstantChanged {
 impl ConstantChanged {
     /// A change of one integer or boolean constant on the old line named by `scope`.
     ///
-    /// `new_line` is that line's number in the new file.
-    pub(crate) fn new(scope: Scope, new_line: usize, old_value: String, new_value: String) -> Self {
+    /// `updated_line` is that line's number in the new file.
+    pub(crate) fn new(
+        scope: Scope,
+        updated_line: usize,
+        original_value: String,
+        updated_value: String,
+    ) -> Self {
         Self {
             scope,
-            new_line,
-            old_value,
-            new_value,
+            updated_line,
+            original_value,
+            updated_value,
             position: None,
             spans: 1,
         }
@@ -784,21 +796,21 @@ impl ConstantChanged {
     ///
     /// A span scope names them. A line scope is the one copy of the value.
     fn place(&self, line: &str) -> Result<(usize, usize), String> {
-        if let Some(range) = bytes_named(&self.scope, line, &self.old_value)? {
+        if let Some(range) = bytes_named(&self.scope, line, &self.original_value)? {
             return Ok(range);
         }
-        let (kind, found) = if is_integer(&self.old_value) {
+        let (kind, found) = if is_integer(&self.original_value) {
             (
                 "integer",
-                integer_matches(self.scope.path(), line, &self.old_value)?,
+                integer_matches(self.scope.path(), line, &self.original_value)?,
             )
         } else {
             (
                 "boolean",
-                boolean_matches(self.scope.path(), line, &self.old_value)?,
+                boolean_matches(self.scope.path(), line, &self.original_value)?,
             )
         };
-        one_place(&found, &format!("{kind} {}", self.old_value))
+        one_place(&found, &format!("{kind} {}", self.original_value))
     }
 
     /// The changed constant recorded in a semdif.
@@ -806,25 +818,34 @@ impl ConstantChanged {
     /// `new`, `oldvalue`, and `newvalue` are that record's details. Both
     /// values are integers, or both are boolean spellings for the file.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let new_line = fields.get_line("new", "constant-changed")?;
-        let old_value = fields.get_string("oldvalue", "constant-changed")?;
-        let new_value = fields.get_string("newvalue", "constant-changed")?;
-        if !constant_pair(scope.path(), &old_value, &new_value) {
-            if !constant_value(scope.path(), &old_value) {
-                return Err(format!("constant-changed has invalid oldvalue {old_value}"));
+        let updated_line = fields.get_line("new", "constant-changed")?;
+        let original_value = fields.get_string("oldvalue", "constant-changed")?;
+        let updated_value = fields.get_string("newvalue", "constant-changed")?;
+        if !constant_pair(scope.path(), &original_value, &updated_value) {
+            if !constant_value(scope.path(), &original_value) {
+                return Err(format!(
+                    "constant-changed has invalid oldvalue {original_value}"
+                ));
             }
-            return Err(format!("constant-changed has invalid newvalue {new_value}"));
+            return Err(format!(
+                "constant-changed has invalid newvalue {updated_value}"
+            ));
         }
-        Ok(Box::new(Self::new(scope, new_line, old_value, new_value)))
+        Ok(Box::new(Self::new(
+            scope,
+            updated_line,
+            original_value,
+            updated_value,
+        )))
     }
 }
 
 impl Change for ConstantChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.new_line);
-        fields.set_string("oldvalue", &self.old_value);
-        fields.set_string("newvalue", &self.new_value);
+        fields.set_line("new", self.updated_line);
+        fields.set_string("oldvalue", &self.original_value);
+        fields.set_string("newvalue", &self.updated_value);
         fields
     }
 
@@ -857,21 +878,21 @@ impl Change for ConstantChanged {
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
-        Some((&self.old_value, &self.new_value))
+        Some((&self.original_value, &self.updated_value))
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position?, &self.old_value)
+        covered_text(self.position?, &self.original_value)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
         let Some(position) = self.position else {
             return;
         };
-        limit_placed_scope(&mut self.scope, line, position, &self.old_value);
+        limit_placed_scope(&mut self.scope, line, position, &self.original_value);
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         line_no: usize,
@@ -880,7 +901,7 @@ impl Change for ConstantChanged {
         let (start, end) = self.place(line).map_err(|message| {
             format!(
                 "cannot change {} on line {line_no} in {}: {message}",
-                self.old_value,
+                self.original_value,
                 self.scope.path()
             )
         })?;
@@ -914,20 +935,20 @@ impl Change for ConstantChanged {
         }
         let line = &context.source_lines[line_no - 1];
         let (start, end) = self.place(line).map_err(|message| {
-            let kind = if is_integer(&self.old_value) {
+            let kind = if is_integer(&self.original_value) {
                 "integer"
             } else {
                 "boolean"
             };
             format!(
                 "cannot change {kind} {} on line {line_no} in {}: {message}",
-                self.old_value,
+                self.original_value,
                 context.file.display()
             )
         })?;
         let mut replaced = String::new();
         replaced.push_str(&line[..start]);
-        replaced.push_str(&self.new_value);
+        replaced.push_str(&self.updated_value);
         replaced.push_str(&line[end..]);
         match one_edit(&context.source_lines[line_no - 1], &replaced) {
             Some((start, end, text)) => plan.substitute(context.file, line_no, start, end, text),
@@ -944,7 +965,7 @@ impl Content for ConstantChanged {
 
 impl LineEdit for ConstantChanged {
     fn position(&self) -> (usize, usize) {
-        (self.scope.start(), self.new_line)
+        (self.scope.start(), self.updated_line)
     }
 }
 
@@ -960,9 +981,9 @@ impl LineEdit for ConstantChanged {
 /// including the one kept.
 pub(crate) struct ExpressionChanged {
     scope: Scope,
-    new_line: usize,
-    old_text: String,
-    new_text: String,
+    updated_line: usize,
+    original_text: String,
+    updated_text: String,
     position: Option<usize>,
     spans: usize,
 }
@@ -970,13 +991,18 @@ pub(crate) struct ExpressionChanged {
 impl ExpressionChanged {
     /// A change of one expression on the old line named by `scope`.
     ///
-    /// `new_line` is that line's number in the new file.
-    pub(crate) fn new(scope: Scope, new_line: usize, old_text: String, new_text: String) -> Self {
+    /// `updated_line` is that line's number in the new file.
+    pub(crate) fn new(
+        scope: Scope,
+        updated_line: usize,
+        original_text: String,
+        updated_text: String,
+    ) -> Self {
         Self {
             scope,
-            new_line,
-            old_text,
-            new_text,
+            updated_line,
+            original_text,
+            updated_text,
             position: None,
             spans: 1,
         }
@@ -995,10 +1021,10 @@ impl ExpressionChanged {
     ///
     /// A span scope names them. A line scope is the one copy of the old text.
     fn place(&self, line: &str) -> Result<(usize, usize), String> {
-        if let Some(range) = bytes_named(&self.scope, line, &self.old_text)? {
+        if let Some(range) = bytes_named(&self.scope, line, &self.original_text)? {
             return Ok(range);
         }
-        one_place(&text_ranges(line, &self.old_text), &self.old_text)
+        one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
 
     /// The changed expression recorded in a semdif.
@@ -1006,25 +1032,30 @@ impl ExpressionChanged {
     /// `new`, `oldtext`, and `newtext` are that record's details. The old
     /// text is present, and the two texts differ.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let new_line = fields.get_line("new", "expression-changed")?;
-        let old_text = fields.get_string("oldtext", "expression-changed")?;
-        let new_text = fields.get_string("newtext", "expression-changed")?;
-        if old_text.is_empty() {
+        let updated_line = fields.get_line("new", "expression-changed")?;
+        let original_text = fields.get_string("oldtext", "expression-changed")?;
+        let updated_text = fields.get_string("newtext", "expression-changed")?;
+        if original_text.is_empty() {
             return Err("expression-changed is missing old text".to_string());
         }
-        if old_text == new_text {
+        if original_text == updated_text {
             return Err("expression-changed has the same text".to_string());
         }
-        Ok(Box::new(Self::new(scope, new_line, old_text, new_text)))
+        Ok(Box::new(Self::new(
+            scope,
+            updated_line,
+            original_text,
+            updated_text,
+        )))
     }
 }
 
 impl Change for ExpressionChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.new_line);
-        fields.set_string("oldtext", &self.old_text);
-        fields.set_string("newtext", &self.new_text);
+        fields.set_line("new", self.updated_line);
+        fields.set_string("oldtext", &self.original_text);
+        fields.set_string("newtext", &self.updated_text);
         fields
     }
 
@@ -1057,21 +1088,21 @@ impl Change for ExpressionChanged {
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
-        Some((&self.old_text, &self.new_text))
+        Some((&self.original_text, &self.updated_text))
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position?, &self.old_text)
+        covered_text(self.position?, &self.original_text)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
         let Some(position) = self.position else {
             return;
         };
-        limit_placed_scope(&mut self.scope, line, position, &self.old_text);
+        limit_placed_scope(&mut self.scope, line, position, &self.original_text);
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         line_no: usize,
@@ -1109,7 +1140,7 @@ impl Change for ExpressionChanged {
             context.source_lines,
             line_no,
             self.scope.end(),
-            self.new_text.clone(),
+            self.updated_text.clone(),
             |line| {
                 self.place(line).map_err(|message| {
                     format!(
@@ -1130,7 +1161,7 @@ impl Content for ExpressionChanged {
 
 impl LineEdit for ExpressionChanged {
     fn position(&self) -> (usize, usize) {
-        (self.scope.start(), self.new_line)
+        (self.scope.start(), self.updated_line)
     }
 }
 
@@ -1288,7 +1319,7 @@ impl Change for WordChanged {
         limit_placed_scope(&mut self.scope, line, position, &self.original_text);
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         line_no: usize,
@@ -1358,7 +1389,7 @@ impl LineEdit for WordChanged {
 /// line, and `start` is still the character where that run begins.
 struct WhitespacePlace {
     scope: Scope,
-    new_line: usize,
+    updated_line: usize,
     /// How many characters of the old line come before the edit, counting from 0.
     start: usize,
 }
@@ -1395,14 +1426,14 @@ pub(crate) struct WhitespaceAdded {
 impl WhitespaceAdded {
     /// An insertion of spaces or tabs on the old line named by `scope`.
     ///
-    /// `new_line` is that line's number in the new file. `start` is how many
+    /// `updated_line` is that line's number in the new file. `start` is how many
     /// characters of the old line come before the insertion. `text` is the
     /// inserted spaces and tabs.
-    pub(crate) fn new(scope: Scope, new_line: usize, start: usize, text: String) -> Self {
+    pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, text: String) -> Self {
         Self {
             place: WhitespacePlace {
                 scope,
-                new_line,
+                updated_line,
                 start,
             },
             text,
@@ -1414,20 +1445,20 @@ impl WhitespaceAdded {
     /// `new`, `start`, and `text` are that record's details. `text` is spaces
     /// or tabs.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let new_line = fields.get_line("new", "whitespace-added")?;
+        let updated_line = fields.get_line("new", "whitespace-added")?;
         let start = fields.get_number("start", "whitespace-added")?;
         let text = fields.get_string("text", "whitespace-added")?;
         if text.is_empty() || !only_ascii_blank(&text) {
             return Err(format!("whitespace-added has invalid text {text}"));
         }
-        Ok(Box::new(Self::new(scope, new_line, start, text)))
+        Ok(Box::new(Self::new(scope, updated_line, start, text)))
     }
 }
 
 impl Change for WhitespaceAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.place.new_line);
+        fields.set_line("new", self.place.updated_line);
         fields.set_number("start", self.place.start);
         fields.set_string("text", &self.text);
         fields
@@ -1473,7 +1504,7 @@ impl Change for WhitespaceAdded {
         ))
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         line_no: usize,
@@ -1528,7 +1559,7 @@ impl Content for WhitespaceAdded {
 
 impl LineEdit for WhitespaceAdded {
     fn position(&self) -> (usize, usize) {
-        (self.place.scope.start(), self.place.new_line)
+        (self.place.scope.start(), self.place.updated_line)
     }
 }
 
@@ -1545,14 +1576,14 @@ pub(crate) struct WhitespaceRemoved {
 impl WhitespaceRemoved {
     /// A deletion of spaces or tabs on the old line named by `scope`.
     ///
-    /// `new_line` is that line's number in the new file. `start` is how many
+    /// `updated_line` is that line's number in the new file. `start` is how many
     /// characters of the old line come before the deletion. `count` is how
     /// many characters were removed.
-    pub(crate) fn new(scope: Scope, new_line: usize, start: usize, count: usize) -> Self {
+    pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, count: usize) -> Self {
         Self {
             place: WhitespacePlace {
                 scope,
-                new_line,
+                updated_line,
                 start,
             },
             count,
@@ -1564,20 +1595,20 @@ impl WhitespaceRemoved {
     /// `new`, `start`, and `count` are that record's details. `count` is how
     /// many characters were removed.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let new_line = fields.get_line("new", "whitespace-removed")?;
+        let updated_line = fields.get_line("new", "whitespace-removed")?;
         let start = fields.get_number("start", "whitespace-removed")?;
         let count = fields.get_number("count", "whitespace-removed")?;
         if count == 0 {
             return Err("whitespace-removed has invalid count 0".to_string());
         }
-        Ok(Box::new(Self::new(scope, new_line, start, count)))
+        Ok(Box::new(Self::new(scope, updated_line, start, count)))
     }
 }
 
 impl Change for WhitespaceRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.place.new_line);
+        fields.set_line("new", self.place.updated_line);
         fields.set_number("start", self.place.start);
         fields.set_number("count", self.count);
         fields
@@ -1622,7 +1653,7 @@ impl Change for WhitespaceRemoved {
         ))
     }
 
-    fn old_ranges(
+    fn original_ranges(
         &self,
         _path: &str,
         line_no: usize,
@@ -1669,7 +1700,7 @@ impl Content for WhitespaceRemoved {
 
 impl LineEdit for WhitespaceRemoved {
     fn position(&self) -> (usize, usize) {
-        (self.place.scope.start(), self.place.new_line)
+        (self.place.scope.start(), self.place.updated_line)
     }
 }
 
@@ -1694,20 +1725,20 @@ fn character_offsets(line: &str, byte_start: usize, byte_end: usize) -> Option<(
     Some((start, end))
 }
 
-/// The bytes covered by `old_text` at `position`.
+/// The bytes covered by `original_text` at `position`.
 ///
-/// `position` is a byte offset. The end is the byte just past `old_text`.
-fn covered_text(position: usize, old_text: &str) -> Option<(usize, usize)> {
-    let end = position.checked_add(old_text.len())?;
+/// `position` is a byte offset. The end is the byte just past `original_text`.
+fn covered_text(position: usize, original_text: &str) -> Option<(usize, usize)> {
+    let end = position.checked_add(original_text.len())?;
     Some((position, end))
 }
 
-/// Tightens one old line to the characters of `old_text` at `position`.
+/// Tightens one old line to the characters of `original_text` at `position`.
 ///
 /// `position` is a byte offset on `line`. The scope stays as it is when it is
 /// not one old line, or when those bytes do not sit on `line`.
-fn limit_placed_scope(scope: &mut Scope, line: &str, position: usize, old_text: &str) {
-    tighten_scope(scope, line, covered_text(position, old_text));
+fn limit_placed_scope(scope: &mut Scope, line: &str, position: usize, original_text: &str) {
+    tighten_scope(scope, line, covered_text(position, original_text));
 }
 
 /// The scope when it names lines of one file.
@@ -1895,7 +1926,7 @@ fn quoted_blank(text: &str) -> String {
     quoted
 }
 
-/// Substitutes `old_path` on this line when it is the import path.
+/// Substitutes `original_path` on this line when it is the import path.
 ///
 /// `false` means the line does not import that path, and the line is left
 /// alone. The range is on the original line, so another edit of a different
@@ -1906,19 +1937,19 @@ fn substitute_import(
     line_no: usize,
     path: &str,
     line: &str,
-    old_path: &str,
-    new_path: &str,
+    original_path: &str,
+    updated_path: &str,
 ) -> Result<bool, String> {
-    let range = import_range(path, line, old_path).map_err(|message| {
+    let range = import_range(path, line, original_path).map_err(|message| {
         format!(
-            "cannot move import {old_path} on line {line_no} in {}: {message}",
+            "cannot move import {original_path} on line {line_no} in {}: {message}",
             file.display()
         )
     })?;
     let Some((start, end)) = range else {
         return Ok(false);
     };
-    plan.substitute(file, line_no, start, end, new_path.to_string())?;
+    plan.substitute(file, line_no, start, end, updated_path.to_string())?;
     Ok(true)
 }
 
@@ -1971,19 +2002,19 @@ fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
     {
         suffix += 1;
     }
-    let old_end = before.len() - suffix;
-    let new_end = after.len() - suffix;
-    if prefix == old_end && prefix == new_end {
+    let original_end = before.len() - suffix;
+    let updated_end = after.len() - suffix;
+    if prefix == original_end && prefix == updated_end {
         return None;
     }
     if !before.is_char_boundary(prefix)
-        || !before.is_char_boundary(old_end)
+        || !before.is_char_boundary(original_end)
         || !after.is_char_boundary(prefix)
-        || !after.is_char_boundary(new_end)
+        || !after.is_char_boundary(updated_end)
     {
         return None;
     }
-    Some((prefix, old_end, after[prefix..new_end].to_string()))
+    Some((prefix, original_end, after[prefix..updated_end].to_string()))
 }
 
 /// Merges identifier renames of one name in one file.
@@ -1995,12 +2026,12 @@ fn one_edit(before: &str, after: &str) -> Option<(usize, usize, String)> {
 /// is `file` tightened to the lines the run covers.
 pub(crate) fn merge_identifier_spans(
     file: &Scope,
-    old_lines: &[String],
+    original_lines: &[String],
     changes: &mut super::ChangeList,
 ) -> Result<(), String> {
     merge_line_moves(
         file,
-        old_lines,
+        original_lines,
         changes,
         identifier_line_move,
         occurrence_count,
@@ -2049,18 +2080,18 @@ fn word_lines(change: &dyn Change) -> Option<(String, String, usize, usize)> {
 /// `file` tightened to the lines the run covers.
 pub(crate) fn merge_import_spans(
     file: &Scope,
-    old_lines: &[String],
+    original_lines: &[String],
     changes: &mut super::ChangeList,
 ) -> Result<(), String> {
     merge_line_moves(
         file,
-        old_lines,
+        original_lines,
         changes,
         |change| {
             let moved = change.import_move()?;
             Some(MoveKey {
-                oldname: moved.old_path.to_string(),
-                newname: moved.new_path.to_string(),
+                oldname: moved.original_path.to_string(),
+                newname: moved.updated_path.to_string(),
                 start: moved.start,
                 end: moved.end,
                 anchor: true,
@@ -2089,7 +2120,7 @@ struct MoveKey {
 /// the separate changes.
 fn merge_line_moves(
     file: &Scope,
-    old_lines: &[String],
+    original_lines: &[String],
     changes: &mut super::ChangeList,
     select: impl Fn(&dyn Change) -> Option<MoveKey>,
     occurs: impl Fn(&str, &str, &str) -> Option<usize>,
@@ -2122,7 +2153,7 @@ fn merge_line_moves(
                 candidate.start > run.end
                     && occurrences_covered(
                         path,
-                        old_lines,
+                        original_lines,
                         run.start,
                         candidate.end,
                         &oldname,
@@ -2200,18 +2231,18 @@ fn covered_lines(group: &[Candidate]) -> BTreeSet<usize> {
 /// the name has to occur once there.
 fn occurrences_covered(
     path: &str,
-    old_lines: &[String],
+    original_lines: &[String],
     start: usize,
     end: usize,
     oldname: &str,
     covered: &BTreeSet<usize>,
     occurs: &impl Fn(&str, &str, &str) -> Option<usize>,
 ) -> bool {
-    if start == 0 || end < start || end > old_lines.len() {
+    if start == 0 || end < start || end > original_lines.len() {
         return false;
     }
     for line_no in start..=end {
-        let Some(count) = occurs(path, &old_lines[line_no - 1], oldname) else {
+        let Some(count) = occurs(path, &original_lines[line_no - 1], oldname) else {
             return false;
         };
         if count == 0 {
@@ -2293,8 +2324,8 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
             let moved = change.import_move()?;
             Some(FileMoveKey {
                 file: moved.file.to_string(),
-                oldname: moved.old_path.to_string(),
-                newname: moved.new_path.to_string(),
+                oldname: moved.original_path.to_string(),
+                newname: moved.updated_path.to_string(),
                 start: moved.start,
                 end: moved.end,
                 anchor: true,
@@ -2663,12 +2694,13 @@ mod tests {
             Change::replaced_text(&moved),
             Some(("old::path::Item", "new::place::Item"))
         );
-        let ranges = Change::old_ranges(&moved, "src/main.rs", 1, line)
+        let ranges = Change::original_ranges(&moved, "src/main.rs", 1, line)
             .expect("range")
             .expect("span");
         assert_eq!(&line[ranges[0].0..ranges[0].1], "old::path::Item");
         assert!(
-            Change::old_ranges(&moved, "src/main.rs", 1, "let item = old::path::Item;").is_err()
+            Change::original_ranges(&moved, "src/main.rs", 1, "let item = old::path::Item;")
+                .is_err()
         );
 
         let directory = ImportMoved::directory(
@@ -2676,11 +2708,11 @@ mod tests {
             "old::path::Item".to_string(),
             "new::place::Item".to_string(),
         );
-        let ranges = Change::old_ranges(&directory, "src/lib.rs", 1, line)
+        let ranges = Change::original_ranges(&directory, "src/lib.rs", 1, line)
             .expect("range")
             .expect("span");
         assert_eq!(&line[ranges[0].0..ranges[0].1], "old::path::Item");
-        let absent = Change::old_ranges(&directory, "src/lib.rs", 2, "let item = 1;")
+        let absent = Change::original_ranges(&directory, "src/lib.rs", 2, "let item = 1;")
             .expect("range")
             .expect("span");
         assert!(absent.is_empty());
