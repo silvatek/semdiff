@@ -36,18 +36,18 @@ pub(crate) fn text_line_changes(
 /// is classified from its changed spans.
 /// An added or removed line is a full-line comment when that line opens with
 /// the dialect's line comment. A modification is one when
-/// both the old line and the new line do. A file with no dialect is never a
+/// both the original line and the updated line do. A file with no dialect is never a
 /// comment. An added or removed line is blank when it holds only ASCII spaces
 /// and tabs. A modification is margin whitespace when the dialect's reader
-/// treats the difference as formatting. Leftover old lines were removed, and
-/// leftover new lines were added.
+/// treats the difference as formatting. Leftover original lines were removed, and
+/// leftover updated lines were added.
 ///
-/// Each record carries `old` and `new`. `old` is a line in the old file. For an
-/// added line it is the old line the text is inserted before, or one past the
-/// last old line when the text is appended. `new` is a line in the new file.
-/// For a removed line it is the new line that follows the removal, or one past
-/// the last new line when the removal is at the end. An identifier rename
-/// records its old line in the scope, as `path:line`. A constant change does
+/// Each record carries `old` and `new`. `old` is a line in the original file. For an
+/// added line it is the original line the text is inserted before, or one past the
+/// last original line when the text is appended. `new` is a line in the updated file.
+/// For a removed line it is the updated line that follows the removal, or one past
+/// the last updated line when the removal is at the end. An identifier rename
+/// records its original line in the scope, as `path:line`. A constant change does
 /// the same. A line scope that would not say which text changed names the
 /// characters, as `path:line(start-end)`. That is more than one change of the
 /// same kind, or one change whose text is repeated. Renames of one name in
@@ -56,19 +56,19 @@ pub(crate) fn text_line_changes(
 /// `new`. Import moves of one import join the same way.
 /// The records are ordered by
 /// `old`, then `new`, which walks the file from the top. Apply rebuilds the
-/// file from the old positions, so that order is for reading.
+/// file from the original positions, so that order is for reading.
 pub(crate) fn line_changes(file: &Scope, before: &str, after: &str) -> Result<ChangeList, String> {
-    let old_lines = split_text(before);
-    let new_lines = split_text(after);
-    let matches = longest_common_subsequence(&old_lines.lines, &new_lines.lines);
+    let original_lines = split_text(before);
+    let updated_lines = split_text(after);
+    let matches = longest_common_subsequence(&original_lines.lines, &updated_lines.lines);
     let mut changes = ChangeList::new();
-    for hunk in hunks(&old_lines.lines, &new_lines.lines, &matches) {
+    for hunk in hunks(&original_lines.lines, &updated_lines.lines, &matches) {
         changes.append(changes_in_hunk(file, &hunk)?);
     }
     changes.sort_by_line();
-    merge_identifier_spans(file, &old_lines.lines, &mut changes)?;
-    merge_import_spans(file, &old_lines.lines, &mut changes)?;
-    disambiguate_file(&mut changes, file.path(), &old_lines.lines);
+    merge_identifier_spans(file, &original_lines.lines, &mut changes)?;
+    merge_import_spans(file, &original_lines.lines, &mut changes)?;
+    disambiguate_file(&mut changes, file.path(), &original_lines.lines);
     Ok(changes)
 }
 
@@ -109,8 +109,8 @@ pub(crate) fn join_text(text: &Text) -> String {
 
 /// One line that occurs in both copies, in the same order.
 struct CommonLine {
-    old_index: usize,
-    new_index: usize,
+    original_index: usize,
+    updated_index: usize,
 }
 
 /// The longest list of lines that occurs in both copies, in the same order.
@@ -123,28 +123,32 @@ struct CommonLine {
 /// once is paired with the earliest copy that still leaves the list as long,
 /// so a later copy of a closing brace stays with the function that was added
 /// or removed.
-fn longest_common_subsequence(old_lines: &[String], new_lines: &[String]) -> Vec<CommonLine> {
-    let lengths = common_lengths(old_lines, new_lines);
-    recover_common_lines(old_lines, new_lines, &lengths)
+fn longest_common_subsequence(
+    original_lines: &[String],
+    updated_lines: &[String],
+) -> Vec<CommonLine> {
+    let lengths = common_lengths(original_lines, updated_lines);
+    recover_common_lines(original_lines, updated_lines, &lengths)
 }
 
 /// How long the common subsequence is for every prefix of the two copies.
 ///
-/// `lengths[old][new]` is that length for the first `old` lines and the first
-/// `new` lines. The bottom-right cell is both copies taken whole.
+/// `lengths[original][updated]` is that length for the first `original` lines and the first
+/// `updated` lines. The bottom-right cell is both copies taken whole.
 pub(in crate::diff) fn common_lengths(
-    old_lines: &[String],
-    new_lines: &[String],
+    original_lines: &[String],
+    updated_lines: &[String],
 ) -> Vec<Vec<usize>> {
-    let mut lengths = vec![vec![0; new_lines.len() + 1]; old_lines.len() + 1];
-    for old_index in 0..old_lines.len() {
-        for new_index in 0..new_lines.len() {
-            lengths[old_index + 1][new_index + 1] = if old_lines[old_index] == new_lines[new_index]
-            {
-                lengths[old_index][new_index] + 1
-            } else {
-                lengths[old_index][new_index + 1].max(lengths[old_index + 1][new_index])
-            };
+    let mut lengths = vec![vec![0; updated_lines.len() + 1]; original_lines.len() + 1];
+    for original_index in 0..original_lines.len() {
+        for updated_index in 0..updated_lines.len() {
+            lengths[original_index + 1][updated_index + 1] =
+                if original_lines[original_index] == updated_lines[updated_index] {
+                    lengths[original_index][updated_index] + 1
+                } else {
+                    lengths[original_index][updated_index + 1]
+                        .max(lengths[original_index + 1][updated_index])
+                };
         }
     }
     lengths
@@ -159,47 +163,49 @@ pub(in crate::diff) fn common_lengths(
 /// function's hunk instead of being paired with the brace that was already
 /// there.
 fn recover_common_lines(
-    old_lines: &[String],
-    new_lines: &[String],
+    original_lines: &[String],
+    updated_lines: &[String],
     lengths: &[Vec<usize>],
 ) -> Vec<CommonLine> {
     let mut matched = Vec::new();
-    let mut old_index = old_lines.len();
-    let mut new_index = new_lines.len();
-    while old_index > 0 && new_index > 0 {
-        let same = old_lines[old_index - 1] == new_lines[new_index - 1];
-        let length = lengths[old_index][new_index];
-        if same && lengths[old_index][new_index - 1] == length {
-            new_index -= 1;
-        } else if same && lengths[old_index - 1][new_index] == length {
-            old_index -= 1;
+    let mut original_index = original_lines.len();
+    let mut updated_index = updated_lines.len();
+    while original_index > 0 && updated_index > 0 {
+        let same = original_lines[original_index - 1] == updated_lines[updated_index - 1];
+        let length = lengths[original_index][updated_index];
+        if same && lengths[original_index][updated_index - 1] == length {
+            updated_index -= 1;
+        } else if same && lengths[original_index - 1][updated_index] == length {
+            original_index -= 1;
         } else if same {
             matched.push(CommonLine {
-                old_index: old_index - 1,
-                new_index: new_index - 1,
+                original_index: original_index - 1,
+                updated_index: updated_index - 1,
             });
-            old_index -= 1;
-            new_index -= 1;
-        } else if lengths[old_index - 1][new_index] >= lengths[old_index][new_index - 1] {
-            old_index -= 1;
+            original_index -= 1;
+            updated_index -= 1;
+        } else if lengths[original_index - 1][updated_index]
+            >= lengths[original_index][updated_index - 1]
+        {
+            original_index -= 1;
         } else {
-            new_index -= 1;
+            updated_index -= 1;
         }
     }
     matched.reverse();
     matched
 }
 
-/// Old and new lines that sit in one gap between common lines.
+/// Original and updated lines that sit in one gap between common lines.
 ///
-/// `next_old_line` and `next_new_line` are the 1-based lines just after the gap.
-/// An addition is inserted before `next_old_line`. A removal is followed by
-/// `next_new_line`. Either one is one past the end when the gap reaches the end.
+/// `next_original_line` and `next_updated_line` are the 1-based lines just after the gap.
+/// An addition is inserted before `next_original_line`. A removal is followed by
+/// `next_updated_line`. Either one is one past the end when the gap reaches the end.
 struct Hunk {
-    old_lines: Vec<IndexedLine>,
-    new_lines: Vec<IndexedLine>,
-    next_old_line: usize,
-    next_new_line: usize,
+    original_lines: Vec<IndexedLine>,
+    updated_lines: Vec<IndexedLine>,
+    next_original_line: usize,
+    next_updated_line: usize,
 }
 
 struct IndexedLine {
@@ -208,52 +214,52 @@ struct IndexedLine {
 }
 
 /// The gaps between matched lines, including anything before the first match and after the last.
-fn hunks(old_lines: &[String], new_lines: &[String], matches: &[CommonLine]) -> Vec<Hunk> {
+fn hunks(original_lines: &[String], updated_lines: &[String], matches: &[CommonLine]) -> Vec<Hunk> {
     let mut found = Vec::new();
-    let mut old_index = 0;
-    let mut new_index = 0;
+    let mut original_index = 0;
+    let mut updated_index = 0;
     for common in matches {
         push_hunk(
             &mut found,
-            old_lines,
-            new_lines,
-            old_index,
-            common.old_index,
-            new_index,
-            common.new_index,
+            original_lines,
+            updated_lines,
+            original_index,
+            common.original_index,
+            updated_index,
+            common.updated_index,
         );
-        old_index = common.old_index + 1;
-        new_index = common.new_index + 1;
+        original_index = common.original_index + 1;
+        updated_index = common.updated_index + 1;
     }
     push_hunk(
         &mut found,
-        old_lines,
-        new_lines,
-        old_index,
-        old_lines.len(),
-        new_index,
-        new_lines.len(),
+        original_lines,
+        updated_lines,
+        original_index,
+        original_lines.len(),
+        updated_index,
+        updated_lines.len(),
     );
     found
 }
 
 fn push_hunk(
     hunks: &mut Vec<Hunk>,
-    old_lines: &[String],
-    new_lines: &[String],
-    old_from: usize,
-    old_to: usize,
-    new_from: usize,
-    new_to: usize,
+    original_lines: &[String],
+    updated_lines: &[String],
+    original_from: usize,
+    original_to: usize,
+    updated_from: usize,
+    updated_to: usize,
 ) {
-    if old_from == old_to && new_from == new_to {
+    if original_from == original_to && updated_from == updated_to {
         return;
     }
     hunks.push(Hunk {
-        old_lines: indexed(old_lines, old_from, old_to),
-        new_lines: indexed(new_lines, new_from, new_to),
-        next_old_line: old_to + 1,
-        next_new_line: new_to + 1,
+        original_lines: indexed(original_lines, original_from, original_to),
+        updated_lines: indexed(updated_lines, updated_from, updated_to),
+        next_original_line: original_to + 1,
+        next_updated_line: updated_to + 1,
     });
 }
 
@@ -270,35 +276,42 @@ fn indexed(lines: &[String], from: usize, to: usize) -> Vec<IndexedLine> {
 
 /// Modifications for the paired lines in a hunk, then removals, then additions.
 ///
-/// Pairing runs from the top of the hunk. A line left over on the old side was
-/// removed. A line left over on the new side was added. A blank line, empty
+/// Pairing runs from the top of the hunk. A line left over on the original side was
+/// removed. A line left over on the updated side was added. A blank line, empty
 /// or holding only ASCII spaces and tabs, is whitespace when the file has a
 /// dialect. A paired line is classified from its changed spans.
 fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
     let path = file.path();
-    let paired = hunk.old_lines.len().min(hunk.new_lines.len());
+    let paired = hunk.original_lines.len().min(hunk.updated_lines.len());
     let mut changes = ChangeList::new();
     for offset in 0..paired {
-        let old = hunk.old_lines[offset].index + 1;
-        let new = hunk.new_lines[offset].index + 1;
-        let old_text = &hunk.old_lines[offset].text;
-        let new_text = &hunk.new_lines[offset].text;
-        classify_line_spans(&mut changes, file, old, new, old_text, new_text)?;
+        let original = hunk.original_lines[offset].index + 1;
+        let updated = hunk.updated_lines[offset].index + 1;
+        let original_text = &hunk.original_lines[offset].text;
+        let updated_text = &hunk.updated_lines[offset].text;
+        classify_line_spans(
+            &mut changes,
+            file,
+            original,
+            updated,
+            original_text,
+            updated_text,
+        )?;
     }
-    for line in &hunk.old_lines[paired..] {
+    for line in &hunk.original_lines[paired..] {
         changes.add(LineRemoved::new(
             file.clone(),
             line.index + 1,
-            hunk.next_new_line,
+            hunk.next_updated_line,
             line.text.clone(),
             full_line_comment(path, &line.text),
             blank_line(path, &line.text),
         ));
     }
-    for line in &hunk.new_lines[paired..] {
+    for line in &hunk.updated_lines[paired..] {
         changes.add(LineAdded::new(
             file.clone(),
-            hunk.next_old_line,
+            hunk.next_original_line,
             line.index + 1,
             line.text.clone(),
             full_line_comment(path, &line.text),
@@ -312,15 +325,15 @@ fn changes_in_hunk(file: &Scope, hunk: &Hunk) -> Result<ChangeList, String> {
 fn classify_line_spans(
     changes: &mut ChangeList,
     file: &Scope,
-    old: usize,
-    new: usize,
-    old_text: &str,
-    new_text: &str,
+    original: usize,
+    updated: usize,
+    original_text: &str,
+    updated_text: &str,
 ) -> Result<(), String> {
     let scope = file
-        .at_lines(old, old)
+        .at_lines(original, original)
         .map_err(|scope| scope.tighten_error("tighten to old lines"))?;
-    changes.append(classify_spans(old_text, new_text, &scope, new));
+    changes.append(classify_spans(original_text, updated_text, &scope, updated));
     Ok(())
 }
 
@@ -360,19 +373,21 @@ fn blank_line(path: &str, text: &str) -> bool {
     text.split('\n').all(only_ascii_blank)
 }
 
-/// Whether changing `old_line` into `new_line` touches only an insignificant margin.
+/// Whether changing `original_line` into `updated_line` touches only an insignificant margin.
 ///
 /// The dialect's reader decides. In the C family, braces mark the block, so
 /// indentation is formatting. In Python, a leading indent change is a block
 /// boundary. Trailing space is insignificant in either reader. A file with no
 /// dialect is not whitespace. A carriage return stays part of the line.
-pub(crate) fn margin_whitespace(path: &str, old_line: &str, new_line: &str) -> bool {
+pub(crate) fn margin_whitespace(path: &str, original_line: &str, updated_line: &str) -> bool {
     let Some(dialect) = dialect_for_path(path) else {
         return false;
     };
     match dialect.family {
-        Family::CFamily => crate::family::c_family::margin_whitespace(old_line, new_line),
-        Family::Python => crate::family::python::margin_whitespace(dialect, old_line, new_line),
+        Family::CFamily => crate::family::c_family::margin_whitespace(original_line, updated_line),
+        Family::Python => {
+            crate::family::python::margin_whitespace(dialect, original_line, updated_line)
+        }
     }
 }
 
@@ -388,8 +403,8 @@ mod tests {
     use crate::dialect::{ANSI_C, JAVASCRIPT, PYTHON, RUST};
     use crate::filesystem::{FileSystem, MemoryFileSystem};
 
-    /// The file after the change list is applied to `old`.
-    fn applied(path: &str, old: &str, changes: &ChangeList) -> String {
+    /// The file after the change list is applied to `original`.
+    fn applied(path: &str, original: &str, changes: &ChangeList) -> String {
         let fs = MemoryFileSystem::new();
         let file = Path::new(path);
         if let Some(parent) = file.parent() {
@@ -397,7 +412,7 @@ mod tests {
                 fs.create_dir(parent).unwrap();
             }
         }
-        fs.write(file, old.as_bytes()).unwrap();
+        fs.write(file, original.as_bytes()).unwrap();
         let document = crate::semdif::document(changes);
         let parsed = crate::semdif::parse_changes(&document).expect("parse");
         crate::apply::apply_changes(&fs, &parsed, Path::new("."), false).expect("apply");
@@ -412,55 +427,55 @@ mod tests {
     /// it reproduces the file.
     #[test]
     fn a_call_joined_onto_the_previous_line_is_the_whole_line() {
-        let old = "    fs.read(&full)\n        .map_err(|error| format!(\"cannot read {}: {error}\", full.display()))\n";
-        let new = "    fs.read(&full).map_err(String::from)\n";
-        let changes = line_changes(&Scope::file("src/diff.rs"), old, new).expect("lines");
+        let original = "    fs.read(&full)\n        .map_err(|error| format!(\"cannot read {}: {error}\", full.display()))\n";
+        let updated = "    fs.read(&full).map_err(String::from)\n";
+        let changes = line_changes(&Scope::file("src/diff.rs"), original, updated).expect("lines");
         let kinds: Vec<_> = (0..changes.len())
             .map(|index| changes[index].kind())
             .collect();
         assert_eq!(kinds, ["line-modified", "line-removed"]);
-        assert_eq!(applied("src/diff.rs", old, &changes), new);
+        assert_eq!(applied("src/diff.rs", original, &changes), updated);
     }
 
     /// A comment word of the rename's text is included in the rename, and apply
     /// changes that comment.
     #[test]
     fn a_comment_word_of_the_same_text_joins_the_renames_and_applies() {
-        let old = "fn foo() {}\n// foo\nfn foo() {}\n";
-        let new = "fn bar() {}\n// bar\nfn bar() {}\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
+        let original = "fn foo() {}\n// foo\nfn foo() {}\n";
+        let updated = "fn bar() {}\n// bar\nfn bar() {}\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), original, updated).expect("lines");
 
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].kind(), "identifier-renamed");
         assert_eq!(changes[0].scope(), "src/main.rs:1-3");
-        assert_eq!(applied("src/main.rs", old, &changes), new);
+        assert_eq!(applied("src/main.rs", original, &changes), updated);
     }
 
     /// A comment word of different text stays a word change. Apply changes both.
     #[test]
     fn a_comment_word_of_different_text_stays_and_applies() {
-        let old = "fn foo() {}\n// keep\nfn foo() {}\n";
-        let new = "fn bar() {}\n// kept\nfn bar() {}\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
+        let original = "fn foo() {}\n// keep\nfn foo() {}\n";
+        let updated = "fn bar() {}\n// kept\nfn bar() {}\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), original, updated).expect("lines");
 
         assert_eq!(changes.len(), 2);
         assert!(has_kind(&changes, "identifier-renamed"));
         assert!(has_kind(&changes, "word-changed"));
         assert_eq!(changes[0].scope(), "src/main.rs:1-3");
-        assert_eq!(applied("src/main.rs", old, &changes), new);
+        assert_eq!(applied("src/main.rs", original, &changes), updated);
     }
 
     /// The name and the same word on one line stay two changes. Apply changes both.
     #[test]
     fn a_string_beside_its_rename_stays_a_word_and_applies() {
-        let old = "let foo = \"foo\";\n";
-        let new = "let bar = \"bar\";\n";
-        let changes = line_changes(&Scope::file("src/main.rs"), old, new).expect("lines");
+        let original = "let foo = \"foo\";\n";
+        let updated = "let bar = \"bar\";\n";
+        let changes = line_changes(&Scope::file("src/main.rs"), original, updated).expect("lines");
 
         assert_eq!(changes.len(), 2);
         assert!(has_kind(&changes, "identifier-renamed"));
         assert!(has_kind(&changes, "word-changed"));
-        assert_eq!(applied("src/main.rs", old, &changes), new);
+        assert_eq!(applied("src/main.rs", original, &changes), updated);
     }
 
     #[test]
