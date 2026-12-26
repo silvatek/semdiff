@@ -13,14 +13,14 @@
 
 use crate::dialect::{dialect_for_path, Dialect};
 
-/// Every integer on `line` whose text is `old_value`.
+/// Every integer on `line` whose text is `original_value`.
 ///
 /// The range is the whole constant, including a unary minus when that minus
 /// belongs to the number. A file with no dialect is an error.
 pub(crate) fn integer_matches(
     path: &str,
     line: &str,
-    old_value: &str,
+    original_value: &str,
 ) -> Result<Vec<(usize, usize)>, String> {
     let Some(dialect) = dialect_for_path(path) else {
         return Err(format!("{path} has no dialect"));
@@ -32,7 +32,7 @@ pub(crate) fn integer_matches(
         } else {
             run.signed
         };
-        if &line[start..run.end] == old_value {
+        if &line[start..run.end] == original_value {
             found.push((start, run.end));
         }
     }
@@ -52,21 +52,21 @@ pub(crate) fn is_integer(text: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|character| character.is_ascii_digit())
 }
 
-/// Every boolean value on `line` whose text is `old_value`.
+/// Every boolean value on `line` whose text is `original_value`.
 ///
 /// A file with no dialect is an error. A dialect that lists no booleans
 /// reports none.
 pub(crate) fn boolean_matches(
     path: &str,
     line: &str,
-    old_value: &str,
+    original_value: &str,
 ) -> Result<Vec<(usize, usize)>, String> {
     let Some(dialect) = dialect_for_path(path) else {
         return Err(format!("{path} has no dialect"));
     };
     Ok(boolean_tokens(dialect, line)
         .into_iter()
-        .filter(|(start, end)| &line[*start..*end] == old_value)
+        .filter(|(start, end)| &line[*start..*end] == original_value)
         .collect())
 }
 

@@ -6,7 +6,7 @@
 //! characters of one word. A span that widens to the same kind of change at
 //! the same place as one already kept is counted on that change.
 //! When every span classifies, the changes do not cover the same bytes, and
-//! they produce the new line, the line is those changes. Anything else is one
+//! they produce the updated line, the line is those changes. Anything else is one
 //! modification.
 
 #![cfg_attr(not(test), allow(dead_code))]
@@ -26,24 +26,24 @@ use super::{find_changed_spans, Edge, Span, WidenContext};
 
 /// The changes for the changed spans on one line.
 ///
-/// `scope` names that line in the old file. `new_line_number` is that line in
-/// the new file. The list is empty when the two texts are the same. A span that
+/// `scope` names that line in the original file. `updated_line_number` is that line in
+/// the updated file. The list is empty when the two texts are the same. A span that
 /// widens to a change already kept is counted on that change. Spans that do
 /// not all classify, changes that cover the same bytes, and changes that do
-/// not produce the new line, are one modified line.
+/// not produce the updated line, are one modified line.
 pub(crate) fn classify_spans(
     original_text: &str,
-    new_text: &str,
+    updated_text: &str,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> ChangeList {
-    if original_text == new_text {
+    if original_text == updated_text {
         return ChangeList::new();
     }
-    let spans = find_spans(original_text, new_text, scope);
+    let spans = find_spans(original_text, updated_text, scope);
     let mut changes = ChangeList::new();
     for span in &spans {
-        if let Some(change) = classify_span(span, scope, new_line_number) {
+        if let Some(change) = classify_span(span, scope, updated_line_number) {
             if let Some(index) = find_duplicate(&changes, change.as_ref()) {
                 changes.get_mut(index).increment_spans();
             } else {
@@ -53,15 +53,20 @@ pub(crate) fn classify_spans(
     }
     if all_spans_classified(&changes, &spans) && !overlaps(&changes) {
         disambiguate_line(&mut changes, scope.start(), original_text);
-        if rebuilds_line(&changes, scope, original_text, new_text) {
+        if rebuilds_line(&changes, scope, original_text, updated_text) {
             return changes;
         }
     }
-    modified_line(original_text, new_text, scope, new_line_number)
+    modified_line(original_text, updated_text, scope, updated_line_number)
 }
 
-/// Whether these changes turn the old line into the new one.
-fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_text: &str) -> bool {
+/// Whether these changes turn the original line into the updated one.
+fn rebuilds_line(
+    changes: &ChangeList,
+    scope: &Scope,
+    original_text: &str,
+    updated_text: &str,
+) -> bool {
     let line_no = scope.start();
     if line_no == 0 {
         return false;
@@ -90,7 +95,7 @@ fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_t
     plan.rebuild(file, &lines).is_ok_and(|rebuilt| {
         rebuilt
             .get(line_no - 1)
-            .is_some_and(|line| line == new_text)
+            .is_some_and(|line| line == updated_text)
     })
 }
 
@@ -98,8 +103,8 @@ fn rebuilds_line(changes: &ChangeList, scope: &Scope, original_text: &str, new_t
 ///
 /// Each span is marked when either side lies inside a string or a comment.
 /// A file with no dialect leaves those marks unset.
-fn find_spans<'a>(original_text: &'a str, new_text: &'a str, scope: &Scope) -> Vec<Span<'a>> {
-    let mut spans = find_changed_spans(original_text, new_text);
+fn find_spans<'a>(original_text: &'a str, updated_text: &'a str, scope: &Scope) -> Vec<Span<'a>> {
+    let mut spans = find_changed_spans(original_text, updated_text);
     if let Some(dialect) = scope.dialect() {
         for span in &mut spans {
             mark_string_and_comment(dialect, span);
@@ -120,23 +125,23 @@ fn classified_spans(changes: &ChangeList) -> usize {
     changes.into_iter().map(|change| change.spans()).sum()
 }
 
-/// The whole new line, recorded as one modification.
+/// The whole updated line, recorded as one modification.
 fn modified_line(
     original_text: &str,
-    new_text: &str,
+    updated_text: &str,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> ChangeList {
     let path = scope.path();
     let mut changes = ChangeList::new();
     changes.add(LineModified::new(
         Scope::file(path),
         scope.start(),
-        new_line_number,
-        new_text.to_string(),
+        updated_line_number,
+        updated_text.to_string(),
         crate::diff::full_line_comment(path, original_text)
-            && crate::diff::full_line_comment(path, new_text),
-        crate::diff::margin_whitespace(path, original_text, new_text),
+            && crate::diff::full_line_comment(path, updated_text),
+        crate::diff::margin_whitespace(path, original_text, updated_text),
     ));
     changes
 }
@@ -152,7 +157,7 @@ fn modified_line(
 fn classify_span(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     if scope.dialect().is_none() {
         return None;
@@ -167,7 +172,7 @@ fn classify_span(
         try_expression,
     ];
     for change in classifiers {
-        if let Some(record) = change(span, scope, new_line_number) {
+        if let Some(record) = change(span, scope, updated_line_number) {
             return Some(record);
         }
     }
@@ -212,7 +217,7 @@ fn mark_string_and_comment(dialect: &Dialect, span: &mut Span<'_>) {
 fn try_whitespace(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     if span.in_string || span.in_comment {
         return None;
@@ -221,10 +226,10 @@ fn try_whitespace(
     let updated = span.updated_text?;
     let start = characters_before(span.original_line, span.original_start)?;
     if original.is_empty() {
-        return added_blanks(span, scope, new_line_number, start, updated);
+        return added_blanks(span, scope, updated_line_number, start, updated);
     }
     if updated.is_empty() {
-        return removed_blanks(span, scope, new_line_number, start, original);
+        return removed_blanks(span, scope, updated_line_number, start, original);
     }
     None
 }
@@ -233,14 +238,14 @@ fn try_whitespace(
 fn added_blanks(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
     start: usize,
     text: &str,
 ) -> Option<Box<dyn Change>> {
     blank_run(span.updated_line, span.updated_start, text)?;
     Some(Box::new(WhitespaceAdded::new(
         scope.clone(),
-        new_line_number,
+        updated_line_number,
         start,
         text.to_string(),
     )))
@@ -250,14 +255,14 @@ fn added_blanks(
 fn removed_blanks(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
     start: usize,
     text: &str,
 ) -> Option<Box<dyn Change>> {
     blank_run(span.original_line, span.original_start, text)?;
     Some(Box::new(WhitespaceRemoved::new(
         scope.clone(),
-        new_line_number,
+        updated_line_number,
         start,
         text.chars().count(),
     )))
@@ -305,8 +310,12 @@ fn characters_before(line: &str, at: usize) -> Option<usize> {
 /// changed name inside that path widens with it. A span inside a comment is
 /// not this change. A span inside a string is not this change when the dialect
 /// writes the path outside a string. `None` means this span is not that path.
-/// The record stores where the path starts on the old line.
-fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+/// The record stores where the path starts on the original line.
+fn try_import(
+    span: &Span<'_>,
+    scope: &Scope,
+    updated_line_number: usize,
+) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
     if span.in_comment {
         return None;
@@ -341,7 +350,7 @@ fn try_import(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<
     Some(Box::new(
         ImportMoved::new(
             scope.clone(),
-            new_line_number,
+            updated_line_number,
             original_path.to_string(),
             updated_path.to_string(),
         )
@@ -395,7 +404,11 @@ fn is_the_import_path(dialect: &Dialect, line: &str, start: usize, path: &str) -
 /// A span inside a string or a comment is not this change. `None` means this
 /// span is not that integer. The constant records where the span starts so a
 /// repeated value can name its characters.
-fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+fn try_integer(
+    span: &Span<'_>,
+    scope: &Scope,
+    updated_line_number: usize,
+) -> Option<Box<dyn Change>> {
     if span.in_string || span.in_comment {
         return None;
     }
@@ -410,7 +423,7 @@ fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
     Some(Box::new(
         ConstantChanged::new(
             scope.clone(),
-            new_line_number,
+            updated_line_number,
             original_value.to_string(),
             updated_value.to_string(),
         )
@@ -422,7 +435,11 @@ fn try_integer(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
 ///
 /// A span inside a string or a comment is not this change. `None` means this
 /// span is not that boolean. A boolean is a whole name the dialect lists.
-fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+fn try_boolean(
+    span: &Span<'_>,
+    scope: &Scope,
+    updated_line_number: usize,
+) -> Option<Box<dyn Change>> {
     if span.in_string || span.in_comment {
         return None;
     }
@@ -440,7 +457,7 @@ fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
     Some(Box::new(
         ConstantChanged::new(
             scope.clone(),
-            new_line_number,
+            updated_line_number,
             original.to_string(),
             updated.to_string(),
         )
@@ -456,7 +473,7 @@ fn try_boolean(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option
 fn try_identifier(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     if span.in_string || span.in_comment {
         return None;
@@ -470,7 +487,7 @@ fn try_identifier(
     }
     Some(Box::new(IdentifierRenamed::new(
         scope.clone(),
-        new_line_number,
+        updated_line_number,
         original_name.to_string(),
         updated_name.to_string(),
         widened.original_start,
@@ -484,7 +501,7 @@ fn try_identifier(
 /// or a word the dialect does not accept as a name. `None` means this span is
 /// not that word. The record stores the widened text and whether the word
 /// sits in a string or a comment.
-fn try_word(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Box<dyn Change>> {
+fn try_word(span: &Span<'_>, scope: &Scope, updated_line_number: usize) -> Option<Box<dyn Change>> {
     let dialect = scope.dialect()?;
     let mut widened = super::widen(span, is_word_character)?;
     mark_string_and_comment(dialect, &mut widened);
@@ -496,7 +513,7 @@ fn try_word(span: &Span<'_>, scope: &Scope, new_line_number: usize) -> Option<Bo
     Some(Box::new(
         WordChanged::new(
             scope.clone(),
-            new_line_number,
+            updated_line_number,
             original_text.to_string(),
             updated_text.to_string(),
             widened.in_string,
@@ -577,12 +594,12 @@ fn is_one_word(text: &str) -> bool {
 /// The acceptor is built with the dialect, then the span widens through it.
 /// The record keeps the widened text. A span inside a string or a comment is
 /// not this change. `None` means the span does not widen, or both sides are
-/// the same text. The record stores where the old text starts so a repeated
+/// the same text. The record stores where the original text starts so a repeated
 /// copy can name its characters.
 fn try_expression(
     span: &Span<'_>,
     scope: &Scope,
-    new_line_number: usize,
+    updated_line_number: usize,
 ) -> Option<Box<dyn Change>> {
     if span.in_string || span.in_comment {
         return None;
@@ -597,7 +614,7 @@ fn try_expression(
     Some(Box::new(
         ExpressionChanged::new(
             scope.clone(),
-            new_line_number,
+            updated_line_number,
             original_text.to_string(),
             updated_text.to_string(),
         )
@@ -616,7 +633,7 @@ fn find_duplicate(changes: &ChangeList, change: &dyn Change) -> Option<usize> {
     })
 }
 
-/// Whether two changes cover the same bytes of the old line.
+/// Whether two changes cover the same bytes of the original line.
 ///
 /// A change that does not record where it starts is not compared.
 fn overlaps(changes: &ChangeList) -> bool {
@@ -684,26 +701,31 @@ mod tests {
     use crate::change::{Change, Scope};
     use crate::semdif::write_fields;
 
-    /// The file line, the new line number, the two values, and where the span starts.
+    /// The file line, the updated line number, the two values, and where the span starts.
     fn constant_changes(
         path: &str,
-        old: usize,
-        new_line: usize,
-        old_text: &str,
-        new_text: &str,
+        original_line_number: usize,
+        updated_line_number: usize,
+        original_text: &str,
+        updated_text: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
+        let found = classify_spans(
+            original_text,
+            updated_text,
+            &Scope::line(path, original_line_number),
+            updated_line_number,
+        );
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "constant-changed");
-            let (old_value, new_value) = change.replaced_text().expect("constant text");
-            let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (original_value, updated_value) = change.replaced_text().expect("constant text");
+            let (_, updated_line_number) = change.line_edit().expect("line").position();
             let (start, _) = change.covered().expect("place");
             values.push((
                 change.scope().as_str().to_string(),
-                new_line_no,
-                old_value.to_string(),
-                new_value.to_string(),
+                updated_line_number,
+                original_value.to_string(),
+                updated_value.to_string(),
                 start,
             ));
         }
@@ -1058,26 +1080,31 @@ mod tests {
         );
     }
 
-    /// The file, the old line, the new line, and the new text of one modified line.
+    /// The file, the original line, the updated line, and the updated text of one modified line.
     fn whole_line(
         path: &str,
-        old: usize,
-        new_line: usize,
-        old_text: &str,
-        new_text: &str,
+        original_line_number: usize,
+        updated_line_number: usize,
+        original_text: &str,
+        updated_text: &str,
     ) -> (String, usize, usize, String) {
-        let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
+        let found = classify_spans(
+            original_text,
+            updated_text,
+            &Scope::line(path, original_line_number),
+            updated_line_number,
+        );
         assert_eq!(found.len(), 1);
         let change = &found[0];
         assert_eq!(change.kind(), "line-modified");
         let edit = change.line_edit().expect("line");
         assert!(!edit.is_comment());
         assert!(!edit.is_whitespace());
-        let (old_line, new_line_no) = edit.position();
+        let (original_line_number, updated_line_number) = edit.position();
         (
             change.scope().as_str().to_string(),
-            old_line,
-            new_line_no,
+            original_line_number,
+            updated_line_number,
             edit.text().expect("text").to_string(),
         )
     }
@@ -1085,16 +1112,16 @@ mod tests {
     /// The kind, scope, and the two texts of each change on one line.
     fn word_changes(
         path: &str,
-        old: usize,
-        new_line: usize,
+        original_line_number: usize,
+        updated_line_number: usize,
         original_line: &str,
         updated_line: &str,
     ) -> Vec<(String, String, String, String)> {
         let found = classify_spans(
             original_line,
             updated_line,
-            &Scope::line(path, old),
-            new_line,
+            &Scope::line(path, original_line_number),
+            updated_line_number,
         );
         (&found)
             .into_iter()
@@ -1484,24 +1511,29 @@ mod tests {
         assert!(!details.contains("spans"));
     }
 
-    /// The file line, the new line number, the two names, and where the span starts.
+    /// The file line, the updated line number, the two names, and where the span starts.
     fn identifier_changes(
         path: &str,
-        old: usize,
-        new_line: usize,
-        old_text: &str,
-        new_text: &str,
+        original_line_number: usize,
+        updated_line_number: usize,
+        original_text: &str,
+        updated_text: &str,
     ) -> Vec<(String, usize, String, String, usize)> {
-        let found = classify_spans(old_text, new_text, &Scope::line(path, old), new_line);
+        let found = classify_spans(
+            original_text,
+            updated_text,
+            &Scope::line(path, original_line_number),
+            updated_line_number,
+        );
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "identifier-renamed");
             let (original_name, updated_name) = change.replaced_text().expect("identifier");
-            let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (_, updated_line_number) = change.line_edit().expect("line").position();
             let (start, _) = change.covered().expect("span");
             values.push((
                 change.scope().as_str().to_string(),
-                new_line_no,
+                updated_line_number,
                 original_name.to_string(),
                 updated_name.to_string(),
                 start,
@@ -2226,11 +2258,11 @@ mod tests {
         assert!(found.is_empty());
     }
 
-    /// One expression record: scope, new line, the two sides, where the text starts, and spans.
+    /// One expression record: scope, updated line, the two sides, where the text starts, and spans.
     fn listed_expression(
         path: &str,
         line: usize,
-        new_line: usize,
+        updated_line_number: usize,
         original_line: &str,
         updated_line: &str,
     ) -> (String, usize, String, String, usize, usize) {
@@ -2238,13 +2270,13 @@ mod tests {
             original_line,
             updated_line,
             &Scope::line(path, line),
-            new_line,
+            updated_line_number,
         );
         assert_eq!(found.len(), 1, "{original_line}");
         let change = &found[0];
         assert_eq!(change.kind(), "expression-changed", "{original_line}");
         let (original_text, updated_text) = change.replaced_text().expect("expression");
-        let (_, new_line_no) = change.line_edit().expect("line").position();
+        let (_, updated_line_number) = change.line_edit().expect("line").position();
         let (start, _) = change.covered().expect("place");
         let mut details = String::new();
         write_fields(&mut details, change);
@@ -2253,7 +2285,7 @@ mod tests {
         assert!(!details.contains("position"), "{original_line}");
         (
             change.scope().as_str().to_string(),
-            new_line_no,
+            updated_line_number,
             original_text.to_string(),
             updated_text.to_string(),
             start,
@@ -2264,18 +2296,18 @@ mod tests {
     #[test]
     fn expressions_widen_to_one_record() {
         let line = 4;
-        let new_line = 9;
+        let updated_line_number = 9;
         assert_eq!(
             listed_expression(
                 "src/main.rs",
                 line,
-                new_line,
+                updated_line_number,
                 "return item;",
                 "return item.trim();",
             ),
             (
                 "src/main.rs:4".to_string(),
-                new_line,
+                updated_line_number,
                 "item".to_string(),
                 "item.trim()".to_string(),
                 7,
@@ -2286,13 +2318,13 @@ mod tests {
             listed_expression(
                 "src/main.rs",
                 line,
-                new_line,
+                updated_line_number,
                 "\"src/main.rs\".to_string();",
                 "Scope::file(\"src/main.rs\");",
             ),
             (
                 "src/main.rs:4".to_string(),
-                new_line,
+                updated_line_number,
                 "\"src/main.rs\".to_string()".to_string(),
                 "Scope::file(\"src/main.rs\")".to_string(),
                 0,
@@ -2300,10 +2332,16 @@ mod tests {
             )
         );
         assert_eq!(
-            listed_expression("src/main.rs", line, new_line, "foo + bar", "foo    - bar",),
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "foo + bar",
+                "foo    - bar",
+            ),
             (
                 "src/main.rs:4".to_string(),
-                new_line,
+                updated_line_number,
                 "foo + bar".to_string(),
                 "foo    - bar".to_string(),
                 0,
@@ -2314,13 +2352,13 @@ mod tests {
             listed_expression(
                 "src/main.rs",
                 line,
-                new_line,
+                updated_line_number,
                 "return item",
                 "return item + \"!\"",
             ),
             (
                 "src/main.rs:4".to_string(),
-                new_line,
+                updated_line_number,
                 "item".to_string(),
                 "item + \"!\"".to_string(),
                 7,
@@ -2334,7 +2372,7 @@ mod tests {
             original_line,
             updated_line,
             &Scope::line("src/main.rs", line),
-            new_line,
+            updated_line_number,
         );
         assert_eq!(found.len(), 1, "{original_line}");
         let change = &found[0];
@@ -2344,25 +2382,25 @@ mod tests {
         assert_eq!(change.spans(), 1);
     }
 
-    /// The file line, the new line number, the two paths, where the path starts, and how many spans widened to it.
+    /// The file line, the updated line number, the two paths, where the path starts, and how many spans widened to it.
     fn import_moves(
         path: &str,
-        old: usize,
-        new_line: usize,
+        original_line_number: usize,
+        updated_line_number: usize,
         original_line: &str,
         updated_line: &str,
     ) -> Vec<(String, usize, String, String, usize, usize)> {
         let found = classify_spans(
             original_line,
             updated_line,
-            &Scope::line(path, old),
-            new_line,
+            &Scope::line(path, original_line_number),
+            updated_line_number,
         );
         let mut values = Vec::new();
         for change in &found {
             assert_eq!(change.kind(), "import-moved");
             let (original_path, updated_path) = change.replaced_text().expect("import");
-            let (_, new_line_no) = change.line_edit().expect("line").position();
+            let (_, updated_line_number) = change.line_edit().expect("line").position();
             let (start, end) = change.covered().expect("span");
             assert_eq!(end, start + original_path.len());
             let mut details = String::new();
@@ -2371,7 +2409,7 @@ mod tests {
             assert!(!details.contains("occurrence"), "{details}");
             values.push((
                 change.scope().as_str().to_string(),
-                new_line_no,
+                updated_line_number,
                 original_path.to_string(),
                 updated_path.to_string(),
                 start,
