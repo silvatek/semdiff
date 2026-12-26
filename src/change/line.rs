@@ -48,15 +48,15 @@ fn line_count(text: &str) -> usize {
 
 /// Joins `next` onto `current` when it continues the same kind, scope, and flags.
 ///
-/// `old_len` and `new_len` are how far `current` already reaches. The next
+/// `original_len` and `updated_len` are how far `current` already reaches. The next
 /// change continues it when each side's first line plus that length equals
 /// the next change's first line. The joined text is stored on `current`.
 /// A comment does not join a line that is not a comment, and a whitespace
 /// edit does not join a line that is not whitespace, so those stay two records.
 fn extend_following(
     current: &mut dyn Change,
-    old_len: usize,
-    new_len: usize,
+    original_len: usize,
+    updated_len: usize,
     next: &dyn Change,
 ) -> bool {
     if next.kind() != current.kind() || next.scope() != current.scope() {
@@ -83,10 +83,10 @@ fn extend_following(
     if line.is_comment() != current_is_comment || line.is_whitespace() != current_is_whitespace {
         return false;
     }
-    let Some(next_old) = old.checked_add(old_len) else {
+    let Some(next_old) = old.checked_add(original_len) else {
         return false;
     };
-    let Some(next_new) = new.checked_add(new_len) else {
+    let Some(next_new) = new.checked_add(updated_len) else {
         return false;
     };
     if next_old != following.old || next_new != following.new {
@@ -199,19 +199,19 @@ pub(crate) fn merge_adjacent(changes: &mut super::ChangeList) {
 /// blank before the first run or after the second. The pass uses the match
 /// that leaves fewer contiguous runs. When both placements leave the same
 /// number, the match is the blank before the first run. Only whitespace lines
-/// move, and the number of matched lines stays the same. `new_sources` is the
-/// new text of each file and `old_sources` is the old text.
+/// move, and the number of matched lines stays the same. `updated_sources` is the
+/// new text of each file and `original_sources` is the old text.
 pub(crate) fn whitespace_match_adjustment(
-    new_sources: &[super::SourceText],
-    old_sources: &[super::SourceText],
+    updated_sources: &[super::SourceText],
+    original_sources: &[super::SourceText],
     changes: &mut super::ChangeList,
 ) {
     let limit = changes.len().saturating_add(1);
     for _ in 0..limit {
-        let moved = new_sources
+        let moved = updated_sources
             .iter()
             .any(|source| adjust_blank(changes, &source.path, &source.lines, false))
-            || old_sources
+            || original_sources
                 .iter()
                 .any(|source| adjust_blank(changes, &source.path, &source.lines, true));
         if !moved {
@@ -505,18 +505,20 @@ fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
 /// left for the line merge. The next block is its own record. A header
 /// without its body stays a line change. A block that still contains a
 /// matched line has no line change for that line, so the records stay line
-/// changes. Apply inserts or deletes the block's lines. `new_sources` is the
-/// new text of each file and `old_sources` is the old text, so a callable
+/// changes. Apply inserts or deletes the block's lines. `updated_sources` is the
+/// new text of each file and `original_sources` is the old text, so a callable
 /// inside a type's block can be recorded as a method. Tightening that block
 /// starts from a file scope, and another kind is an error.
 pub(crate) fn promote_named_blocks(
-    new_sources: &[super::SourceText],
-    old_sources: &[super::SourceText],
+    updated_sources: &[super::SourceText],
+    original_sources: &[super::SourceText],
     changes: &mut super::ChangeList,
 ) -> Result<(), String> {
     let mut index = 0;
     while index < changes.len() {
-        if let Some(promoted) = named_block_replacing(new_sources, old_sources, changes, index)? {
+        if let Some(promoted) =
+            named_block_replacing(updated_sources, original_sources, changes, index)?
+        {
             let earlier = promoted.drop.iter().filter(|at| **at < index).count();
             changes.merge(index, &promoted.drop, promoted.change);
             index = index - earlier + 1;
@@ -536,8 +538,8 @@ struct BlockReplacement {
 
 /// The named block that replaces the line change at `index`, when that line starts one.
 fn named_block_replacing(
-    new_sources: &[super::SourceText],
-    old_sources: &[super::SourceText],
+    updated_sources: &[super::SourceText],
+    original_sources: &[super::SourceText],
     changes: &super::ChangeList,
     index: usize,
 ) -> Result<Option<BlockReplacement>, String> {
@@ -553,7 +555,11 @@ fn named_block_replacing(
     }
     let (header_old, header_new) = line.position();
     let at = if removal { header_old } else { header_new };
-    let sources = if removal { old_sources } else { new_sources };
+    let sources = if removal {
+        original_sources
+    } else {
+        updated_sources
+    };
     let Some(lines) = file_lines(sources, change.scope().path()) else {
         return Ok(None);
     };
@@ -961,8 +967,8 @@ impl LineEdit for LineAdded {
     }
 
     fn extend(&mut self, next: &dyn Change) -> bool {
-        let new_len = line_count(&self.body.text);
-        extend_following(self, 0, new_len, next)
+        let updated_len = line_count(&self.body.text);
+        extend_following(self, 0, updated_len, next)
     }
 }
 
@@ -1237,14 +1243,14 @@ impl Change for NamedBlockRemoved {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let old_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+        let original_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
             format!(
                 "line {} is outside {}",
                 self.body.old,
                 context.file.display()
             )
         })?;
-        plan.remove_range(context.file, self.body.old, old_end)
+        plan.remove_range(context.file, self.body.old, original_end)
     }
 }
 
@@ -1383,14 +1389,14 @@ impl Change for LineRemoved {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let old_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+        let original_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
             format!(
                 "line {} is outside {}",
                 self.body.old,
                 context.file.display()
             )
         })?;
-        plan.remove_range(context.file, self.body.old, old_end)
+        plan.remove_range(context.file, self.body.old, original_end)
     }
 }
 
@@ -1427,8 +1433,8 @@ impl LineEdit for LineRemoved {
     }
 
     fn extend(&mut self, next: &dyn Change) -> bool {
-        let old_len = line_count(&self.body.text);
-        extend_following(self, old_len, 0, next)
+        let original_len = line_count(&self.body.text);
+        extend_following(self, original_len, 0, next)
     }
 }
 
@@ -1616,11 +1622,11 @@ mod tests {
 
     /// The list after line additions and removals have been promoted.
     fn promoted(
-        new_sources: &[SourceText],
-        old_sources: &[SourceText],
+        updated_sources: &[SourceText],
+        original_sources: &[SourceText],
         mut changes: ChangeList,
     ) -> ChangeList {
-        promote_named_blocks(new_sources, old_sources, &mut changes).expect("named block");
+        promote_named_blocks(updated_sources, original_sources, &mut changes).expect("named block");
         changes
     }
 
@@ -2610,7 +2616,7 @@ mod tests {
 
     #[test]
     fn a_blank_match_moves_to_the_blank_that_ends_the_following_addition() {
-        let new_sources = [source(
+        let updated_sources = [source(
             "src/main.rs",
             &[
                 "// kept",
@@ -2623,7 +2629,7 @@ mod tests {
                 "// after",
             ],
         )];
-        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let original_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineAdded::new(
                 Scope::file("src/main.rs"),
@@ -2667,7 +2673,7 @@ mod tests {
             ),
         ]);
 
-        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+        whitespace_match_adjustment(&updated_sources, &original_sources, &mut changes);
 
         let positions: Vec<_> = (0..changes.len())
             .map(|index| {
@@ -2689,7 +2695,7 @@ mod tests {
 
     #[test]
     fn a_blank_match_moves_to_the_blank_that_ends_the_following_removal() {
-        let old_sources = [source(
+        let original_sources = [source(
             "src/main.rs",
             &[
                 "// kept",
@@ -2702,7 +2708,7 @@ mod tests {
                 "// after",
             ],
         )];
-        let new_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let updated_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineRemoved::new(
                 Scope::file("src/main.rs"),
@@ -2746,7 +2752,7 @@ mod tests {
             ),
         ]);
 
-        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+        whitespace_match_adjustment(&updated_sources, &original_sources, &mut changes);
 
         let positions: Vec<_> = (0..changes.len())
             .map(|index| changes[index].line_edit().expect("line").position())
@@ -2757,7 +2763,7 @@ mod tests {
 
     #[test]
     fn a_blank_match_moves_before_the_first_run_when_that_joins_the_runs() {
-        let new_sources = [source(
+        let updated_sources = [source(
             "src/main.rs",
             &[
                 "// kept",
@@ -2770,7 +2776,7 @@ mod tests {
                 "// after",
             ],
         )];
-        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let original_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineAdded::new(
                 Scope::file("src/main.rs"),
@@ -2814,7 +2820,7 @@ mod tests {
             ),
         ]);
 
-        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+        whitespace_match_adjustment(&updated_sources, &original_sources, &mut changes);
 
         let positions: Vec<_> = (0..changes.len())
             .map(|index| {
@@ -2836,7 +2842,7 @@ mod tests {
 
     #[test]
     fn both_ends_join_one_run_and_the_match_stays_before_the_first() {
-        let new_sources = [source(
+        let updated_sources = [source(
             "src/main.rs",
             &[
                 "// kept",
@@ -2850,7 +2856,7 @@ mod tests {
                 "// after",
             ],
         )];
-        let old_sources = [source("src/main.rs", &["// kept", "", "// after"])];
+        let original_sources = [source("src/main.rs", &["// kept", "", "// after"])];
         let mut changes = listed([
             LineAdded::new(
                 Scope::file("src/main.rs"),
@@ -2902,7 +2908,7 @@ mod tests {
             ),
         ]);
 
-        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+        whitespace_match_adjustment(&updated_sources, &original_sources, &mut changes);
 
         let positions: Vec<_> = (0..changes.len())
             .map(|index| changes[index].line_edit().expect("line").position())
@@ -2915,7 +2921,7 @@ mod tests {
 
     #[test]
     fn a_repeated_closing_brace_keeps_the_match_the_matcher_chose() {
-        let new_sources = [source(
+        let updated_sources = [source(
             "src/main.rs",
             &[
                 "// kept",
@@ -2928,7 +2934,7 @@ mod tests {
                 "// after",
             ],
         )];
-        let old_sources = [source("src/main.rs", &["// kept", "}", "// after"])];
+        let original_sources = [source("src/main.rs", &["// kept", "}", "// after"])];
         let mut changes = listed([
             LineAdded::new(
                 Scope::file("src/main.rs"),
@@ -2972,18 +2978,18 @@ mod tests {
             ),
         ]);
 
-        whitespace_match_adjustment(&new_sources, &old_sources, &mut changes);
+        whitespace_match_adjustment(&updated_sources, &original_sources, &mut changes);
 
         assert_eq!(changes[4].line_edit().expect("brace").position(), (3, 7));
         assert_eq!(changes[4].line_edit().expect("brace").text(), Some("}"));
     }
 
     /// A modified line in `src/main.rs`.
-    fn modified_at(old: usize, new_line: usize, text: &str) -> LineModified {
+    fn modified_at(old: usize, updated_line: usize, text: &str) -> LineModified {
         LineModified::new(
             Scope::file("src/main.rs"),
             old,
-            new_line,
+            updated_line,
             text.to_string(),
             false,
             false,

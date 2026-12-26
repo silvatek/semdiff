@@ -1019,7 +1019,7 @@ fn rename_row<'a>(
     summary: &str,
     class: &'static str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
-    let Some(ranges) = change.old_ranges(file, line_no, line)? else {
+    let Some(ranges) = change.original_ranges(file, line_no, line)? else {
         return Ok(None);
     };
     if ranges.is_empty() {
@@ -1212,7 +1212,7 @@ fn line_sides(
     for line_no in start..=end {
         let line = old.line(file, line_no)?;
         let ranges = change
-            .old_ranges(file, line_no, &line)?
+            .original_ranges(file, line_no, &line)?
             .ok_or_else(|| format!("line {line_no} is outside {file}"))?;
         if !ranges.is_empty() {
             marked = true;

@@ -377,7 +377,7 @@ impl Change for HashCheck {
     }
 
     fn original_hash(&self) -> Option<&str> {
-        Some(self.old_hash())
+        Some(Digest::original_hash(self))
     }
 }
 
@@ -388,11 +388,11 @@ impl Content for HashCheck {
 }
 
 impl Digest for HashCheck {
-    fn old_hash(&self) -> &str {
+    fn original_hash(&self) -> &str {
         &self.original_hash
     }
 
-    fn new_hash(&self) -> &str {
+    fn updated_hash(&self) -> &str {
         &self.updated_hash
     }
 }

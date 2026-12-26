@@ -243,7 +243,7 @@ fn file_digest(batch: &[&dyn Change]) -> Result<Option<String>, String> {
         if found.is_some() {
             return Err(format!("{} has more than one hash-check", change.scope()));
         }
-        found = Some(digest.new_hash().to_string());
+        found = Some(digest.updated_hash().to_string());
     }
     Ok(found)
 }
