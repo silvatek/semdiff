@@ -30,11 +30,11 @@ pub fn apply(
 
 /// Replays `changes` onto the tree at `source`.
 ///
-/// Unless `ignore_hash` is set, every old hash is checked by reading the file
-/// it names, and two different new hashes for one file abort before any write.
+/// Unless `ignore_hash` is set, every original hash is checked by reading the file
+/// it names, and two different updated hashes for one file abort before any write.
 /// Every change's apply runs next, and then every change is offered as a
 /// content edit. A change may write in its apply, edit content, or do both.
-/// A content edit skips a file whose bytes already match that new hash. A
+/// A content edit skips a file whose bytes already match that updated hash. A
 /// path-scoped identifier rename is the name change, and it is left alone on
 /// that file.
 pub(crate) fn apply_changes(
@@ -56,18 +56,18 @@ pub(crate) fn apply_changes(
     Ok(())
 }
 
-/// Checks old hashes by reading each file, then rejects two different new hashes.
+/// Checks original hashes by reading each file, then rejects two different updated hashes.
 ///
 /// The two walks stay separate. A mismatch or a conflict leaves the tree unchanged.
 fn check_hashes(fs: &dyn FileSystem, changes: &ChangeList, source: &Path) -> Result<(), String> {
-    check_old_hashes(fs, changes, source)?;
-    reject_conflicting_new_hashes(changes, source)
+    check_original_hashes(fs, changes, source)?;
+    reject_conflicting_updated_hashes(changes, source)
 }
 
-/// Reads each file an old hash names and requires that hash.
+/// Reads each file an original hash names and requires that hash.
 ///
 /// The file can match only one hash, so a second, different hash fails this read.
-fn check_old_hashes(
+fn check_original_hashes(
     fs: &dyn FileSystem,
     changes: &ChangeList,
     source: &Path,
@@ -97,10 +97,10 @@ fn original_path<'a>(path: &'a str, changes: &'a ChangeList) -> &'a str {
     path
 }
 
-/// Aborts when one path records two different new hashes.
+/// Aborts when one path records two different updated hashes.
 ///
-/// The new bytes are not on disk yet, so this does not read the file.
-fn reject_conflicting_new_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
+/// The updated bytes are not on disk yet, so this does not read the file.
+fn reject_conflicting_updated_hashes(changes: &ChangeList, source: &Path) -> Result<(), String> {
     let mut hashes: BTreeMap<String, String> = BTreeMap::new();
     for change in changes {
         let Some(updated) = change.updated_hash() else {
@@ -134,7 +134,7 @@ fn verify_hash(
     check_hash(&full, &bytes, hash, side)
 }
 
-/// Applies one content edit, skipping a file that already has its new hash.
+/// Applies one content edit, skipping a file that already has its updated hash.
 ///
 /// A path-scoped identifier rename that also covers such a file is left alone.
 fn apply_content_change(
@@ -169,7 +169,7 @@ fn apply_content_change(
     Ok(())
 }
 
-/// Whether the bytes at `path` already have the new hash recorded for that file.
+/// Whether the bytes at `path` already have the updated hash recorded for that file.
 fn matches_updated_hash(
     fs: &dyn FileSystem,
     source: &Path,
@@ -184,7 +184,7 @@ fn matches_updated_hash(
     Ok(sha256_hex(&bytes) == expected)
 }
 
-/// The new hash recorded for `path`, when one change stores it.
+/// The updated hash recorded for `path`, when one change stores it.
 fn updated_hash_of<'a>(changes: &'a ChangeList, path: &str) -> Option<&'a str> {
     for change in changes {
         if change.updated_hash().is_some() && change.path() == Some(path) {
@@ -210,9 +210,9 @@ fn apply_file(
     apply_content(fs, source, path, &batch)
 }
 
-/// Builds one file's new bytes and writes them when the new hash matches.
+/// Builds one file's updated bytes and writes them when the updated hash matches.
 ///
-/// The new hash is checked against the bytes about to be written, so a
+/// The updated hash is checked against the bytes about to be written, so a
 /// mismatch leaves the file unchanged.
 fn apply_content(
     fs: &dyn FileSystem,
@@ -222,13 +222,13 @@ fn apply_content(
 ) -> Result<(), String> {
     let path = path_inside(root, relative)?;
     let bytes = fs.read(&path)?;
-    let new_hash = file_digest(batch)?;
-    let new_bytes = new_contents(&path, &bytes, batch)?;
-    if let Some(hash) = &new_hash {
-        check_hash(&path, &new_bytes, hash, "new")?;
+    let updated_hash = file_digest(batch)?;
+    let updated_bytes = updated_contents(&path, &bytes, batch)?;
+    if let Some(hash) = &updated_hash {
+        check_hash(&path, &updated_bytes, hash, "new")?;
     }
-    if new_bytes != bytes {
-        fs.write(&path, &new_bytes)
+    if updated_bytes != bytes {
+        fs.write(&path, &updated_bytes)
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     }
     Ok(())
@@ -259,7 +259,7 @@ fn check_hash(path: &Path, bytes: &[u8], expected: &str, side: &str) -> Result<(
     Ok(())
 }
 
-fn new_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
+fn updated_contents(path: &Path, bytes: &[u8], batch: &[&dyn Change]) -> Result<Vec<u8>, String> {
     let mut lines = Vec::new();
     for change in batch {
         if change.line_edit().is_some() {
