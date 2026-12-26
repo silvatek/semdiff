@@ -17,8 +17,8 @@ use crate::diff::span_changes::{
 /// Braces mark the block, so indentation is formatting. Trailing spaces and
 /// tabs are formatting too. The lines have to match once those are removed.
 /// A carriage return stays part of the line.
-pub(crate) fn margin_whitespace(old_line: &str, new_line: &str) -> bool {
-    strip_ascii_blank(old_line) == strip_ascii_blank(new_line)
+pub(crate) fn margin_whitespace(original_line: &str, updated_line: &str) -> bool {
+    strip_ascii_blank(original_line) == strip_ascii_blank(updated_line)
 }
 
 /// The named block in `text`, when this dialect's keywords or keywordless form say so.
