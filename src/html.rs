@@ -483,13 +483,13 @@ fn write_skipped(page: &mut String, count: usize) {
 /// One added, removed, or replaced run.
 fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("        <tr>\n          ");
-    write_number(page, row.old.as_ref(), row.original_line);
+    write_number(page, row.original.as_ref(), row.original_line);
     page.push_str("\n          ");
-    write_side(page, row.old.as_ref(), row.class, &row.title);
+    write_side(page, row.original.as_ref(), row.class, &row.title);
     page.push_str("\n          ");
-    write_number(page, row.new.as_ref(), row.updated_line);
+    write_number(page, row.updated.as_ref(), row.updated_line);
     page.push_str("\n          ");
-    write_side(page, row.new.as_ref(), row.class, &row.title);
+    write_side(page, row.updated.as_ref(), row.class, &row.title);
     page.push_str("\n        </tr>\n");
 }
 
@@ -709,13 +709,13 @@ fn place_rows<'a>(rows: Vec<LineRow<'a>>, lines: &[String], plan: &LinePlan) -> 
         }
     }
     let mut out = unplaced;
-    let mut old = 1;
+    let mut original_no = 1;
     let mut updated_no = 1;
     loop {
-        let mut remaining = plan.inserted_before(old);
+        let mut remaining = plan.inserted_before(original_no);
         while remaining > 0 {
             if let Some(row) = take_line(&mut by_updated, updated_no) {
-                let count = covered(row.new.as_ref()).max(1);
+                let count = covered(row.updated.as_ref()).max(1);
                 remaining = remaining.saturating_sub(count);
                 updated_no += count;
                 out.push(Row::Line(row));
@@ -724,31 +724,35 @@ fn place_rows<'a>(rows: Vec<LineRow<'a>>, lines: &[String], plan: &LinePlan) -> 
                 updated_no += 1;
             }
         }
-        if old > lines.len() {
+        if original_no > lines.len() {
             break;
         }
-        if let Some(mut row) = take_line(&mut by_original, old) {
-            let original_count = covered(row.old.as_ref()).max(1);
-            let updated_count = covered(row.new.as_ref());
+        if let Some(mut row) = take_line(&mut by_original, original_no) {
+            let original_count = covered(row.original.as_ref()).max(1);
+            let updated_count = covered(row.updated.as_ref());
             // A row that stored the original line on both sides has no separate
             // updated line. The lines rebuilt so far say where it actually sits.
             if updated_count > 0 && row.original_line == row.updated_line {
                 row.updated_line = Some(updated_no);
             }
-            old += original_count;
+            original_no += original_count;
             updated_no += updated_count;
             out.push(Row::Line(row));
             continue;
         }
-        if plan.changes_line(old) {
-            if !plan.removes_line(old) {
+        if plan.changes_line(original_no) {
+            if !plan.removes_line(original_no) {
                 updated_no += 1;
             }
-            old += 1;
+            original_no += 1;
             continue;
         }
-        out.push(Row::Line(unchanged_row(&lines[old - 1], old, updated_no)));
-        old += 1;
+        out.push(Row::Line(unchanged_row(
+            &lines[original_no - 1],
+            original_no,
+            updated_no,
+        )));
+        original_no += 1;
         updated_no += 1;
     }
     for (_, batch) in by_original {
@@ -781,8 +785,8 @@ fn covered(side: Option<&Side<'_>>) -> usize {
 /// One unchanged line, with the same text on both sides.
 fn unchanged_row(text: &str, original: usize, updated: usize) -> LineRow<'static> {
     LineRow {
-        old: Some(Side::Whole(Cow::Owned(text.to_string()))),
-        new: Some(Side::Whole(Cow::Owned(text.to_string()))),
+        original: Some(Side::Whole(Cow::Owned(text.to_string()))),
+        updated: Some(Side::Whole(Cow::Owned(text.to_string()))),
         original_line: Some(original),
         updated_line: Some(updated),
         class: "line-unchanged",
@@ -827,8 +831,8 @@ fn continues(run: &[LineRow<'_>], line: &LineRow<'_>) -> bool {
         line.original_line,
         line.updated_line,
     ) {
-        (Some(old), Some(new), Some(next_original), Some(next_updated)) => {
-            next_original == old + 1 && next_updated == new + 1
+        (Some(original), Some(updated), Some(next_original), Some(next_updated)) => {
+            next_original == original + 1 && next_updated == updated + 1
         }
         _ => false,
     }
@@ -973,8 +977,8 @@ fn name_row<'a>(
     (
         directory.to_string(),
         LineRow {
-            old: Some(Side::Whole(Cow::Borrowed(original_name))),
-            new: Some(Side::Whole(Cow::Borrowed(updated_name))),
+            original: Some(Side::Whole(Cow::Borrowed(original_name))),
+            updated: Some(Side::Whole(Cow::Borrowed(updated_name))),
             original_line: None,
             updated_line: None,
             class,
@@ -1050,8 +1054,8 @@ fn rename_row<'a>(
     Ok(Some((
         file.to_string(),
         LineRow {
-            old: Some(Side::Parts(original_parts)),
-            new: Some(Side::Parts(updated_parts)),
+            original: Some(Side::Parts(original_parts)),
+            updated: Some(Side::Parts(updated_parts)),
             original_line: Some(line_no),
             updated_line: Some(line_no),
             class,
@@ -1095,8 +1099,8 @@ fn modified_row<'a>(
         return Ok(Some((
             file,
             LineRow {
-                old: None,
-                new: Some(Side::Whole(Cow::Borrowed(text))),
+                original: None,
+                updated: Some(Side::Whole(Cow::Borrowed(text))),
                 original_line,
                 updated_line,
                 class,
@@ -1108,8 +1112,8 @@ fn modified_row<'a>(
     Ok(Some((
         file,
         LineRow {
-            old: Some(Side::Whole(Cow::Owned(original_text))),
-            new: Some(Side::Whole(Cow::Borrowed(text))),
+            original: Some(Side::Whole(Cow::Owned(original_text))),
+            updated: Some(Side::Whole(Cow::Borrowed(text))),
             original_line,
             updated_line,
             class,
@@ -1172,11 +1176,11 @@ fn replaced_row<'a>(
         return Ok(Some((
             file,
             LineRow {
-                old: Some(Side::Whole(match original_text {
+                original: Some(Side::Whole(match original_text {
                     Some(text) => Cow::Borrowed(text),
                     None => Cow::Borrowed(""),
                 })),
-                new: Some(Side::Whole(Cow::Borrowed(updated_text))),
+                updated: Some(Side::Whole(Cow::Borrowed(updated_text))),
                 original_line,
                 updated_line,
                 class,
@@ -1188,8 +1192,8 @@ fn replaced_row<'a>(
     Ok(Some((
         file,
         LineRow {
-            old: Some(Side::Parts(original_parts)),
-            new: Some(Side::Parts(updated_parts)),
+            original: Some(Side::Parts(original_parts)),
+            updated: Some(Side::Parts(updated_parts)),
             original_line,
             updated_line,
             class,
@@ -1418,7 +1422,7 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (old, new, class) = if change.direction() > 0 {
+    let (original, updated, class) = if change.direction() > 0 {
         let class = whole_line_class(
             change,
             "line-added",
@@ -1442,8 +1446,8 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     Some((
         file,
         LineRow {
-            old: old.map(|text| Side::Whole(Cow::Borrowed(text))),
-            new: new.map(|text| Side::Whole(Cow::Borrowed(text))),
+            original: original.map(|text| Side::Whole(Cow::Borrowed(text))),
+            updated: updated.map(|text| Side::Whole(Cow::Borrowed(text))),
             original_line,
             updated_line,
             class,
@@ -1463,15 +1467,15 @@ fn recorded_lines(change: &dyn Change) -> (Option<usize>, Option<usize>) {
     let Some(edit) = change.line_edit() else {
         return (None, None);
     };
-    let (old, new) = edit.position();
-    let old = nonzero(old);
-    let new = nonzero(new);
+    let (original, updated) = edit.position();
+    let original = nonzero(original);
+    let updated = nonzero(updated);
     if change.level() == ChangeLevel::Line && change.direction() > 0 {
-        (None, new)
+        (None, updated)
     } else if change.level() == ChangeLevel::Line && change.direction() < 0 {
-        (old, None)
+        (original, None)
     } else {
-        (old, new)
+        (original, updated)
     }
 }
 
@@ -1487,8 +1491,8 @@ fn nonzero(line: usize) -> Option<usize> {
 /// each following line from there. `None` means that side has no number.
 /// `title` is the hover text on each highlighted piece.
 struct LineRow<'a> {
-    old: Option<Side<'a>>,
-    new: Option<Side<'a>>,
+    original: Option<Side<'a>>,
+    updated: Option<Side<'a>>,
     original_line: Option<usize>,
     updated_line: Option<usize>,
     class: &'static str,

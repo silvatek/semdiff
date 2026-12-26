@@ -1026,21 +1026,21 @@ fn rejects_html_combined_with_apply_or_the_wrong_number_of_paths() {
 #[test]
 fn reads_the_old_line_around_a_replaced_span() {
     let root = std::env::temp_dir().join(format!("semdiff-html-old-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
-    fs::write(old.join("src/main.rs"), "    let alpha = 1;\n").unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
+    fs::write(original.join("src/main.rs"), "    let alpha = 1;\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(&semdif, SPAN_SEMDIF).unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
         "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">alpha</span> = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">beta</span> = 1;</pre></td>"
@@ -1072,16 +1072,16 @@ fn reads_the_old_line_around_a_replaced_span() {
 #[test]
 fn shows_a_directory_rename_on_each_line_that_uses_the_name() {
     let root = std::env::temp_dir().join(format!("semdiff-html-dir-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "fn fibonacci(n: u32) -> u64 {\n    fibonacci(n)\n}\n",
     )
     .unwrap();
-    fs::write(old.join("src/report.rs"), "super::fibonacci(n)\n").unwrap();
-    fs::write(old.join("src/note.txt"), "fibonacci\n").unwrap();
-    fs::write(old.join("top.rs"), "fn fibonacci() {}\n").unwrap();
+    fs::write(original.join("src/report.rs"), "super::fibonacci(n)\n").unwrap();
+    fs::write(original.join("src/note.txt"), "fibonacci\n").unwrap();
+    fs::write(original.join("top.rs"), "fn fibonacci() {}\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(
@@ -1103,14 +1103,14 @@ changes:
     )
     .unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>src/main.rs</h2>"), "{page}");
     assert!(page.contains(
@@ -1148,10 +1148,10 @@ changes:
 #[test]
 fn lists_an_early_addition_before_a_later_renamed_line() {
     let root = std::env::temp_dir().join(format!("semdiff-html-order-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "fn fibonacci() {}\nkept\nfibonacci()\n",
     )
     .unwrap();
@@ -1186,7 +1186,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1211,10 +1211,10 @@ changes:
 #[test]
 fn abbreviates_a_long_run_of_unchanged_lines() {
     let root = std::env::temp_dir().join(format!("semdiff-html-context-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(&old).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(&original).unwrap();
     fs::write(
-        old.join("note.txt"),
+        original.join("note.txt"),
         "\
 HEAD
 one
@@ -1274,14 +1274,14 @@ changes:
     )
     .unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     for line in [
         "one", "two", "three", "four", "five", "six", "eight", "nine", "alpha", "bravo", "echo",
@@ -1327,10 +1327,10 @@ changes:
 #[test]
 fn marks_a_whole_constant_and_leaves_shared_digits_out_of_the_rest_of_the_line() {
     let root = std::env::temp_dir().join(format!("semdiff-html-const-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "let ready = true;\nconst LIMIT: usize = 10;\n",
     )
     .unwrap();
@@ -1364,7 +1364,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1388,10 +1388,10 @@ changes:
 #[test]
 fn leaves_the_assignment_before_an_expression_unmarked() {
     let root = std::env::temp_dir().join(format!("semdiff-html-expr-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "    let path = \"src/main.rs\".to_string();\n",
     )
     .unwrap();
@@ -1419,7 +1419,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1437,9 +1437,9 @@ changes:
 #[test]
 fn shows_the_old_lines_of_a_moved_file() {
     let root = std::env::temp_dir().join(format!("semdiff-html-move-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("moved-from")).unwrap();
-    fs::write(old.join("moved-from/kept.txt"), "alpha\ndelta\n").unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("moved-from")).unwrap();
+    fs::write(original.join("moved-from/kept.txt"), "alpha\ndelta\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(
@@ -1471,7 +1471,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1494,10 +1494,10 @@ changes:
 #[test]
 fn shows_a_modified_line_from_the_old_source() {
     let root = std::env::temp_dir().join(format!("semdiff-html-mod-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "let value = 1;\n    let trailing = 1;\nfirst\nsecond\n",
     )
     .unwrap();
@@ -1540,14 +1540,14 @@ changes:
     )
     .unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
         "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
@@ -1568,10 +1568,10 @@ changes:
     ), "{page}");
     assert!(!page.contains("<pre>let value = 1;</pre>"), "{page}");
 
-    fs::write(old.join("src/main.rs"), "only one\n").unwrap();
+    fs::write(original.join("src/main.rs"), "only one\n").unwrap();
     let missing = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1585,9 +1585,9 @@ changes:
 #[test]
 fn reads_every_line_of_a_renamed_span() {
     let root = std::env::temp_dir().join(format!("semdiff-html-span-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
-    fs::write(old.join("src/main.rs"), "alpha\nkeep\nalpha\n").unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
+    fs::write(original.join("src/main.rs"), "alpha\nkeep\nalpha\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(
@@ -1611,7 +1611,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1631,9 +1631,9 @@ changes:
 #[test]
 fn shows_a_new_line_number_that_differs_from_the_old() {
     let root = std::env::temp_dir().join(format!("semdiff-html-moved-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
-    fs::write(old.join("src/main.rs"), "alpha\n").unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
+    fs::write(original.join("src/main.rs"), "alpha\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(
@@ -1658,7 +1658,7 @@ changes:
 
     let output = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1675,16 +1675,16 @@ changes:
 #[test]
 fn rejects_an_old_source_that_does_not_hold_the_line() {
     let root = std::env::temp_dir().join(format!("semdiff-html-miss-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
-    fs::write(old.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
+    fs::write(original.join("src/main.rs"), "fn main() {}\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(&semdif, SPAN_SEMDIF).unwrap();
 
     let missing = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
@@ -1737,10 +1737,10 @@ changes:
 #[test]
 fn marks_inserted_and_removed_whitespace_inside_the_old_line() {
     let root = std::env::temp_dir().join(format!("semdiff-html-ws-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "let value = 1;\n    let value = 1;\n",
     )
     .unwrap();
@@ -1772,14 +1772,14 @@ changes:
     )
     .unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     let added = "whitespace-added&#10;scope: src/main.rs:1&#10;start: 4&#10;text: &quot; &quot;";
     let removed = "whitespace-removed&#10;scope: src/main.rs:2&#10;start: 0&#10;count: 4";
@@ -1796,14 +1796,14 @@ changes:
 #[test]
 fn shows_an_import_move_on_the_import_line() {
     let root = std::env::temp_dir().join(format!("semdiff-html-import-{}", std::process::id()));
-    let old = root.join("old");
-    fs::create_dir_all(old.join("src")).unwrap();
+    let original = root.join("old");
+    fs::create_dir_all(original.join("src")).unwrap();
     fs::write(
-        old.join("src/main.rs"),
+        original.join("src/main.rs"),
         "use old::path::Item;\nlet item = old::path::Item;\n",
     )
     .unwrap();
-    fs::write(old.join("src/report.rs"), "use old::path::Item;\n").unwrap();
+    fs::write(original.join("src/report.rs"), "use old::path::Item;\n").unwrap();
     let semdif = root.join("out.yml");
     let html = root.join("out.html");
     fs::write(
@@ -1826,14 +1826,14 @@ changes:
     )
     .unwrap();
 
-    let with_old = run(&[
+    let with_original = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);
-    let stderr = String::from_utf8(with_old.stderr).expect("stderr was not utf-8");
-    assert!(with_old.status.success(), "{stderr}");
+    let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
+    assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     let marked = "span-changed\" title=\"import-moved&#10;scope: src/main.rs:1";
     assert!(
@@ -1880,7 +1880,7 @@ changes:
     .unwrap();
     let directory = run(&[
         "html",
-        old.to_str().unwrap(),
+        original.to_str().unwrap(),
         semdif.to_str().unwrap(),
         html.to_str().unwrap(),
     ]);

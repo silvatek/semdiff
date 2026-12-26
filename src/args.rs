@@ -27,7 +27,7 @@ pub(crate) enum Command {
     /// Write an HTML view of one semdif file.
     Html {
         /// The old source tree, when the page should read lines from it.
-        old: Option<String>,
+        original: Option<String>,
         /// The semdif to show.
         semdif: String,
         /// Where the HTML file is written.
@@ -199,23 +199,23 @@ fn parse_html(args: Strings) -> Result<Command, CliError> {
     if paths.len() != 2 && paths.len() != 3 {
         return Err(CliError::Usage);
     }
-    let old = if paths.len() == 3 {
+    let original = if paths.len() == 3 {
         Some(paths.remove(0))
     } else {
         None
     };
     let semdif = paths.remove(0);
     let output = paths.remove(0);
-    if let Some(old) = &old {
-        if !is_dir(old)? {
-            return Err(CliError::NotDirectory(old.clone()));
+    if let Some(original) = &original {
+        if !is_dir(original)? {
+            return Err(CliError::NotDirectory(original.clone()));
         }
     }
     if semdif != STANDARD_STREAM && !is_file(&semdif)? {
         return Err(CliError::NotFile(semdif));
     }
     Ok(Command::Html {
-        old,
+        original,
         semdif,
         output,
     })
