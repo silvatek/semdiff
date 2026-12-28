@@ -135,7 +135,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("source/notes.txt"), b"left only\n");
 }
 
@@ -187,7 +190,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(
         tree.read("source/quote.txt"),
         b"Brevity is the soul of wit.\n"
@@ -382,7 +388,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
     assert!(!tree.exists("source/new/note.txt"));
 }
@@ -414,7 +423,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert!(message.contains("old/note.txt"), "{message}");
     assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
     assert!(!tree.exists("source/new/note.txt"));
@@ -454,7 +466,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the new hash"), "{message}");
+    assert!(
+        message.contains("do not match the updated hash"),
+        "{message}"
+    );
     assert!(!tree.exists("source/old/note.txt"));
     assert_eq!(tree.read("source/new/note.txt"), b"a\nb\nc\nd\n");
 }

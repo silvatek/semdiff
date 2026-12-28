@@ -25,7 +25,7 @@ use crate::semdif::SemdifFields;
 /// The line numbers and text shared by a line addition, removal, and modification.
 ///
 /// The scope stays on each of those changes. These three differ in how long
-/// the edit is on the old side and the new side, and in whether a following
+/// the edit is on the original side and the updated side, and in whether a following
 /// edit of the same kind can be appended.
 struct LineBody {
     old: usize,

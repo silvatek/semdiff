@@ -1036,7 +1036,7 @@ impl ExpressionChanged {
         let original_text = fields.get_string("oldtext", "expression-changed")?;
         let updated_text = fields.get_string("newtext", "expression-changed")?;
         if original_text.is_empty() {
-            return Err("expression-changed is missing old text".to_string());
+            return Err("expression-changed is missing original text".to_string());
         }
         if original_text == updated_text {
             return Err("expression-changed has the same text".to_string());

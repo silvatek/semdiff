@@ -815,8 +815,8 @@ fn help_describes_the_html_command() {
     let stdout = String::from_utf8(output.stdout).expect("stdout was not utf-8");
 
     assert!(output.status.success());
-    assert!(stdout.contains("semdiff html [<old>] <semdif> <output>\n"));
-    assert!(stdout.contains("old source directory"));
+    assert!(stdout.contains("semdiff html [<original>] <semdif> <output>\n"));
+    assert!(stdout.contains("original source directory"));
     assert!(stdout.contains("\n  html\n"));
     assert!(stdout.contains("semdif is missing a header"));
     assert!(!stdout.contains("left column"));
