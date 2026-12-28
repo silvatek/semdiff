@@ -52,8 +52,8 @@ use crate::Strings;
 pub(crate) struct IdentifierRenamed {
     scope: Scope,
     updated_line: Option<usize>,
-    oldname: String,
-    newname: String,
+    original_name: String,
+    updated_name: String,
     position: Option<usize>,
     spans: usize,
 }
@@ -66,11 +66,17 @@ impl IdentifierRenamed {
     pub(crate) fn new(
         scope: Scope,
         updated: usize,
-        oldname: String,
-        newname: String,
+        original_name: String,
+        updated_name: String,
         position: usize,
     ) -> Self {
-        Self::recorded(scope, Some(updated), oldname, newname, Some(position))
+        Self::recorded(
+            scope,
+            Some(updated),
+            original_name,
+            updated_name,
+            Some(position),
+        )
     }
 
     /// A rename of one name within `scope`.
@@ -80,15 +86,15 @@ impl IdentifierRenamed {
     pub(crate) fn recorded(
         scope: Scope,
         updated: Option<usize>,
-        oldname: String,
-        newname: String,
+        original_name: String,
+        updated_name: String,
         position: Option<usize>,
     ) -> Self {
         Self {
             scope,
             updated_line: updated,
-            oldname,
-            newname,
+            original_name,
+            updated_name,
             position,
             spans: 1,
         }
@@ -98,12 +104,12 @@ impl IdentifierRenamed {
     ///
     /// The scope is a directory, or `.` for the whole tree. It records no line
     /// numbers.
-    pub(crate) fn directory(scope: Scope, oldname: String, newname: String) -> Self {
-        Self::recorded(scope, None, oldname, newname, None)
+    pub(crate) fn directory(scope: Scope, original_name: String, updated_name: String) -> Self {
+        Self::recorded(scope, None, original_name, updated_name, None)
     }
 
-    fn merged(scope: Scope, oldname: String, newname: String) -> Self {
-        Self::recorded(scope, None, oldname, newname, None)
+    fn merged(scope: Scope, original_name: String, updated_name: String) -> Self {
+        Self::recorded(scope, None, original_name, updated_name, None)
     }
 
     /// The renamed identifier recorded in a semdif.
@@ -127,8 +133,8 @@ impl Change for IdentifierRenamed {
         if let Some(updated_line) = self.updated_line {
             fields.set_line("new", updated_line);
         }
-        fields.set_string("oldname", &self.oldname);
-        fields.set_string("newname", &self.newname);
+        fields.set_string("oldname", &self.original_name);
+        fields.set_string("newname", &self.updated_name);
         fields
     }
 
@@ -164,19 +170,19 @@ impl Change for IdentifierRenamed {
         let scope = lines_of(&self.scope)?;
         Some(IdentifierRename {
             file: scope.path(),
-            oldname: &self.oldname,
-            newname: &self.newname,
+            original_name: &self.original_name,
+            updated_name: &self.updated_name,
             start: scope.start(),
             end: scope.end(),
         })
     }
 
     fn replaced_text(&self) -> Option<(&str, &str)> {
-        Some((&self.oldname, &self.newname))
+        Some((&self.original_name, &self.updated_name))
     }
 
     fn covered(&self) -> Option<(usize, usize)> {
-        covered_text(self.position?, &self.oldname)
+        covered_text(self.position?, &self.original_name)
     }
 
     fn limit_to_characters(&mut self, line: &str) {
@@ -186,7 +192,7 @@ impl Change for IdentifierRenamed {
         if lines_of(&self.scope).is_none() {
             return;
         }
-        limit_placed_scope(&mut self.scope, line, position, &self.oldname);
+        limit_placed_scope(&mut self.scope, line, position, &self.original_name);
     }
 
     fn spans(&self) -> usize {
@@ -208,26 +214,28 @@ impl Change for IdentifierRenamed {
             None => (path, false),
         };
         if let Some(scope) = lines_of(&self.scope) {
-            if let Some(range) = bytes_named(scope, line, &self.oldname).map_err(|reason| {
-                format!(
-                    "cannot rename {} on line {line_no} in {}: {reason}",
-                    self.oldname,
-                    scope.path()
-                )
-            })? {
+            if let Some(range) =
+                bytes_named(scope, line, &self.original_name).map_err(|reason| {
+                    format!(
+                        "cannot rename {} on line {line_no} in {}: {reason}",
+                        self.original_name,
+                        scope.path()
+                    )
+                })?
+            {
                 return Ok(Some(vec![range]));
             }
         }
-        let ranges = name_ranges(file, line, &self.oldname).map_err(|message| {
+        let ranges = name_ranges(file, line, &self.original_name).map_err(|message| {
             format!(
                 "cannot rename {} on line {line_no} in {file}: {message}",
-                self.oldname
+                self.original_name
             )
         })?;
         if single && ranges.len() != 1 {
             return Err(format!(
                 "cannot rename {} on line {line_no} in {file}: {} does not occur once",
-                self.oldname, self.oldname
+                self.original_name, self.original_name
             ));
         }
         Ok(Some(ranges))
@@ -301,8 +309,8 @@ impl IdentifierRenamed {
                 line_no,
                 &path,
                 &source_lines[line_no - 1],
-                &self.oldname,
-                &self.newname,
+                &self.original_name,
+                &self.updated_name,
             )?;
         }
         Ok(())
@@ -325,16 +333,16 @@ impl IdentifierRenamed {
                 source_lines.len()
             ));
         }
-        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.oldname)
+        if let Some((from, to)) = bytes_named(scope, &source_lines[start - 1], &self.original_name)
             .map_err(|reason| {
                 format!(
                     "cannot rename {} on line {start} in {}: {reason}",
-                    self.oldname,
+                    self.original_name,
                     file.display()
                 )
             })?
         {
-            return plan.substitute(file, start, from, to, self.newname.clone());
+            return plan.substitute(file, start, from, to, self.updated_name.clone());
         }
         if scope.is_single() {
             let count = substitute_name(
@@ -343,15 +351,15 @@ impl IdentifierRenamed {
                 start,
                 scope.path(),
                 &source_lines[start - 1],
-                &self.oldname,
-                &self.newname,
+                &self.original_name,
+                &self.updated_name,
             )?;
             if count != 1 {
                 return Err(format!(
                     "cannot rename {} on line {start} in {}: {} does not occur once",
-                    self.oldname,
+                    self.original_name,
                     file.display(),
-                    self.oldname
+                    self.original_name
                 ));
             }
             return Ok(());
@@ -364,8 +372,8 @@ impl IdentifierRenamed {
                 line_no,
                 scope.path(),
                 &source_lines[line_no - 1],
-                &self.oldname,
-                &self.newname,
+                &self.original_name,
+                &self.updated_name,
             )?;
             if count > 0 {
                 found = true;
@@ -374,9 +382,9 @@ impl IdentifierRenamed {
         if !found {
             return Err(format!(
                 "cannot rename {} on lines {start}-{end} in {}: {} does not occur",
-                self.oldname,
+                self.original_name,
                 file.display(),
-                self.oldname
+                self.original_name
             ));
         }
         Ok(())
@@ -1955,7 +1963,7 @@ fn substitute_import(
     Ok(true)
 }
 
-/// Substitutes every occurrence of `oldname` on this line.
+/// Substitutes every occurrence of `original_name` on this line.
 ///
 /// The count is how many occurrences were written. A missing name counts as
 /// zero and leaves the line alone. The ranges are on the original line, so
@@ -1966,20 +1974,20 @@ fn substitute_name(
     line_no: usize,
     path: &str,
     line: &str,
-    oldname: &str,
-    newname: &str,
+    original_name: &str,
+    updated_name: &str,
 ) -> Result<usize, String> {
-    let ranges = match name_ranges(path, line, oldname) {
+    let ranges = match name_ranges(path, line, original_name) {
         Ok(ranges) => ranges,
         Err(message) => {
             return Err(format!(
-                "cannot rename {oldname} on line {line_no} in {}: {message}",
+                "cannot rename {original_name} on line {line_no} in {}: {message}",
                 file.display()
             ));
         }
     };
     for (start, end) in ranges.iter().copied() {
-        plan.substitute(file, line_no, start, end, newname.to_string())?;
+        plan.substitute(file, line_no, start, end, updated_name.to_string())?;
     }
     Ok(ranges.len())
 }
@@ -2037,24 +2045,30 @@ pub(crate) fn merge_identifier_spans(
         changes,
         identifier_line_move,
         occurrence_count,
-        |scope, oldname, newname| Box::new(IdentifierRenamed::merged(scope, oldname, newname)),
+        |scope, original_name, updated_name| {
+            Box::new(IdentifierRenamed::merged(
+                scope,
+                original_name,
+                updated_name,
+            ))
+        },
     )
 }
 
 fn identifier_line_move(change: &dyn Change) -> Option<MoveKey> {
     if let Some(rename) = change.identifier_rename() {
         return Some(MoveKey {
-            oldname: rename.oldname.to_string(),
-            newname: rename.newname.to_string(),
+            original_name: rename.original_name.to_string(),
+            updated_name: rename.updated_name.to_string(),
             start: rename.start,
             end: rename.end,
             anchor: true,
         });
     }
-    let (oldname, newname, start, end) = word_lines(change)?;
+    let (original_name, updated_name, start, end) = word_lines(change)?;
     Some(MoveKey {
-        oldname,
-        newname,
+        original_name,
+        updated_name,
         start,
         end,
         anchor: false,
@@ -2063,11 +2077,11 @@ fn identifier_line_move(change: &dyn Change) -> Option<MoveKey> {
 
 /// The original text, the updated text, and the old lines of one word change.
 fn word_lines(change: &dyn Change) -> Option<(String, String, usize, usize)> {
-    let (oldname, newname) = change.word_change()?;
+    let (original_name, updated_name) = change.word_change()?;
     let scope = change.scope();
     Some((
-        oldname.to_string(),
-        newname.to_string(),
+        original_name.to_string(),
+        updated_name.to_string(),
         scope.start(),
         scope.end(),
     ))
@@ -2092,22 +2106,24 @@ pub(crate) fn merge_import_spans(
         |change| {
             let moved = change.import_move()?;
             Some(MoveKey {
-                oldname: moved.original_path.to_string(),
-                newname: moved.updated_path.to_string(),
+                original_name: moved.original_path.to_string(),
+                updated_name: moved.updated_path.to_string(),
                 start: moved.start,
                 end: moved.end,
                 anchor: true,
             })
         },
         import_occurrence,
-        |scope, oldname, newname| Box::new(ImportMoved::merged(scope, oldname, newname)),
+        |scope, original_name, updated_name| {
+            Box::new(ImportMoved::merged(scope, original_name, updated_name))
+        },
     )
 }
 
 /// One rename, import move, or matching word taken from the change list.
 struct MoveKey {
-    oldname: String,
-    newname: String,
+    original_name: String,
+    updated_name: String,
     start: usize,
     end: usize,
     anchor: bool,
@@ -2135,7 +2151,7 @@ fn merge_line_moves(
             continue;
         };
         groups
-            .entry((moved.oldname, moved.newname))
+            .entry((moved.original_name, moved.updated_name))
             .or_default()
             .push(Candidate {
                 index,
@@ -2146,7 +2162,7 @@ fn merge_line_moves(
     }
 
     let mut pending = Vec::new();
-    for ((oldname, newname), mut group) in groups {
+    for ((original_name, updated_name), mut group) in groups {
         group.sort_by_key(|candidate| (candidate.start, candidate.end));
         let covered = covered_lines(&group);
         let mut runs = Vec::new();
@@ -2158,7 +2174,7 @@ fn merge_line_moves(
                         original_lines,
                         run.start,
                         candidate.end,
-                        &oldname,
+                        &original_name,
                         &covered,
                         &occurs,
                     )
@@ -2188,8 +2204,8 @@ fn merge_line_moves(
                 build(
                     file.at_lines(run.start, run.end)
                         .map_err(|scope| scope.tighten_error("tighten to old lines"))?,
-                    oldname.clone(),
-                    newname.clone(),
+                    original_name.clone(),
+                    updated_name.clone(),
                 ),
             ));
         }
@@ -2225,7 +2241,7 @@ fn covered_lines(group: &[Candidate]) -> BTreeSet<usize> {
         .collect()
 }
 
-/// Whether every occurrence of `oldname` on `start` through `end` is a line
+/// Whether every occurrence of `original_name` on `start` through `end` is a line
 /// already moved to that name.
 ///
 /// `occurs` counts the old name on one line. A line with no occurrence is
@@ -2236,7 +2252,7 @@ fn occurrences_covered(
     original_lines: &[String],
     start: usize,
     end: usize,
-    oldname: &str,
+    original_name: &str,
     covered: &BTreeSet<usize>,
     occurs: &impl Fn(&str, &str, &str) -> Option<usize>,
 ) -> bool {
@@ -2244,7 +2260,7 @@ fn occurrences_covered(
         return false;
     }
     for line_no in start..=end {
-        let Some(count) = occurs(path, &original_lines[line_no - 1], oldname) else {
+        let Some(count) = occurs(path, &original_lines[line_no - 1], original_name) else {
             return false;
         };
         if count == 0 {
@@ -2280,11 +2296,11 @@ pub(crate) fn merge_identifier_files(sources: &[SourceText], changes: &mut super
         changes,
         identifier_file_move,
         occurrence_count,
-        |scope, oldname, newname| {
+        |scope, original_name, updated_name| {
             Box::new(IdentifierRenamed::directory(
                 Scope::directory(&scope),
-                oldname,
-                newname,
+                original_name,
+                updated_name,
             ))
         },
     );
@@ -2294,18 +2310,18 @@ fn identifier_file_move(change: &dyn Change) -> Option<FileMoveKey> {
     if let Some(rename) = change.identifier_rename() {
         return Some(FileMoveKey {
             file: rename.file.to_string(),
-            oldname: rename.oldname.to_string(),
-            newname: rename.newname.to_string(),
+            original_name: rename.original_name.to_string(),
+            updated_name: rename.updated_name.to_string(),
             start: rename.start,
             end: rename.end,
             anchor: true,
         });
     }
-    let (oldname, newname, start, end) = word_lines(change)?;
+    let (original_name, updated_name, start, end) = word_lines(change)?;
     Some(FileMoveKey {
         file: change.scope().path().to_string(),
-        oldname,
-        newname,
+        original_name,
+        updated_name,
         start,
         end,
         anchor: false,
@@ -2326,19 +2342,19 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
             let moved = change.import_move()?;
             Some(FileMoveKey {
                 file: moved.file.to_string(),
-                oldname: moved.original_path.to_string(),
-                newname: moved.updated_path.to_string(),
+                original_name: moved.original_path.to_string(),
+                updated_name: moved.updated_path.to_string(),
                 start: moved.start,
                 end: moved.end,
                 anchor: true,
             })
         },
         import_occurrence,
-        |scope, oldname, newname| {
+        |scope, original_name, updated_name| {
             Box::new(ImportMoved::directory(
                 Scope::directory(&scope),
-                oldname,
-                newname,
+                original_name,
+                updated_name,
             ))
         },
     );
@@ -2347,8 +2363,8 @@ pub(crate) fn merge_import_files(sources: &[SourceText], changes: &mut super::Ch
 /// One rename, import move, or matching word in a file, taken from the change list.
 struct FileMoveKey {
     file: String,
-    oldname: String,
-    newname: String,
+    original_name: String,
+    updated_name: String,
     start: usize,
     end: usize,
     anchor: bool,
@@ -2374,7 +2390,7 @@ fn merge_file_moves(
             continue;
         };
         groups
-            .entry((moved.oldname, moved.newname))
+            .entry((moved.original_name, moved.updated_name))
             .or_default()
             .push(FileCandidate {
                 index,
@@ -2386,7 +2402,7 @@ fn merge_file_moves(
     }
 
     let mut pending = Vec::new();
-    for ((oldname, newname), mut group) in groups {
+    for ((original_name, updated_name), mut group) in groups {
         group.sort_by_key(|candidate| (candidate.file.clone(), candidate.start, candidate.end));
         let covered = covered_file_lines(&group);
         let mut runs = Vec::new();
@@ -2398,8 +2414,14 @@ fn merge_file_moves(
                 let mut paths: Vec<&str> = run.files.iter().map(String::as_str).collect();
                 paths.push(&candidate.file);
                 let directory = common_directory(&paths);
-                directory_occurrences_covered(sources, &directory, &oldname, &covered, &occurs)
-                    .then_some(directory)
+                directory_occurrences_covered(
+                    sources,
+                    &directory,
+                    &original_name,
+                    &covered,
+                    &occurs,
+                )
+                .then_some(directory)
             });
             if let Some(directory) = directory {
                 let run = runs.last_mut().expect("the run was just found");
@@ -2424,7 +2446,7 @@ fn merge_file_moves(
             pending.push((
                 run.first,
                 run.rest,
-                build(run.directory, oldname.clone(), newname.clone()),
+                build(run.directory, original_name.clone(), updated_name.clone()),
             ));
         }
     }
@@ -2533,7 +2555,7 @@ fn covers(directory: &str, file: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Whether every occurrence of `oldname` under `directory` is a line already moved to that name.
+/// Whether every occurrence of `original_name` under `directory` is a line already moved to that name.
 ///
 /// `occurs` counts the old name on one line. A file with no dialect is
 /// skipped. A line where the name occurs has to be one of the candidates, and
@@ -2541,7 +2563,7 @@ fn covers(directory: &str, file: &str) -> bool {
 fn directory_occurrences_covered(
     sources: &[SourceText],
     directory: &str,
-    oldname: &str,
+    original_name: &str,
     covered: &BTreeSet<(String, usize)>,
     occurs: &impl Fn(&str, &str, &str) -> Option<usize>,
 ) -> bool {
@@ -2551,7 +2573,7 @@ fn directory_occurrences_covered(
         }
         for (index, line) in source.lines.iter().enumerate() {
             let line_no = index + 1;
-            let Some(count) = occurs(&source.path, line, oldname) else {
+            let Some(count) = occurs(&source.path, line, original_name) else {
                 continue;
             };
             if count == 0 {
@@ -2588,16 +2610,21 @@ mod tests {
         changes
     }
 
-    fn rename(line: usize, oldname: &str, newname: &str) -> IdentifierRenamed {
-        rename_at("src/main.rs", line, oldname, newname)
+    fn rename(line: usize, original_name: &str, updated_name: &str) -> IdentifierRenamed {
+        rename_at("src/main.rs", line, original_name, updated_name)
     }
 
-    fn rename_at(path: &str, line: usize, oldname: &str, newname: &str) -> IdentifierRenamed {
+    fn rename_at(
+        path: &str,
+        line: usize,
+        original_name: &str,
+        updated_name: &str,
+    ) -> IdentifierRenamed {
         IdentifierRenamed::new(
             Scope::line(path, line),
             line,
-            oldname.to_string(),
-            newname.to_string(),
+            original_name.to_string(),
+            updated_name.to_string(),
             0,
         )
     }
@@ -2794,11 +2821,20 @@ mod tests {
 
         assert_eq!(merged.len(), 3);
         assert_eq!(merged[0].scope(), "src/main.rs:1-3");
-        assert_eq!(merged[0].identifier_rename().expect("foo").oldname, "foo");
+        assert_eq!(
+            merged[0].identifier_rename().expect("foo").original_name,
+            "foo"
+        );
         assert_eq!(merged[1].scope(), "src/main.rs:1-3");
-        assert_eq!(merged[1].identifier_rename().expect("old").oldname, "old");
+        assert_eq!(
+            merged[1].identifier_rename().expect("old").original_name,
+            "old"
+        );
         assert_eq!(merged[2].scope(), "src/main.rs:4");
-        assert_eq!(merged[2].identifier_rename().expect("baz").oldname, "baz");
+        assert_eq!(
+            merged[2].identifier_rename().expect("baz").original_name,
+            "baz"
+        );
     }
 
     #[test]
@@ -2829,8 +2865,14 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].kind(), "identifier-renamed");
         assert_eq!(merged[0].scope(), "src/main.rs:1-3");
-        assert_eq!(merged[0].identifier_rename().expect("foo").oldname, "foo");
-        assert_eq!(merged[0].identifier_rename().expect("foo").newname, "bar");
+        assert_eq!(
+            merged[0].identifier_rename().expect("foo").original_name,
+            "foo"
+        );
+        assert_eq!(
+            merged[0].identifier_rename().expect("foo").updated_name,
+            "bar"
+        );
     }
 
     /// A word whose new text differs is not an occurrence of the rename.
@@ -3013,16 +3055,16 @@ mod tests {
         changes
     }
 
-    fn moved(line: usize, oldname: &str, newname: &str) -> ImportMoved {
-        moved_at("src/main.rs", line, oldname, newname)
+    fn moved(line: usize, original_name: &str, updated_name: &str) -> ImportMoved {
+        moved_at("src/main.rs", line, original_name, updated_name)
     }
 
-    fn moved_at(path: &str, line: usize, oldname: &str, newname: &str) -> ImportMoved {
+    fn moved_at(path: &str, line: usize, original_name: &str, updated_name: &str) -> ImportMoved {
         ImportMoved::new(
             Scope::line(path, line),
             line,
-            oldname.to_string(),
-            newname.to_string(),
+            original_name.to_string(),
+            updated_name.to_string(),
         )
     }
 

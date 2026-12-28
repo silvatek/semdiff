@@ -292,7 +292,7 @@ impl Dialect {
 pub(crate) enum ImportPath {
     /// The path is the text after the keyword.
     ///
-    /// Rust `use old::path::Item` records `old::path::Item`. Java
+    /// Rust `use alpha::path::Item` records `alpha::path::Item`. Java
     /// `import old.pkg.Item` records `old.pkg.Item`. A trailing semicolon is
     /// statement punctuation, not part of the path.
     AfterKeyword,

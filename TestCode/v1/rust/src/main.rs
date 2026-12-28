@@ -123,7 +123,7 @@ fn gapped(n: u32) -> u64 {
 }
 
 // An import moves in v2.
-use old::path::Item;
+use alpha::path::Item;
 
 // An expression changes in v2.
 fn kept() {

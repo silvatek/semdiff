@@ -338,8 +338,8 @@ pub(crate) trait Change {
 /// lines in that file. A rename of one line has the same start and end.
 pub(crate) struct IdentifierRename<'a> {
     pub(crate) file: &'a str,
-    pub(crate) oldname: &'a str,
-    pub(crate) newname: &'a str,
+    pub(crate) original_name: &'a str,
+    pub(crate) updated_name: &'a str,
     pub(crate) start: usize,
     pub(crate) end: usize,
 }
