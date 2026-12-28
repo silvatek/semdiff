@@ -681,9 +681,9 @@ const PAGE_WITH_LINES: &str = "\
       <thead>
         <tr>
           <th class=\"line-number\">&nbsp;</th>
-          <th>old</th>
+          <th>original</th>
           <th class=\"line-number\">&nbsp;</th>
-          <th>new</th>
+          <th>updated</th>
         </tr>
       </thead>
       <tbody>
@@ -703,9 +703,9 @@ const PAGE_WITH_LINES: &str = "\
       <thead>
         <tr>
           <th class=\"line-number\">&nbsp;</th>
-          <th>old</th>
+          <th>original</th>
           <th class=\"line-number\">&nbsp;</th>
-          <th>new</th>
+          <th>updated</th>
         </tr>
       </thead>
       <tbody>
@@ -743,9 +743,9 @@ const PAGE_WITH_LINES: &str = "\
       <thead>
         <tr>
           <th class=\"line-number\">&nbsp;</th>
-          <th>old</th>
+          <th>original</th>
           <th class=\"line-number\">&nbsp;</th>
-          <th>new</th>
+          <th>updated</th>
         </tr>
       </thead>
       <tbody>
