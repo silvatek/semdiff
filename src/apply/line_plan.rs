@@ -102,10 +102,10 @@ impl LinePlan {
     pub(crate) fn remove_range(
         &mut self,
         file: &Path,
-        old: usize,
-        old_end: usize,
+        original: usize,
+        original_end: usize,
     ) -> Result<(), String> {
-        for line in old..=old_end {
+        for line in original..=original_end {
             if !self.removed.insert(line) {
                 return Err(format!(
                     "line {line} is removed more than once in {}",
@@ -122,12 +122,13 @@ impl LinePlan {
     pub(crate) fn insert(
         &mut self,
         _file: &Path,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: &str,
     ) -> Result<(), String> {
         for (offset, line) in text.split('\n').enumerate() {
-            self.added.push((old, new + offset, line.to_string()));
+            self.added
+                .push((original, updated + offset, line.to_string()));
         }
         Ok(())
     }
@@ -140,52 +141,52 @@ impl LinePlan {
             mut added,
             substitutions,
         } = self;
-        added.sort_by_key(|(old, new, _)| (*old, *new));
+        added.sort_by_key(|(original, updated, _)| (*original, *updated));
         let count = lines.len();
-        for old in modified
+        for original in modified
             .keys()
             .chain(removed.iter())
             .chain(substitutions.iter().map(|edit| &edit.line))
         {
-            if *old == 0 || *old > count {
+            if *original == 0 || *original > count {
                 return Err(format!(
-                    "line {old} is outside {} which has {count} lines",
+                    "line {original} is outside {} which has {count} lines",
                     file.display()
                 ));
             }
         }
         let substituted = substituted_lines(file, lines, &substitutions, &modified, &removed)?;
-        for (old, _, _) in &added {
-            if *old == 0 || *old > count + 1 {
+        for (original, _, _) in &added {
+            if *original == 0 || *original > count + 1 {
                 return Err(format!(
-                    "cannot insert before line {old} in {}: file has {count} lines",
+                    "cannot insert before line {original} in {}: file has {count} lines",
                     file.display()
                 ));
             }
         }
-        for old in modified.keys() {
-            if removed.contains(old) {
+        for original in modified.keys() {
+            if removed.contains(original) {
                 return Err(format!(
-                    "line {old} is both modified and removed in {}",
+                    "line {original} is both modified and removed in {}",
                     file.display()
                 ));
             }
         }
 
         let mut rebuilt = Vec::new();
-        for old in 1..=count {
-            for (_, _, text) in added.iter().filter(|(before, _, _)| *before == old) {
+        for original in 1..=count {
+            for (_, _, text) in added.iter().filter(|(before, _, _)| *before == original) {
                 rebuilt.push(text.clone());
             }
-            if removed.contains(&old) {
+            if removed.contains(&original) {
                 continue;
             }
-            if let Some(text) = substituted.get(&old) {
+            if let Some(text) = substituted.get(&original) {
                 rebuilt.push(text.clone());
-            } else if let Some(text) = modified.get(&old) {
+            } else if let Some(text) = modified.get(&original) {
                 rebuilt.push(text.clone());
             } else {
-                rebuilt.push(lines[old - 1].clone());
+                rebuilt.push(lines[original - 1].clone());
             }
         }
         for (_, _, text) in added.iter().filter(|(before, _, _)| *before == count + 1) {
@@ -213,7 +214,7 @@ impl LinePlan {
     pub(crate) fn inserted_before(&self, before: usize) -> usize {
         self.added
             .iter()
-            .filter(|(old, _, _)| *old == before)
+            .filter(|(original, _, _)| *original == before)
             .count()
     }
 }

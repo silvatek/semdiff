@@ -65,12 +65,12 @@ impl IdentifierRenamed {
     /// offset where the old name starts on that line.
     pub(crate) fn new(
         scope: Scope,
-        new: usize,
+        updated: usize,
         oldname: String,
         newname: String,
         position: usize,
     ) -> Self {
-        Self::recorded(scope, Some(new), oldname, newname, Some(position))
+        Self::recorded(scope, Some(updated), oldname, newname, Some(position))
     }
 
     /// A rename of one name within `scope`.
@@ -79,14 +79,14 @@ impl IdentifierRenamed {
     /// is the byte offset of the old name on that line, when it was measured.
     pub(crate) fn recorded(
         scope: Scope,
-        new: Option<usize>,
+        updated: Option<usize>,
         oldname: String,
         newname: String,
         position: Option<usize>,
     ) -> Self {
         Self {
             scope,
-            updated_line: new,
+            updated_line: updated,
             oldname,
             newname,
             position,
@@ -270,8 +270,8 @@ impl LineEdit for IdentifierRenamed {
     fn position(&self) -> (usize, usize) {
         match lines_of(&self.scope) {
             Some(scope) => {
-                let old = scope.start();
-                (old, self.updated_line.unwrap_or(old))
+                let original = scope.start();
+                (original, self.updated_line.unwrap_or(original))
             }
             None => (0, 0),
         }
@@ -410,11 +410,11 @@ impl ImportMoved {
     /// `new` is that line's number in the new file.
     pub(crate) fn new(
         scope: Scope,
-        new: usize,
+        updated: usize,
         original_path: String,
         updated_path: String,
     ) -> Self {
-        Self::recorded(scope, Some(new), original_path, updated_path)
+        Self::recorded(scope, Some(updated), original_path, updated_path)
     }
 
     /// A move of one import within `scope`.
@@ -422,13 +422,13 @@ impl ImportMoved {
     /// `new` is the line in the new file when the record has one.
     pub(crate) fn recorded(
         scope: Scope,
-        new: Option<usize>,
+        updated: Option<usize>,
         original_path: String,
         updated_path: String,
     ) -> Self {
         Self {
             scope,
-            updated_line: new,
+            updated_line: updated,
             original_path,
             updated_path,
             position: None,
@@ -620,8 +620,8 @@ impl LineEdit for ImportMoved {
     fn position(&self) -> (usize, usize) {
         match lines_of(&self.scope) {
             Some(scope) => {
-                let old = scope.start();
-                (old, self.updated_line.unwrap_or(old))
+                let original = scope.start();
+                (original, self.updated_line.unwrap_or(original))
             }
             None => (0, 0),
         }
@@ -1837,17 +1837,19 @@ fn repeated_on_line(
 /// A line scope cannot choose among those copies. A kind this does not place
 /// is left to the count of that kind.
 fn text_is_repeated(change: &dyn Change, line: &str) -> bool {
-    let Some((old, _)) = change.replaced_text() else {
+    let Some((original, _)) = change.replaced_text() else {
         return false;
     };
     let path = change.scope().path();
     match change.kind() {
-        "constant-changed" if is_integer(old) => {
-            integer_matches(path, line, old).is_ok_and(|found| found.len() > 1)
+        "constant-changed" if is_integer(original) => {
+            integer_matches(path, line, original).is_ok_and(|found| found.len() > 1)
         }
-        "constant-changed" => boolean_matches(path, line, old).is_ok_and(|found| found.len() > 1),
-        "expression-changed" | "word-changed" => text_ranges(line, old).len() > 1,
-        "identifier-renamed" => occurrence_count(path, line, old).unwrap_or(0) > 1,
+        "constant-changed" => {
+            boolean_matches(path, line, original).is_ok_and(|found| found.len() > 1)
+        }
+        "expression-changed" | "word-changed" => text_ranges(line, original).len() > 1,
+        "identifier-renamed" => occurrence_count(path, line, original).unwrap_or(0) > 1,
         _ => false,
     }
 }

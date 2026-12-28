@@ -68,12 +68,12 @@ fn extend_following(
     let Some(following) = line.start() else {
         return false;
     };
-    let (old, new, current_is_comment, current_is_whitespace) = match current.line_edit() {
+    let (original, updated, current_is_comment, current_is_whitespace) = match current.line_edit() {
         Some(current_line) => {
-            let (old, new) = current_line.position();
+            let (original, updated) = current_line.position();
             (
-                old,
-                new,
+                original,
+                updated,
                 current_line.is_comment(),
                 current_line.is_whitespace(),
             )
@@ -83,13 +83,13 @@ fn extend_following(
     if line.is_comment() != current_is_comment || line.is_whitespace() != current_is_whitespace {
         return false;
     }
-    let Some(next_old) = old.checked_add(original_len) else {
+    let Some(next_original) = original.checked_add(original_len) else {
         return false;
     };
-    let Some(next_new) = new.checked_add(updated_len) else {
+    let Some(next_updated) = updated.checked_add(updated_len) else {
         return false;
     };
-    if next_old != following.old || next_new != following.new {
+    if next_original != following.old || next_updated != following.new {
         return false;
     }
     let Some(text) = line.text() else {
@@ -131,7 +131,7 @@ fn require_added_lines(
 /// The old line plus the removed line count has to stay a line number.
 fn require_removed_lines(
     lines: isize,
-    old: usize,
+    original: usize,
     text: &str,
     fields: &SemdifFields,
     kind: &str,
@@ -145,7 +145,8 @@ fn require_removed_lines(
     if text.split('\n').count() != count {
         return Err(invalid_lines(kind, fields));
     }
-    old.checked_add(count - 1)
+    original
+        .checked_add(count - 1)
         .ok_or_else(|| invalid_lines(kind, fields))?;
     Ok(())
 }
@@ -353,8 +354,8 @@ fn shared_anchor(
     for line_no in from..=to {
         let index = *changed.get(&line_no)?;
         let line = changes[index].line_edit()?;
-        let (old, new) = line.position();
-        let value = if removal { new } else { old };
+        let (original, updated) = line.position();
+        let value = if removal { updated } else { original };
         if anchor.is_some_and(|expected| expected != value) {
             return None;
         }
@@ -395,14 +396,14 @@ fn place_line(
 }
 
 /// Writes an added line back at `old` and `new`, keeping its text and flags.
-fn place_added(changes: &mut super::ChangeList, index: usize, old: usize, new: usize) {
+fn place_added(changes: &mut super::ChangeList, index: usize, original: usize, updated: usize) {
     let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
     changes.replace(
         index,
         Box::new(LineAdded::new(
             path,
-            old,
-            new,
+            original,
+            updated,
             text,
             is_comment,
             is_whitespace,
@@ -411,14 +412,14 @@ fn place_added(changes: &mut super::ChangeList, index: usize, old: usize, new: u
 }
 
 /// Writes a removed line back at `old` and `new`, keeping its text and flags.
-fn place_removed(changes: &mut super::ChangeList, index: usize, old: usize, new: usize) {
+fn place_removed(changes: &mut super::ChangeList, index: usize, original: usize, updated: usize) {
     let (path, text, is_comment, is_whitespace) = line_parts(&changes[index]);
     changes.replace(
         index,
         Box::new(LineRemoved::new(
             path,
-            old,
-            new,
+            original,
+            updated,
             text,
             is_comment,
             is_whitespace,
@@ -458,8 +459,8 @@ fn single_kind_lines(
         if line_count(text) != 1 {
             continue;
         }
-        let (old, new) = line.position();
-        lines.insert(if removal { old } else { new }, index);
+        let (original, updated) = line.position();
+        lines.insert(if removal { original } else { updated }, index);
     }
     lines
 }
@@ -483,8 +484,8 @@ fn covers_line(change: &dyn Change, line_no: usize, removal: bool) -> bool {
     let Some(line) = change.line_edit() else {
         return false;
     };
-    let (old, new) = line.position();
-    let at = if removal { old } else { new };
+    let (original, updated) = line.position();
+    let at = if removal { original } else { updated };
     let count = line.text().map(line_count).unwrap_or(1);
     let Some(end) = at.checked_add(count - 1) else {
         return false;
@@ -553,8 +554,12 @@ fn named_block_replacing(
     if line.is_comment() || line.is_whitespace() {
         return Ok(None);
     }
-    let (header_old, header_new) = line.position();
-    let at = if removal { header_old } else { header_new };
+    let (header_original, header_updated) = line.position();
+    let at = if removal {
+        header_original
+    } else {
+        header_updated
+    };
     let sources = if removal {
         original_sources
     } else {
@@ -574,7 +579,8 @@ fn named_block_replacing(
         removal,
         change.scope(),
     );
-    let Some((old, new)) = line_position(changes, block.start, removal, change.scope()) else {
+    let Some((original, updated)) = line_position(changes, block.start, removal, change.scope())
+    else {
         return Ok(None);
     };
     let Some(drop) = incorporated_changes(changes, index, lines, &block, removal, change.scope())
@@ -591,8 +597,8 @@ fn named_block_replacing(
     let record: Box<dyn Change> = if removal {
         Box::new(NamedBlockRemoved::new(
             scope,
-            old,
-            new,
+            original,
+            updated,
             block.text,
             block.named.category,
             block.named.name,
@@ -600,8 +606,8 @@ fn named_block_replacing(
     } else {
         Box::new(NamedBlockAdded::new(
             scope,
-            old,
-            new,
+            original,
+            updated,
             block.text,
             block.named.category,
             block.named.name,
@@ -819,8 +825,8 @@ fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option
         return None;
     }
     let line = change.line_edit()?;
-    let (old, new) = line.position();
-    let at = if removal { old } else { new };
+    let (original, updated) = line.position();
+    let at = if removal { original } else { updated };
     Some((at, line.text()?))
 }
 
@@ -832,8 +838,8 @@ pub(crate) struct LineAdded {
 impl LineAdded {
     pub(crate) fn new(
         scope: Scope,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: String,
         is_comment: bool,
         is_whitespace: bool,
@@ -841,8 +847,8 @@ impl LineAdded {
         Self {
             scope,
             body: LineBody {
-                old,
-                new,
+                old: original,
+                new: updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -855,17 +861,17 @@ impl LineAdded {
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
     /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let old = fields.get_line("old", "line-added")?;
+        let original = fields.get_line("old", "line-added")?;
         let lines = fields.get_lines("lines", "line-added")?;
-        let new = fields.get_line("new", "line-added")?;
+        let updated = fields.get_line("new", "line-added")?;
         let text = fields.get_string("text", "line-added")?;
         let is_comment = fields.get_boolean("isComment", "line-added")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-added")?;
         require_added_lines(lines, &text, &fields, "line-added")?;
         Ok(Box::new(Self::new(
             scope,
-            old,
-            new,
+            original,
+            updated,
             text,
             is_comment,
             is_whitespace,
@@ -989,8 +995,8 @@ pub(crate) struct NamedBlockAdded {
 impl NamedBlockAdded {
     pub(crate) fn new(
         scope: Scope,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: String,
         category: BlockCategory,
         name: String,
@@ -998,8 +1004,8 @@ impl NamedBlockAdded {
         Self {
             scope,
             body: LineBody {
-                old,
-                new,
+                old: original,
+                new: updated,
                 text,
                 is_comment: false,
                 is_whitespace: false,
@@ -1015,9 +1021,9 @@ impl NamedBlockAdded {
     /// details. `category` is a kind of block every dialect shares, and `name`
     /// is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let old = fields.get_line("old", "named-block-added")?;
+        let original = fields.get_line("old", "named-block-added")?;
         let lines = fields.get_lines("lines", "named-block-added")?;
-        let new = fields.get_line("new", "named-block-added")?;
+        let updated = fields.get_line("new", "named-block-added")?;
         let text = fields.get_string("text", "named-block-added")?;
         let category = fields.get_string("category", "named-block-added")?;
         let category = BlockCategory::parse(&category)
@@ -1027,7 +1033,9 @@ impl NamedBlockAdded {
             return Err("named-block-added has invalid name".to_string());
         }
         require_added_lines(lines, &text, &fields, "named-block-added")?;
-        Ok(Box::new(Self::new(scope, old, new, text, category, name)))
+        Ok(Box::new(Self::new(
+            scope, original, updated, text, category, name,
+        )))
     }
 }
 
@@ -1140,8 +1148,8 @@ pub(crate) struct NamedBlockRemoved {
 impl NamedBlockRemoved {
     pub(crate) fn new(
         scope: Scope,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: String,
         category: BlockCategory,
         name: String,
@@ -1149,8 +1157,8 @@ impl NamedBlockRemoved {
         Self {
             scope,
             body: LineBody {
-                old,
-                new,
+                old: original,
+                new: updated,
                 text,
                 is_comment: false,
                 is_whitespace: false,
@@ -1166,9 +1174,9 @@ impl NamedBlockRemoved {
     /// details. `category` is a kind of block every dialect shares, and `name`
     /// is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let old = fields.get_line("old", "named-block-removed")?;
+        let original = fields.get_line("old", "named-block-removed")?;
         let lines = fields.get_lines("lines", "named-block-removed")?;
-        let new = fields.get_line("new", "named-block-removed")?;
+        let updated = fields.get_line("new", "named-block-removed")?;
         let text = fields.get_string("text", "named-block-removed")?;
         let category = fields.get_string("category", "named-block-removed")?;
         let category = BlockCategory::parse(&category)
@@ -1177,8 +1185,10 @@ impl NamedBlockRemoved {
         if name.is_empty() {
             return Err("named-block-removed has invalid name".to_string());
         }
-        require_removed_lines(lines, old, &text, &fields, "named-block-removed")?;
-        Ok(Box::new(Self::new(scope, old, new, text, category, name)))
+        require_removed_lines(lines, original, &text, &fields, "named-block-removed")?;
+        Ok(Box::new(Self::new(
+            scope, original, updated, text, category, name,
+        )))
     }
 }
 
@@ -1290,8 +1300,8 @@ pub(crate) struct LineRemoved {
 impl LineRemoved {
     pub(crate) fn new(
         scope: Scope,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: String,
         is_comment: bool,
         is_whitespace: bool,
@@ -1299,8 +1309,8 @@ impl LineRemoved {
         Self {
             scope,
             body: LineBody {
-                old,
-                new,
+                old: original,
+                new: updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -1313,17 +1323,17 @@ impl LineRemoved {
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
     /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let old = fields.get_line("old", "line-removed")?;
+        let original = fields.get_line("old", "line-removed")?;
         let lines = fields.get_lines("lines", "line-removed")?;
-        let new = fields.get_line("new", "line-removed")?;
+        let updated = fields.get_line("new", "line-removed")?;
         let text = fields.get_string("text", "line-removed")?;
         let is_comment = fields.get_boolean("isComment", "line-removed")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-removed")?;
-        require_removed_lines(lines, old, &text, &fields, "line-removed")?;
+        require_removed_lines(lines, original, &text, &fields, "line-removed")?;
         Ok(Box::new(Self::new(
             scope,
-            old,
-            new,
+            original,
+            updated,
             text,
             is_comment,
             is_whitespace,
@@ -1446,8 +1456,8 @@ pub(crate) struct LineModified {
 impl LineModified {
     pub(crate) fn new(
         scope: Scope,
-        old: usize,
-        new: usize,
+        original: usize,
+        updated: usize,
         text: String,
         is_comment: bool,
         is_whitespace: bool,
@@ -1455,8 +1465,8 @@ impl LineModified {
         Self {
             scope,
             body: LineBody {
-                old,
-                new,
+                old: original,
+                new: updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -1469,17 +1479,17 @@ impl LineModified {
     /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
     /// record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let old = fields.get_line("old", "line-modified")?;
+        let original = fields.get_line("old", "line-modified")?;
         let lines = fields.get_lines("lines", "line-modified")?;
-        let new = fields.get_line("new", "line-modified")?;
+        let updated = fields.get_line("new", "line-modified")?;
         let text = fields.get_string("text", "line-modified")?;
         let is_comment = fields.get_boolean("isComment", "line-modified")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-modified")?;
         require_modified_lines(lines, &fields)?;
         Ok(Box::new(Self::new(
             scope,
-            old,
-            new,
+            original,
+            updated,
             text,
             is_comment,
             is_whitespace,
@@ -1631,11 +1641,11 @@ mod tests {
     }
 
     /// An added line at one insertion point. `new` is its line in the new file.
-    fn added(new: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineAdded {
+    fn added(updated: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineAdded {
         LineAdded::new(
             Scope::file("src/main.rs"),
             1,
-            new,
+            updated,
             text.to_string(),
             is_comment,
             is_whitespace,
@@ -1643,16 +1653,23 @@ mod tests {
     }
 
     /// An added line in `path`, at one insertion point.
-    fn line_added(path: &str, new: usize, text: &str) -> LineAdded {
-        LineAdded::new(Scope::file(path), 1, new, text.to_string(), false, false)
+    fn line_added(path: &str, updated: usize, text: &str) -> LineAdded {
+        LineAdded::new(
+            Scope::file(path),
+            1,
+            updated,
+            text.to_string(),
+            false,
+            false,
+        )
     }
 
     /// A removed line. `old` is its line in the old file.
-    fn removed(old: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineRemoved {
+    fn removed(original: usize, text: &str, is_comment: bool, is_whitespace: bool) -> LineRemoved {
         LineRemoved::new(
             Scope::file("src/main.rs"),
-            old,
-            old,
+            original,
+            original,
             text.to_string(),
             is_comment,
             is_whitespace,
@@ -2985,10 +3002,10 @@ mod tests {
     }
 
     /// A modified line in `src/main.rs`.
-    fn modified_at(old: usize, updated_line: usize, text: &str) -> LineModified {
+    fn modified_at(original: usize, updated_line: usize, text: &str) -> LineModified {
         LineModified::new(
             Scope::file("src/main.rs"),
-            old,
+            original,
             updated_line,
             text.to_string(),
             false,

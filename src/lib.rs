@@ -80,10 +80,10 @@ pub fn run() -> ExitCode {
             }
         }
         args::Command::Html {
-            old,
+            original,
             semdif,
             output,
-        } => html::write_view(&StdFileSystem::new(), old.as_deref(), &semdif, &output),
+        } => html::write_view(&StdFileSystem::new(), original.as_deref(), &semdif, &output),
     }
 }
 
