@@ -98,7 +98,7 @@ impl LinePlan {
         Ok(())
     }
 
-    /// Drops old lines `old` through `old_end` when the file is rebuilt.
+    /// Drops original lines `original` through `original_end` when the file is rebuilt.
     pub(crate) fn remove_range(
         &mut self,
         file: &Path,

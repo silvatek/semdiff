@@ -13,14 +13,14 @@ A semdif is a list of differences, with semantic context where available.
 
 Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
-       semdiff html [<old>] <semdif> <output>
+       semdiff html [<original>] <semdif> <output>
        semdiff help
        semdiff version
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
 With html, an output path of - writes the HTML file to standard output.
-An optional <old> before the semdif is the old source directory.
+An optional <original> before the semdif is the original source directory.
 help writes a full description to standard output.
 version writes the tool version to standard output.
 ";
@@ -69,8 +69,8 @@ Arguments
   apply
       Replays a semdif onto a directory. It is the first argument.
 
-  <old>
-      The old source directory for html. Paths in the semdif are read
+  <original>
+      The original source directory for html. Paths in the semdif are read
       relative to it. A moved file is read at its previous path. It must
       be a directory. A file is reported as \"not a directory\".
 

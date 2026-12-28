@@ -65,7 +65,10 @@ fn rejects_a_file_whose_old_hash_does_not_match() {
         1,
     );
     let message = tree.apply("edited", &document).unwrap_err();
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("edited/note.txt"), b"old line\n");
 }
 
@@ -78,7 +81,10 @@ fn rejects_a_file_whose_new_hash_does_not_match() {
         1,
     );
     let message = tree.apply("edited", &document).unwrap_err();
-    assert!(message.contains("do not match the new hash"), "{message}");
+    assert!(
+        message.contains("do not match the updated hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("edited/note.txt"), b"old line\n");
 }
 
@@ -331,7 +337,7 @@ changes:
         .unwrap_err();
 
     assert!(
-        message.contains("edited/note.txt has two different new hashes"),
+        message.contains("edited/note.txt has two different updated hashes"),
         "{message}"
     );
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
@@ -412,7 +418,7 @@ changes:
         .unwrap_err();
 
     assert!(
-        message.contains("edited/note.txt has two different new hashes"),
+        message.contains("edited/note.txt has two different updated hashes"),
         "{message}"
     );
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
@@ -446,7 +452,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
 }
 
@@ -479,7 +488,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("do not match the old hash"), "{message}");
+    assert!(
+        message.contains("do not match the original hash"),
+        "{message}"
+    );
     assert_eq!(tree.read("edited/note.txt"), b"old\n");
     assert!(!tree.exists("edited/extra.txt"));
 }

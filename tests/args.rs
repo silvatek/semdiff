@@ -45,14 +45,14 @@ A semdif is a list of differences, with semantic context where available.
 
 Usage: semdiff [diff] [--ignore=<file>] <left> <right> <output>
        semdiff apply [--ignore=<file>] [--ignore-hash] <semdif> <directory>
-       semdiff html [<old>] <semdif> <output>
+       semdiff html [<original>] <semdif> <output>
        semdiff help
        semdiff version
 
 An output path of - writes the semdif to standard output, and the listing to standard error.
 A semdif path of - reads the semdif from standard input.
 With html, an output path of - writes the HTML file to standard output.
-An optional <old> before the semdif is the old source directory.
+An optional <original> before the semdif is the original source directory.
 help writes a full description to standard output.
 version writes the tool version to standard output.
 "
@@ -272,7 +272,10 @@ changes:
     let rejected = run(&["apply", semdif, source_arg]);
     let stderr = String::from_utf8(rejected.stderr).expect("stderr was not utf-8");
     assert_eq!(rejected.status.code(), Some(1));
-    assert!(stderr.contains("do not match the old hash"), "{stderr}");
+    assert!(
+        stderr.contains("do not match the original hash"),
+        "{stderr}"
+    );
     assert_eq!(fs::read(source.join("notes.txt")).unwrap(), b"left only\n");
     assert!(source.join("quote.txt").is_file());
     assert!(!source.join("other.txt").exists());

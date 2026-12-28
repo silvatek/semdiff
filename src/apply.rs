@@ -79,7 +79,7 @@ fn check_original_hashes(
         let Some(hash) = change.original_hash() else {
             continue;
         };
-        verify_hash(fs, source, original_path(path, changes), hash, "old")?;
+        verify_hash(fs, source, original_path(path, changes), hash, "original")?;
     }
     Ok(())
 }
@@ -112,7 +112,10 @@ fn reject_conflicting_updated_hashes(changes: &ChangeList, source: &Path) -> Res
         if let Some(existing) = hashes.get(path) {
             if existing.as_str() != updated {
                 let full = path_inside(source, path)?;
-                return Err(format!("{} has two different new hashes", full.display()));
+                return Err(format!(
+                    "{} has two different updated hashes",
+                    full.display()
+                ));
             }
         } else {
             hashes.insert(path.to_string(), updated.to_string());
@@ -225,7 +228,7 @@ fn apply_content(
     let updated_hash = file_digest(batch)?;
     let updated_bytes = updated_contents(&path, &bytes, batch)?;
     if let Some(hash) = &updated_hash {
-        check_hash(&path, &updated_bytes, hash, "new")?;
+        check_hash(&path, &updated_bytes, hash, "updated")?;
     }
     if updated_bytes != bytes {
         fs.write(&path, &updated_bytes)

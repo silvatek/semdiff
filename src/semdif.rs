@@ -653,7 +653,7 @@ changes:
       newtext: \"Ok(\"
 ";
         let message = rejection(parse_changes(empty).err(), "empty old text was accepted");
-        assert_contains(&message, "missing old text");
+        assert_contains(&message, "missing original text");
     }
 
     #[test]
