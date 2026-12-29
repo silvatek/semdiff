@@ -1372,8 +1372,7 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
 
 /// The highlight class for one whole line.
 ///
-/// A named block uses its own class. A comment or a whitespace line uses
-/// the line class for that flag. Any other line uses the plain line class.
+/// A named block uses its own class. Any other line uses the line class.
 fn whole_line_class(
     change: &dyn Change,
     kind: &'static str,
@@ -1387,18 +1386,20 @@ fn whole_line_class(
             "named-block-removed"
         };
     }
-    if change.is_semantic() {
-        return line_class(kind, comment, whitespace);
-    }
-    kind
+    line_class(change, kind, comment, whitespace)
 }
 
 /// The highlight class for an added, removed, or modified line.
 ///
-/// A comment or a whitespace line keeps the green, red, or blue of that
-/// kind. A line with neither flag is purple.
-fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static str {
-    if !comment && !whitespace {
+/// A semantic line keeps the green, red, or blue of that kind, with the
+/// comment or whitespace flag. A line that is not semantic is purple.
+fn line_class(
+    change: &dyn Change,
+    kind: &'static str,
+    comment: bool,
+    whitespace: bool,
+) -> &'static str {
+    if !change.is_semantic() {
         return kind;
     }
     match (kind, comment, whitespace) {

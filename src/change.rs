@@ -246,6 +246,14 @@ pub(crate) trait Change {
     /// that does not cover a place on the line keeps the line.
     fn limit_to_characters(&mut self, _line: &str) {}
 
+    /// Whether this change's original text occurs more than once on `line`.
+    ///
+    /// A line that holds more than one copy cannot name the change by the
+    /// line alone. Most kinds do not count copies of their text.
+    fn text_is_repeated(&self, _line: &str) -> bool {
+        false
+    }
+
     /// How many spans widened to this change, including the one kept.
     fn spans(&self) -> usize {
         1
