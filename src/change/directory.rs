@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{Change, ChangeLevel, RemovedDirectory, Scope};
+use super::{Change, RemovedDirectory, Scope};
 
 use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
@@ -71,10 +71,6 @@ impl Change for DirectoryChange {
             Added => Self::ADDED_KIND,
             Deleted => Self::DELETED_KIND,
         }
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Directory
     }
 
     fn direction(&self) -> i8 {

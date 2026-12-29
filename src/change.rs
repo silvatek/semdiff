@@ -74,7 +74,13 @@ pub(crate) trait Change {
     fn kind(&self) -> &'static str;
 
     /// Whether this change is a directory, a file, a line, or a span.
-    fn level(&self) -> ChangeLevel;
+    ///
+    /// The record reads this from its change type.
+    fn level(&self) -> ChangeLevel {
+        change_type(self.kind())
+            .expect("a change has a known type")
+            .level
+    }
 
     /// Whether this change adds, removes, or modifies.
     ///
@@ -461,10 +467,12 @@ pub(crate) struct LineStart {
 
 /// One kind of change a semdif can record.
 ///
-/// `kind` is the semdif type name. `from` builds that change from the scope
-/// and details of one record.
+/// `kind` is the semdif type name. `level` is whether that kind is a
+/// directory, a file, a line, or a span. `from` builds that change from the
+/// scope and details of one record.
 pub(crate) struct ChangeType {
     pub(crate) kind: &'static str,
+    pub(crate) level: ChangeLevel,
     pub(crate) from: fn(Scope, SemdifFields) -> Result<Box<dyn Change>, String>,
 }
 
@@ -472,82 +480,102 @@ pub(crate) struct ChangeType {
 const CHANGE_TYPES: &[ChangeType] = &[
     ChangeType {
         kind: FileRenamed::KIND,
+        level: ChangeLevel::File,
         from: FileRenamed::from,
     },
     ChangeType {
         kind: FileMoved::KIND,
+        level: ChangeLevel::File,
         from: FileMoved::from,
     },
     ChangeType {
         kind: FileDeleted::KIND,
+        level: ChangeLevel::File,
         from: FileDeleted::from,
     },
     ChangeType {
         kind: FileAdded::KIND,
+        level: ChangeLevel::File,
         from: FileAdded::from,
     },
     ChangeType {
         kind: HashCheck::KIND,
+        level: ChangeLevel::File,
         from: HashCheck::from,
     },
     ChangeType {
         kind: FileChanged::KIND,
+        level: ChangeLevel::File,
         from: FileChanged::from,
     },
     ChangeType {
         kind: LineAdded::KIND,
+        level: ChangeLevel::Line,
         from: LineAdded::from,
     },
     ChangeType {
         kind: NamedBlockAdded::KIND,
+        level: ChangeLevel::Line,
         from: NamedBlockAdded::from,
     },
     ChangeType {
         kind: NamedBlockRemoved::KIND,
+        level: ChangeLevel::Line,
         from: NamedBlockRemoved::from,
     },
     ChangeType {
         kind: LineRemoved::KIND,
+        level: ChangeLevel::Line,
         from: LineRemoved::from,
     },
     ChangeType {
         kind: LineModified::KIND,
+        level: ChangeLevel::Line,
         from: LineModified::from,
     },
     ChangeType {
         kind: IdentifierRenamed::KIND,
+        level: ChangeLevel::Span,
         from: IdentifierRenamed::from,
     },
     ChangeType {
         kind: ImportMoved::KIND,
+        level: ChangeLevel::Span,
         from: ImportMoved::from,
     },
     ChangeType {
         kind: ConstantChanged::KIND,
+        level: ChangeLevel::Span,
         from: ConstantChanged::from,
     },
     ChangeType {
         kind: ExpressionChanged::KIND,
+        level: ChangeLevel::Span,
         from: ExpressionChanged::from,
     },
     ChangeType {
         kind: WordChanged::KIND,
+        level: ChangeLevel::Span,
         from: WordChanged::from,
     },
     ChangeType {
         kind: WhitespaceAdded::KIND,
+        level: ChangeLevel::Span,
         from: WhitespaceAdded::from,
     },
     ChangeType {
         kind: WhitespaceRemoved::KIND,
+        level: ChangeLevel::Span,
         from: WhitespaceRemoved::from,
     },
     ChangeType {
         kind: DirectoryChange::ADDED_KIND,
+        level: ChangeLevel::Directory,
         from: directory_added,
     },
     ChangeType {
         kind: DirectoryChange::DELETED_KIND,
+        level: ChangeLevel::Directory,
         from: directory_deleted,
     },
 ];

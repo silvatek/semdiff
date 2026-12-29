@@ -21,10 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{
-    Change, ChangeLevel, Content, ContentChangeContext, IdentifierRename, ImportMove, LineEdit,
-    Scope,
-};
+use super::{Change, Content, ContentChangeContext, IdentifierRename, ImportMove, LineEdit, Scope};
 
 use crate::apply::LinePlan;
 use crate::dialect::dialect_for_path;
@@ -143,10 +140,6 @@ impl Change for IdentifierRenamed {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
     }
 
     fn direction(&self) -> i8 {
@@ -495,10 +488,6 @@ impl Change for ImportMoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
     }
 
     fn direction(&self) -> i8 {
@@ -871,10 +860,6 @@ impl Change for ConstantChanged {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
-    }
-
     fn direction(&self) -> i8 {
         0
     }
@@ -1082,10 +1067,6 @@ impl Change for ExpressionChanged {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
     }
 
     fn direction(&self) -> i8 {
@@ -1300,10 +1281,6 @@ impl Change for WordChanged {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
-    }
-
     fn direction(&self) -> i8 {
         0
     }
@@ -1495,10 +1472,6 @@ impl Change for WhitespaceAdded {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
-    }
-
     fn direction(&self) -> i8 {
         1
     }
@@ -1646,10 +1619,6 @@ impl Change for WhitespaceRemoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
     }
 
     fn direction(&self) -> i8 {

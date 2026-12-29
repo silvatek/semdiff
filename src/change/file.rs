@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{AddedFile, Change, ChangeLevel, Content, Digest, Scope};
+use super::{AddedFile, Change, Content, Digest, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -47,10 +47,6 @@ impl Change for FileRenamed {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
     }
 
     fn scope(&self) -> &Scope {
@@ -126,10 +122,6 @@ impl Change for FileMoved {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -202,10 +194,6 @@ impl Change for FileDeleted {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -271,10 +259,6 @@ impl Change for FileAdded {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
     }
 
     fn scope(&self) -> &Scope {
@@ -367,10 +351,6 @@ impl Change for HashCheck {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
-    }
-
     fn scope(&self) -> &Scope {
         &self.scope
     }
@@ -449,10 +429,6 @@ impl Change for FileChanged {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
     }
 
     fn scope(&self) -> &Scope {

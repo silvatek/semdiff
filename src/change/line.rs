@@ -15,9 +15,7 @@
 use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
-use super::{
-    Change, ChangeLevel, Content, ContentChangeContext, LineEdit, LineStart, NamedBlock, Scope,
-};
+use super::{Change, Content, ContentChangeContext, LineEdit, LineStart, NamedBlock, Scope};
 
 use crate::dialect::BlockCategory;
 use crate::semdif::SemdifFields;
@@ -902,10 +900,6 @@ impl Change for LineAdded {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
-    }
-
     fn direction(&self) -> i8 {
         1
     }
@@ -1066,10 +1060,6 @@ impl Change for NamedBlockAdded {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
-    }
-
     fn direction(&self) -> i8 {
         1
     }
@@ -1227,10 +1217,6 @@ impl Change for NamedBlockRemoved {
         Self::KIND
     }
 
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
-    }
-
     fn direction(&self) -> i8 {
         -1
     }
@@ -1381,10 +1367,6 @@ impl Change for LineRemoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
     }
 
     fn direction(&self) -> i8 {
@@ -1540,10 +1522,6 @@ impl Change for LineModified {
 
     fn kind(&self) -> &'static str {
         Self::KIND
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
     }
 
     fn direction(&self) -> i8 {
