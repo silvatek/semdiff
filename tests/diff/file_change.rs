@@ -129,8 +129,8 @@ changes:
   - type: file-deleted
     scope: \".\"
     details:
-      path: \"notes.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      path: \"notes.txt\"
 ",
         )
         .unwrap_err();
@@ -157,9 +157,9 @@ changes:
   - type: file-added
     scope: \".\"
     details:
-      path: \"other.txt\"
-      hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
       contents: \"right only\\n\"
+      hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      path: \"other.txt\"
 ",
         )
         .unwrap_err();
@@ -184,8 +184,8 @@ changes:
     scope: \".\"
     details:
       from: \"quote.txt\"
-      to: \"quotation.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      to: \"quotation.txt\"
 ",
         )
         .unwrap_err();
@@ -235,7 +235,7 @@ fn records_a_whole_file_when_only_the_final_newline_differs() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: hash-check\n    scope: \"note.txt\"\n    details:\n      new: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n      old: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n      hash: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n"
+        "  - type: hash-check\n    scope: \"note.txt\"\n    details:\n      original: \"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n      updated: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n  - type: file-changed\n    scope: \"note.txt\"\n    details:\n      contents: \"hello\\n\"\n      hash: \"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03\"\n"
     ));
 
     tree.apply("edited", &document).unwrap();
@@ -256,7 +256,7 @@ fn records_a_file_moved_when_one_name_keeps_most_lines_in_order() {
     let changes = document.split_once("changes:\n").expect("changes list").1;
     assert_eq!(
         changes,
-        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      to: \"new/note.txt\"\n  - type: hash-check\n    scope: \"new/note.txt\"\n    details:\n      new: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      lines: +0\n      new: 4\n      old: 4\n      text: \"y\"\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
+        "  - type: file-moved\n    scope: \".\"\n    details:\n      from: \"old/note.txt\"\n      hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      to: \"new/note.txt\"\n  - type: hash-check\n    scope: \"new/note.txt\"\n    details:\n      original: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"\n      updated: \"db9c74e32785df4e1904ce1dc35bbc5e18d3c8375e95fc8185e9e6d497c618c3\"\n  - type: line-modified\n    scope: \"new/note.txt\"\n    details:\n      lines: +0\n      original: 4\n      text: \"y\"\n      updated: 4\n  - type: directory-deleted\n    scope: \".\"\n    details:\n      path: \"old\"\n"
     );
 
     tree.apply("edited", &document).unwrap();
@@ -382,8 +382,8 @@ changes:
     scope: \".\"
     details:
       from: \"old/note.txt\"
-      to: \"new/note.txt\"
       hash: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      to: \"new/note.txt\"
 ",
         )
         .unwrap_err();
@@ -412,13 +412,13 @@ changes:
     scope: \".\"
     details:
       from: \"old/note.txt\"
-      to: \"new/note.txt\"
       hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+      to: \"new/note.txt\"
   - type: hash-check
     scope: \"new/note.txt\"
     details:
-      old: \"0000000000000000000000000000000000000000000000000000000000000000\"
-      new: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+      original: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      updated: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
 ",
         )
         .unwrap_err();
@@ -448,20 +448,20 @@ changes:
     scope: \".\"
     details:
       from: \"old/note.txt\"
-      to: \"new/note.txt\"
       hash: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+      to: \"new/note.txt\"
   - type: hash-check
     scope: \"new/note.txt\"
     details:
-      old: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
-      new: \"0000000000000000000000000000000000000000000000000000000000000000\"
+      original: \"cf2c7f63055d2e84af6e3f01ac1bb7fce598d20cf213fab2b56b8e8047b46ced\"
+      updated: \"0000000000000000000000000000000000000000000000000000000000000000\"
   - type: line-modified
     scope: \"new/note.txt\"
     details:
-      old: 4
       lines: +0
-      new: 4
+      original: 4
       text: \"y\"
+      updated: 4
 ",
         )
         .unwrap_err();
@@ -512,7 +512,7 @@ fn records_a_method_removed_from_a_moved_file() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: named-block-removed\n    scope: \"new/types.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: -1\n      name: \"dropped\"\n      new: 2\n      old: 2\n      text: \"    fn dropped() {}\"\n"
+        "  - type: named-block-removed\n    scope: \"new/types.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: -1\n      name: \"dropped\"\n      original: 2\n      text: \"    fn dropped() {}\"\n      updated: 2\n"
     ), "{document}");
     assert!(!document.contains("scope: \"old/types.rs"), "{document}");
 
@@ -536,7 +536,7 @@ fn joins_identifier_renames_across_moved_files() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      originalName: \"foo\"\n      updatedName: \"bar\"\n"
     ), "{document}");
     assert!(!document.contains("scope: \"new/a.rs:"), "{document}");
     assert!(!document.contains("scope: \"other/b.rs:"), "{document}");

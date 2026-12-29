@@ -343,8 +343,8 @@ impl HashCheck {
 impl Change for HashCheck {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_string("old", &self.original_hash);
-        fields.set_string("new", &self.updated_hash);
+        fields.set_string("original", &self.original_hash);
+        fields.set_string("updated", &self.updated_hash);
         fields
     }
 

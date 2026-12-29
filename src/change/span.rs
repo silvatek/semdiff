@@ -131,10 +131,10 @@ impl Change for IdentifierRenamed {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
         if let Some(updated_line) = self.updated_line {
-            fields.set_line("new", updated_line);
+            fields.set_line("updated", updated_line);
         }
-        fields.set_string("oldname", &self.original_name);
-        fields.set_string("newname", &self.updated_name);
+        fields.set_string("originalName", &self.original_name);
+        fields.set_string("updatedName", &self.updated_name);
         fields
     }
 
@@ -480,10 +480,10 @@ impl Change for ImportMoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
         if let Some(updated_line) = self.updated_line {
-            fields.set_line("new", updated_line);
+            fields.set_line("updated", updated_line);
         }
-        fields.set_string("oldPath", &self.original_path);
-        fields.set_string("newPath", &self.updated_path);
+        fields.set_string("originalPath", &self.original_path);
+        fields.set_string("updatedPath", &self.updated_path);
         fields
     }
 
@@ -852,9 +852,9 @@ impl ConstantChanged {
 impl Change for ConstantChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.updated_line);
-        fields.set_string("oldvalue", &self.original_value);
-        fields.set_string("newvalue", &self.updated_value);
+        fields.set_line("updated", self.updated_line);
+        fields.set_string("originalValue", &self.original_value);
+        fields.set_string("updatedValue", &self.updated_value);
         fields
     }
 
@@ -1062,9 +1062,9 @@ impl ExpressionChanged {
 impl Change for ExpressionChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.updated_line);
-        fields.set_string("oldtext", &self.original_text);
-        fields.set_string("newtext", &self.updated_text);
+        fields.set_line("updated", self.updated_line);
+        fields.set_string("originalText", &self.original_text);
+        fields.set_string("updatedText", &self.updated_text);
         fields
     }
 
@@ -1269,7 +1269,7 @@ impl WordChanged {
 impl Change for WordChanged {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.updated_line);
+        fields.set_line("updated", self.updated_line);
         fields.set_string("originaltext", &self.original_text);
         fields.set_string("updatedtext", &self.updated_text);
         if self.in_string {
@@ -1467,7 +1467,7 @@ impl WhitespaceAdded {
 impl Change for WhitespaceAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.place.updated_line);
+        fields.set_line("updated", self.place.updated_line);
         fields.set_number("start", self.place.start);
         fields.set_string("text", &self.text);
         fields
@@ -1617,7 +1617,7 @@ impl WhitespaceRemoved {
 impl Change for WhitespaceRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("new", self.place.updated_line);
+        fields.set_line("updated", self.place.updated_line);
         fields.set_number("start", self.place.start);
         fields.set_number("count", self.count);
         fields

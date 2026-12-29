@@ -477,8 +477,8 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert_contains(&details, "oldvalue: \"1\"\n");
-        assert_contains(&details, "newvalue: \"42\"\n");
+        assert_contains(&details, "originalValue: \"1\"\n");
+        assert_contains(&details, "updatedValue: \"42\"\n");
         assert_omits(&details, "occurrence");
         assert_omits(&details, "position");
 
@@ -509,7 +509,7 @@ changes:
         let changes = parse_changes(negative).expect("negative integer");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert_contains(&details, "oldvalue: \"-1\"\n");
+        assert_contains(&details, "originalValue: \"-1\"\n");
 
         let operator = "\
 changes:
@@ -535,8 +535,8 @@ changes:
         let changes = parse_changes(boolean).expect("boolean");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert_contains(&details, "oldvalue: \"true\"\n");
-        assert_contains(&details, "newvalue: \"false\"\n");
+        assert_contains(&details, "originalValue: \"true\"\n");
+        assert_contains(&details, "updatedValue: \"false\"\n");
 
         let python = "\
 changes:
@@ -593,8 +593,8 @@ changes:
         assert_eq!(changes[0].covered(), None);
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert_contains(&details, "oldtext: \"return None;\"\n");
-        assert_contains(&details, "newtext: \"return Ok(None);\"\n");
+        assert_contains(&details, "originalText: \"return None;\"\n");
+        assert_contains(&details, "updatedText: \"return Ok(None);\"\n");
         assert_omits(&details, "occurrence");
         assert_omits(&details, "position");
 
@@ -672,7 +672,7 @@ changes:
         assert_eq!(changes[0].scope(), "src/main.rs:2");
         let mut details = String::new();
         write_fields(&mut details, &changes[0]);
-        assert_contains(&details, "new: 4\n");
+        assert_contains(&details, "updated: 4\n");
         assert_contains(&details, "start: 0\n");
         assert_contains(&details, "text: \"    \"\n");
 
