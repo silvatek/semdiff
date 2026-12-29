@@ -276,7 +276,7 @@ changes:
     scope: \".\"
     path: \"src\"
 ";
-        assert_eq!(rejected(document), "file-renamed is missing from");
+        assert_eq!(rejected(document), "is missing from");
     }
 
     #[test]
@@ -288,7 +288,7 @@ changes:
   - type: file-renamed
     scope: \"a\"
 ",
-                "file-renamed is missing from",
+                "is missing from",
             ),
             (
                 "\
@@ -296,7 +296,7 @@ changes:
   - type: file-added
     scope: \"a\"
 ",
-                "file-added is missing path",
+                "is missing path",
             ),
             (
                 "\
@@ -304,7 +304,7 @@ changes:
   - type: hash-check
     scope: \"a\"
 ",
-                "hash-check is missing original",
+                "is missing original",
             ),
             (
                 "\
@@ -312,7 +312,7 @@ changes:
   - type: file-changed
     scope: \"a\"
 ",
-                "file-changed is missing contents",
+                "is missing contents",
             ),
             (
                 "\
@@ -320,7 +320,7 @@ changes:
   - type: line-modified
     scope: \"src/main.rs\"
 ",
-                "line-modified is missing original",
+                "is missing original",
             ),
             (
                 "\
@@ -328,7 +328,7 @@ changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
 ",
-                "identifier-renamed is missing originalName",
+                "is missing originalName",
             ),
             (
                 "\
@@ -337,7 +337,7 @@ changes:
     scope: \"src/main.rs:1\"
     new: 1
 ",
-                "word-changed is missing originaltext",
+                "is missing originaltext",
             ),
             (
                 "\
@@ -345,7 +345,7 @@ changes:
   - type: directory-added
     scope: \".\"
 ",
-                "directory-added is missing path",
+                "is missing path",
             ),
         ];
         for (document, message) in cases {
@@ -364,31 +364,31 @@ changes:
         let cases = [
             (
                 record("file-renamed", &["from: \"old.txt\""]),
-                "file-renamed is missing to",
+                "is missing to",
             ),
             (
                 record(
                     "file-renamed",
                     &["from: \"old.txt\"", "to: \"new.txt\"", &invalid_hash],
                 ),
-                "file-renamed has invalid hash",
+                "has invalid hash",
             ),
             (
                 record("file-moved", &["to: \"new.txt\""]),
-                "file-moved is missing from",
+                "is missing from",
             ),
             (
                 record("file-moved", &["from: \"old.txt\""]),
-                "file-moved is missing to",
+                "is missing to",
             ),
-            (record("file-deleted", &[]), "file-deleted is missing path"),
+            (record("file-deleted", &[]), "is missing path"),
             (
                 record("file-added", &["path: \"new.txt\""]),
-                "file-added is missing hash",
+                "is missing hash",
             ),
             (
                 record("file-added", &["path: \"new.txt\"", &invalid_hash]),
-                "file-added has invalid hash",
+                "has invalid hash",
             ),
             (
                 record(
@@ -400,7 +400,7 @@ changes:
                         "encoding: \"rot13\"",
                     ],
                 ),
-                "file-added has unsupported encoding rot13",
+                "has unsupported encoding rot13",
             ),
             (
                 record(
@@ -412,34 +412,31 @@ changes:
                         "encoding: \"base64\"",
                     ],
                 ),
-                "file-added contents are not valid base64",
+                "contents are not valid base64",
             ),
             (
                 record("file-changed", &["contents: \"hi\"", "encoding: \"rot13\""]),
-                "file-changed has unsupported encoding rot13",
+                "has unsupported encoding rot13",
             ),
             (
                 record(
                     "file-changed",
                     &["contents: \"!!!\"", "encoding: \"base64\""],
                 ),
-                "file-changed contents are not valid base64",
+                "contents are not valid base64",
             ),
             (
                 record("file-changed", &["contents: \"hi\""]),
-                "file-changed is missing hash",
+                "is missing hash",
             ),
             (
                 record("file-changed", &["contents: \"hi\"", &invalid_hash]),
-                "file-changed has invalid hash",
+                "has invalid hash",
             ),
-            (
-                record("hash-check", &[&old]),
-                "hash-check is missing updated",
-            ),
+            (record("hash-check", &[&old]), "is missing updated"),
             (
                 record("hash-check", &[&old, &invalid_new]),
-                "hash-check has invalid updated",
+                "has invalid updated",
             ),
         ];
         for (document, message) in cases {

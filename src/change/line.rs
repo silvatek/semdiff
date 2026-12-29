@@ -110,7 +110,7 @@ fn append_line(body: &mut LineBody, text: &str) {
 /// The line numbers, the text, and the comment and whitespace flags.
 /// The message for a `lines` value that does not match the record.
 fn invalid_lines(kind: &str, fields: &SemdifFields) -> String {
-    match fields.get_string("lines", kind) {
+    match fields.get_string("lines") {
         Ok(text) => format!("{kind} has invalid lines {text}"),
         Err(message) => message,
     }
@@ -861,12 +861,12 @@ impl LineAdded {
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
     /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("original", "line-added")?;
-        let lines = fields.get_lines("lines", "line-added")?;
-        let updated = fields.get_line("updated", "line-added")?;
-        let text = fields.get_string("text", "line-added")?;
-        let is_comment = fields.get_boolean("isComment", "line-added")?;
-        let is_whitespace = fields.get_boolean("isWhitespace", "line-added")?;
+        let original = fields.get_line("original")?;
+        let lines = fields.get_lines("lines")?;
+        let updated = fields.get_line("updated")?;
+        let text = fields.get_string("text")?;
+        let is_comment = fields.get_boolean("isComment")?;
+        let is_whitespace = fields.get_boolean("isWhitespace")?;
         require_added_lines(lines, &text, &fields, "line-added")?;
         Ok(Box::new(Self::new(
             scope,
@@ -1026,14 +1026,14 @@ impl NamedBlockAdded {
     /// record's details. `category` is a kind of block every dialect shares, and
     /// `name` is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("original", "named-block-added")?;
-        let lines = fields.get_lines("lines", "named-block-added")?;
-        let updated = fields.get_line("updated", "named-block-added")?;
-        let text = fields.get_string("text", "named-block-added")?;
-        let category = fields.get_string("category", "named-block-added")?;
+        let original = fields.get_line("original")?;
+        let lines = fields.get_lines("lines")?;
+        let updated = fields.get_line("updated")?;
+        let text = fields.get_string("text")?;
+        let category = fields.get_string("category")?;
         let category = BlockCategory::parse(&category)
             .ok_or_else(|| format!("named-block-added has invalid category {category}"))?;
-        let name = fields.get_string("name", "named-block-added")?;
+        let name = fields.get_string("name")?;
         if name.is_empty() {
             return Err("named-block-added has invalid name".to_string());
         }
@@ -1184,14 +1184,14 @@ impl NamedBlockRemoved {
     /// record's details. `category` is a kind of block every dialect shares, and
     /// `name` is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("original", "named-block-removed")?;
-        let lines = fields.get_lines("lines", "named-block-removed")?;
-        let updated = fields.get_line("updated", "named-block-removed")?;
-        let text = fields.get_string("text", "named-block-removed")?;
-        let category = fields.get_string("category", "named-block-removed")?;
+        let original = fields.get_line("original")?;
+        let lines = fields.get_lines("lines")?;
+        let updated = fields.get_line("updated")?;
+        let text = fields.get_string("text")?;
+        let category = fields.get_string("category")?;
         let category = BlockCategory::parse(&category)
             .ok_or_else(|| format!("named-block-removed has invalid category {category}"))?;
-        let name = fields.get_string("name", "named-block-removed")?;
+        let name = fields.get_string("name")?;
         if name.is_empty() {
             return Err("named-block-removed has invalid name".to_string());
         }
@@ -1333,12 +1333,12 @@ impl LineRemoved {
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
     /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("original", "line-removed")?;
-        let lines = fields.get_lines("lines", "line-removed")?;
-        let updated = fields.get_line("updated", "line-removed")?;
-        let text = fields.get_string("text", "line-removed")?;
-        let is_comment = fields.get_boolean("isComment", "line-removed")?;
-        let is_whitespace = fields.get_boolean("isWhitespace", "line-removed")?;
+        let original = fields.get_line("original")?;
+        let lines = fields.get_lines("lines")?;
+        let updated = fields.get_line("updated")?;
+        let text = fields.get_string("text")?;
+        let is_comment = fields.get_boolean("isComment")?;
+        let is_whitespace = fields.get_boolean("isWhitespace")?;
         require_removed_lines(lines, original, &text, &fields, "line-removed")?;
         Ok(Box::new(Self::new(
             scope,
@@ -1489,12 +1489,12 @@ impl LineModified {
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
     /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("original", "line-modified")?;
-        let lines = fields.get_lines("lines", "line-modified")?;
-        let updated = fields.get_line("updated", "line-modified")?;
-        let text = fields.get_string("text", "line-modified")?;
-        let is_comment = fields.get_boolean("isComment", "line-modified")?;
-        let is_whitespace = fields.get_boolean("isWhitespace", "line-modified")?;
+        let original = fields.get_line("original")?;
+        let lines = fields.get_lines("lines")?;
+        let updated = fields.get_line("updated")?;
+        let text = fields.get_string("text")?;
+        let is_comment = fields.get_boolean("isComment")?;
+        let is_whitespace = fields.get_boolean("isWhitespace")?;
         require_modified_lines(lines, &fields)?;
         Ok(Box::new(Self::new(
             scope,

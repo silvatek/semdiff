@@ -145,11 +145,11 @@ fn store_field(fields: &mut SemdifFields, text: &str, section: &str) -> Result<(
 /// The header recorded at the top of the semdif.
 fn header_from(fields: &SemdifFields) -> Result<Header, String> {
     Ok(Header {
-        semdiff: fields.get_string("semdiff", "header")?,
-        timestamp: fields.get_string("timestamp", "header")?,
-        hash: fields.get_string("hash", "header")?,
-        text_encoding: fields.get_string("text-encoding", "header")?,
-        binary_encoding: fields.get_string("binary-encoding", "header")?,
+        semdiff: fields.get_string("semdiff")?,
+        timestamp: fields.get_string("timestamp")?,
+        hash: fields.get_string("hash")?,
+        text_encoding: fields.get_string("text-encoding")?,
+        binary_encoding: fields.get_string("binary-encoding")?,
     })
 }
 
@@ -167,7 +167,7 @@ fn summary_from(fields: &SemdifFields) -> Result<Summary, String> {
 
 /// One summary count.
 fn required_count(fields: &SemdifFields, key: &str) -> Result<usize, String> {
-    let text = fields.get_string(key, "summary")?;
+    let text = fields.get_string(key)?;
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(format!("summary has invalid {key} {text}"));
     }
