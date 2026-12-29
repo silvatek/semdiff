@@ -79,7 +79,11 @@ pub(crate) struct ContentChangeContext<'a> {
 /// implements. The defaults say that this kind does not.
 pub(crate) trait Change {
     /// The semdif type name, such as `line-removed`.
-    fn kind(&self) -> &'static str;
+    ///
+    /// The record reads this from its change type.
+    fn kind(&self) -> &'static str {
+        self.change_type().kind
+    }
 
     /// The change type of this record.
     fn change_type(&self) -> &'static ChangeType;

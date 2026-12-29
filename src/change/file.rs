@@ -22,15 +22,12 @@ pub(crate) struct FileRenamed {
 
 /// The change type of a renamed file.
 pub(crate) static FILE_RENAMED_TYPE: ChangeType = ChangeType {
-    kind: FileRenamed::KIND,
+    kind: "file-renamed",
     level: ChangeLevel::File,
     from: FileRenamed::from,
 };
 
 impl FileRenamed {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "file-renamed";
-
     /// The renamed file recorded in a semdif.
     ///
     /// `from`, `to`, and `hash` are that record's details.
@@ -52,10 +49,6 @@ impl Change for FileRenamed {
         fields.set_string("to", &self.to);
         fields.set_string("hash", &self.hash);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -108,15 +101,12 @@ pub(crate) struct FileMoved {
 
 /// The change type of a moved file.
 pub(crate) static FILE_MOVED_TYPE: ChangeType = ChangeType {
-    kind: FileMoved::KIND,
+    kind: "file-moved",
     level: ChangeLevel::File,
     from: FileMoved::from,
 };
 
 impl FileMoved {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "file-moved";
-
     /// The moved file recorded in a semdif.
     ///
     /// `from`, `to`, and `hash` are that record's details.
@@ -138,10 +128,6 @@ impl Change for FileMoved {
         fields.set_string("to", &self.to);
         fields.set_string("hash", &self.hash);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -195,15 +181,12 @@ pub(crate) struct FileDeleted {
 
 /// The change type of a deleted file.
 pub(crate) static FILE_DELETED_TYPE: ChangeType = ChangeType {
-    kind: FileDeleted::KIND,
+    kind: "file-deleted",
     level: ChangeLevel::File,
     from: FileDeleted::from,
 };
 
 impl FileDeleted {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "file-deleted";
-
     /// The deleted file recorded in a semdif.
     ///
     /// `path` and `hash` are that record's details.
@@ -223,10 +206,6 @@ impl Change for FileDeleted {
         fields.set_string("path", &self.path);
         fields.set_string("hash", &self.hash);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -273,15 +252,12 @@ pub(crate) struct FileAdded {
 
 /// The change type of an added file.
 pub(crate) static FILE_ADDED_TYPE: ChangeType = ChangeType {
-    kind: FileAdded::KIND,
+    kind: "file-added",
     level: ChangeLevel::File,
     from: FileAdded::from,
 };
 
 impl FileAdded {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "file-added";
-
     /// The added file recorded in a semdif.
     ///
     /// `path`, `hash`, `contents`, and `encoding` are that record's details.
@@ -303,10 +279,6 @@ impl Change for FileAdded {
         fields.set_string("hash", &self.hash);
         fields.set_bytes("contents", &self.contents, "encoding");
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -378,15 +350,12 @@ pub(crate) struct HashCheck {
 
 /// The change type of a hash check.
 pub(crate) static HASH_CHECK_TYPE: ChangeType = ChangeType {
-    kind: HashCheck::KIND,
+    kind: "hash-check",
     level: ChangeLevel::File,
     from: HashCheck::from,
 };
 
 impl HashCheck {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "hash-check";
-
     /// The hash check recorded in a semdif.
     ///
     /// `original` and `updated` are that record's digests.
@@ -406,10 +375,6 @@ impl Change for HashCheck {
         fields.set_string("original", &self.original_hash);
         fields.set_string("updated", &self.updated_hash);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -470,15 +435,12 @@ pub(crate) struct FileChanged {
 
 /// The change type of a changed file.
 pub(crate) static FILE_CHANGED_TYPE: ChangeType = ChangeType {
-    kind: FileChanged::KIND,
+    kind: "file-changed",
     level: ChangeLevel::File,
     from: FileChanged::from,
 };
 
 impl FileChanged {
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "file-changed";
-
     /// The changed file recorded in a semdif.
     ///
     /// `hash`, `contents`, and `encoding` are that record's details.
@@ -499,10 +461,6 @@ impl Change for FileChanged {
         fields.set_string("hash", &self.hash);
         fields.set_bytes("contents", &self.contents, "encoding");
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {

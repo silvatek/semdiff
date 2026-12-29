@@ -61,7 +61,7 @@ pub(crate) struct IdentifierRenamed {
 
 /// The change type of a renamed identifier.
 pub(crate) static IDENTIFIER_RENAMED_TYPE: ChangeType = ChangeType {
-    kind: IdentifierRenamed::KIND,
+    kind: "identifier-renamed",
     level: ChangeLevel::Span,
     from: IdentifierRenamed::from,
 };
@@ -121,9 +121,6 @@ impl IdentifierRenamed {
         Self::recorded(scope, None, original_name, updated_name, None)
     }
 
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "identifier-renamed";
-
     /// The renamed identifier recorded in a semdif.
     ///
     /// `updated`, when the record has one, `originalName`, and `updatedName`
@@ -148,10 +145,6 @@ impl Change for IdentifierRenamed {
         fields.set_string("originalName", &self.original_name);
         fields.set_string("updatedName", &self.updated_name);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -427,7 +420,7 @@ pub(crate) struct ImportMoved {
 
 /// The change type of a moved import.
 pub(crate) static IMPORT_MOVED_TYPE: ChangeType = ChangeType {
-    kind: ImportMoved::KIND,
+    kind: "import-moved",
     level: ChangeLevel::Span,
     from: ImportMoved::from,
 };
@@ -483,9 +476,6 @@ impl ImportMoved {
         Self::recorded(scope, None, original_path, updated_path)
     }
 
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "import-moved";
-
     /// The moved import recorded in a semdif.
     ///
     /// `updated`, when the record has one, `originalPath`, and `updatedPath`
@@ -509,10 +499,6 @@ impl Change for ImportMoved {
         fields.set_string("originalPath", &self.original_path);
         fields.set_string("updatedPath", &self.updated_path);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -798,7 +784,7 @@ pub(crate) struct ConstantChanged {
 
 /// The change type of a changed constant.
 pub(crate) static CONSTANT_CHANGED_TYPE: ChangeType = ChangeType {
-    kind: ConstantChanged::KIND,
+    kind: "constant-changed",
     level: ChangeLevel::Span,
     from: ConstantChanged::from,
 };
@@ -854,9 +840,6 @@ impl ConstantChanged {
         one_place(&found, &format!("{kind} {}", self.original_value))
     }
 
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "constant-changed";
-
     /// The changed constant recorded in a semdif.
     ///
     /// `updated`, `originalValue`, and `updatedValue` are that record's
@@ -892,10 +875,6 @@ impl Change for ConstantChanged {
         fields.set_string("originalValue", &self.original_value);
         fields.set_string("updatedValue", &self.updated_value);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -1036,7 +1015,7 @@ pub(crate) struct ExpressionChanged {
 
 /// The change type of a changed expression.
 pub(crate) static EXPRESSION_CHANGED_TYPE: ChangeType = ChangeType {
-    kind: ExpressionChanged::KIND,
+    kind: "expression-changed",
     level: ChangeLevel::Span,
     from: ExpressionChanged::from,
 };
@@ -1081,9 +1060,6 @@ impl ExpressionChanged {
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
 
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "expression-changed";
-
     /// The changed expression recorded in a semdif.
     ///
     /// `updated`, `originalText`, and `updatedText` are that record's details.
@@ -1114,10 +1090,6 @@ impl Change for ExpressionChanged {
         fields.set_string("originalText", &self.original_text);
         fields.set_string("updatedText", &self.updated_text);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -1246,7 +1218,7 @@ pub(crate) struct WordChanged {
 
 /// The change type of a changed word.
 pub(crate) static WORD_CHANGED_TYPE: ChangeType = ChangeType {
-    kind: WordChanged::KIND,
+    kind: "word-changed",
     level: ChangeLevel::Span,
     from: WordChanged::from,
 };
@@ -1296,9 +1268,6 @@ impl WordChanged {
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
 
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "word-changed";
-
     /// The changed word recorded in a semdif.
     ///
     /// `updated`, `originaltext`, `updatedtext`, `inString`, and `inComment`
@@ -1339,10 +1308,6 @@ impl Change for WordChanged {
             fields.set_boolean("inComment", true);
         }
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -1495,7 +1460,7 @@ pub(crate) struct WhitespaceAdded {
 
 /// The change type of inserted whitespace.
 pub(crate) static WHITESPACE_ADDED_TYPE: ChangeType = ChangeType {
-    kind: WhitespaceAdded::KIND,
+    kind: "whitespace-added",
     level: ChangeLevel::Span,
     from: WhitespaceAdded::from,
 };
@@ -1517,9 +1482,6 @@ impl WhitespaceAdded {
             text,
         }
     }
-
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "whitespace-added";
 
     /// The inserted spaces or tabs recorded in a semdif.
     ///
@@ -1543,10 +1505,6 @@ impl Change for WhitespaceAdded {
         fields.set_number("start", self.place.start);
         fields.set_string("text", &self.text);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
@@ -1657,7 +1615,7 @@ pub(crate) struct WhitespaceRemoved {
 
 /// The change type of removed whitespace.
 pub(crate) static WHITESPACE_REMOVED_TYPE: ChangeType = ChangeType {
-    kind: WhitespaceRemoved::KIND,
+    kind: "whitespace-removed",
     level: ChangeLevel::Span,
     from: WhitespaceRemoved::from,
 };
@@ -1679,9 +1637,6 @@ impl WhitespaceRemoved {
             count,
         }
     }
-
-    /// The semdif type name.
-    pub(crate) const KIND: &'static str = "whitespace-removed";
 
     /// The deleted spaces or tabs recorded in a semdif.
     ///
@@ -1705,10 +1660,6 @@ impl Change for WhitespaceRemoved {
         fields.set_number("start", self.place.start);
         fields.set_number("count", self.count);
         fields
-    }
-
-    fn kind(&self) -> &'static str {
-        Self::KIND
     }
 
     fn change_type(&self) -> &'static ChangeType {
