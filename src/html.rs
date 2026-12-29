@@ -414,7 +414,7 @@ fn write_file(page: &mut String, file: &str, rows: &[Row<'_>], index: usize, cou
     page.push_str("</h2>\n");
     write_file_links(page, index, count);
     page.push_str(
-        "    <table>\n      <thead>\n        <tr>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>old</th>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>new</th>\n        </tr>\n      </thead>\n      <tbody>\n",
+        "    <table>\n      <thead>\n        <tr>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>original</th>\n          <th class=\"line-number\">&nbsp;</th>\n          <th>updated</th>\n        </tr>\n      </thead>\n      <tbody>\n",
     );
     write_rows(page, rows);
     page.push_str("      </tbody>\n    </table>\n  </section>\n");
