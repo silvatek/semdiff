@@ -19,6 +19,7 @@ mod file;
 mod line;
 mod scope;
 mod span;
+mod types;
 
 pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{DirectoryChange, Operation};
@@ -35,6 +36,7 @@ pub(crate) use span::{
     merge_import_files, merge_import_spans, ConstantChanged, ExpressionChanged, IdentifierRenamed,
     ImportMoved, SourceText, WhitespaceAdded, WhitespaceRemoved, WordChanged,
 };
+pub(crate) use types::change_type;
 
 use std::path::Path;
 

@@ -153,7 +153,7 @@ fn require_removed_lines(
 
 fn require_modified_lines(lines: isize, fields: &SemdifFields) -> Result<(), String> {
     if lines != 0 {
-        return Err(invalid_lines("line-modified", fields));
+        return Err(invalid_lines(LineModified::KIND, fields));
     }
     Ok(())
 }
@@ -856,6 +856,9 @@ impl LineAdded {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "line-added";
+
     /// The added lines recorded in a semdif.
     ///
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
@@ -867,7 +870,7 @@ impl LineAdded {
         let text = fields.get_string("text")?;
         let is_comment = fields.get_boolean("isComment")?;
         let is_whitespace = fields.get_boolean("isWhitespace")?;
-        require_added_lines(lines, &text, &fields, "line-added")?;
+        require_added_lines(lines, &text, &fields, Self::KIND)?;
         Ok(Box::new(Self::new(
             scope,
             original,
@@ -896,7 +899,7 @@ impl Change for LineAdded {
     }
 
     fn kind(&self) -> &'static str {
-        "line-added"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1020,6 +1023,9 @@ impl NamedBlockAdded {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "named-block-added";
+
     /// The added block recorded in a semdif.
     ///
     /// `original`, `lines`, `updated`, `text`, `category`, and `name` are that
@@ -1037,7 +1043,7 @@ impl NamedBlockAdded {
         if name.is_empty() {
             return Err("named-block-added has invalid name".to_string());
         }
-        require_added_lines(lines, &text, &fields, "named-block-added")?;
+        require_added_lines(lines, &text, &fields, Self::KIND)?;
         Ok(Box::new(Self::new(
             scope, original, updated, text, category, name,
         )))
@@ -1057,7 +1063,7 @@ impl Change for NamedBlockAdded {
     }
 
     fn kind(&self) -> &'static str {
-        "named-block-added"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1178,6 +1184,9 @@ impl NamedBlockRemoved {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "named-block-removed";
+
     /// The removed block recorded in a semdif.
     ///
     /// `original`, `lines`, `updated`, `text`, `category`, and `name` are that
@@ -1195,7 +1204,7 @@ impl NamedBlockRemoved {
         if name.is_empty() {
             return Err("named-block-removed has invalid name".to_string());
         }
-        require_removed_lines(lines, original, &text, &fields, "named-block-removed")?;
+        require_removed_lines(lines, original, &text, &fields, Self::KIND)?;
         Ok(Box::new(Self::new(
             scope, original, updated, text, category, name,
         )))
@@ -1215,7 +1224,7 @@ impl Change for NamedBlockRemoved {
     }
 
     fn kind(&self) -> &'static str {
-        "named-block-removed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1328,6 +1337,9 @@ impl LineRemoved {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "line-removed";
+
     /// The removed lines recorded in a semdif.
     ///
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
@@ -1339,7 +1351,7 @@ impl LineRemoved {
         let text = fields.get_string("text")?;
         let is_comment = fields.get_boolean("isComment")?;
         let is_whitespace = fields.get_boolean("isWhitespace")?;
-        require_removed_lines(lines, original, &text, &fields, "line-removed")?;
+        require_removed_lines(lines, original, &text, &fields, Self::KIND)?;
         Ok(Box::new(Self::new(
             scope,
             original,
@@ -1368,7 +1380,7 @@ impl Change for LineRemoved {
     }
 
     fn kind(&self) -> &'static str {
-        "line-removed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1484,6 +1496,9 @@ impl LineModified {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "line-modified";
+
     /// The modified lines recorded in a semdif.
     ///
     /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
@@ -1524,7 +1539,7 @@ impl Change for LineModified {
     }
 
     fn kind(&self) -> &'static str {
-        "line-modified"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {

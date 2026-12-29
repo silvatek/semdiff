@@ -30,6 +30,12 @@ pub(crate) enum Operation {
 use Operation::{Added, Deleted};
 
 impl DirectoryChange {
+    /// The semdif type name of an added directory.
+    pub(crate) const ADDED_KIND: &'static str = "directory-added";
+
+    /// The semdif type name of a deleted directory.
+    pub(crate) const DELETED_KIND: &'static str = "directory-deleted";
+
     /// The directory recorded in a semdif.
     ///
     /// `path` is that record's detail. `kind` is `directory-added` or
@@ -41,8 +47,8 @@ impl DirectoryChange {
     ) -> Result<Box<dyn Change>, String> {
         let path = fields.get_string("path")?;
         let operation = match kind {
-            "directory-added" => Added,
-            "directory-deleted" => Deleted,
+            Self::ADDED_KIND => Added,
+            Self::DELETED_KIND => Deleted,
             _ => return Err(format!("unknown change type {kind}")),
         };
         Ok(Box::new(Self {
@@ -62,8 +68,8 @@ impl Change for DirectoryChange {
 
     fn kind(&self) -> &'static str {
         match self.operation {
-            Added => "directory-added",
-            Deleted => "directory-deleted",
+            Added => Self::ADDED_KIND,
+            Deleted => Self::DELETED_KIND,
         }
     }
 

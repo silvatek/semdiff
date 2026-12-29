@@ -2,12 +2,7 @@
 
 use super::fields::SemdifFields;
 
-use crate::change::{
-    Change, ChangeList, ConstantChanged, DirectoryChange, ExpressionChanged, FileAdded,
-    FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, IdentifierRenamed, ImportMoved,
-    LineAdded, LineModified, LineRemoved, NamedBlockAdded, NamedBlockRemoved, Scope,
-    WhitespaceAdded, WhitespaceRemoved, WordChanged,
-};
+use crate::change::{change_type, ChangeList, Scope};
 /// The changes recorded in a semdif file.
 ///
 /// The header and the summary are not needed to replay the edits. A change
@@ -89,28 +84,8 @@ impl PartialChange {
         let kind = self.kind.as_str();
         let mut fields = self.fields;
         fields.set_summary(format!("{kind} {}", scope.as_str()));
-        let change: Box<dyn Change> = match kind {
-            "file-renamed" => FileRenamed::from(scope, fields)?,
-            "file-moved" => FileMoved::from(scope, fields)?,
-            "file-deleted" => FileDeleted::from(scope, fields)?,
-            "file-added" => FileAdded::from(scope, fields)?,
-            "hash-check" => HashCheck::from(scope, fields)?,
-            "file-changed" => FileChanged::from(scope, fields)?,
-            "line-added" => LineAdded::from(scope, fields)?,
-            "named-block-added" => NamedBlockAdded::from(scope, fields)?,
-            "named-block-removed" => NamedBlockRemoved::from(scope, fields)?,
-            "line-removed" => LineRemoved::from(scope, fields)?,
-            "line-modified" => LineModified::from(scope, fields)?,
-            "identifier-renamed" => IdentifierRenamed::from(scope, fields)?,
-            "import-moved" => ImportMoved::from(scope, fields)?,
-            "constant-changed" => ConstantChanged::from(scope, fields)?,
-            "expression-changed" => ExpressionChanged::from(scope, fields)?,
-            "word-changed" => WordChanged::from(scope, fields)?,
-            "whitespace-added" => WhitespaceAdded::from(scope, fields)?,
-            "whitespace-removed" => WhitespaceRemoved::from(scope, fields)?,
-            "directory-added" | "directory-deleted" => DirectoryChange::from(scope, fields, kind)?,
-            _ => return Err(format!("unknown change type {kind}")),
-        };
+        let change_type = change_type(kind).ok_or_else(|| format!("unknown change type {kind}"))?;
+        let change = (change_type.from)(scope, fields)?;
         changes.add_record(change);
         Ok(())
     }
@@ -140,7 +115,7 @@ fn fixup_old_fieldnames(name: String) -> String {
 mod tests {
     use super::parse_changes;
     use super::SemdifFields;
-    use crate::change::{FileDeleted, FileMoved, FileRenamed, Scope};
+    use crate::change::{change_type, Scope};
 
     fn rejected(document: &str) -> String {
         match parse_changes(document) {
@@ -177,12 +152,8 @@ mod tests {
     fn rejected_details(kind: &str, pairs: &[(&str, &str)]) -> String {
         let fields = details(pairs);
         let scope = Scope::global();
-        let parsed = match kind {
-            "file-renamed" => FileRenamed::from(scope, fields),
-            "file-moved" => FileMoved::from(scope, fields),
-            "file-deleted" => FileDeleted::from(scope, fields),
-            _ => panic!("unexpected kind {kind}"),
-        };
+        let change_type = change_type(kind).expect(kind);
+        let parsed = (change_type.from)(scope, fields);
         match parsed {
             Err(message) => message,
             Ok(_) => panic!("{kind} was accepted"),

@@ -112,6 +112,9 @@ impl IdentifierRenamed {
         Self::recorded(scope, None, original_name, updated_name, None)
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "identifier-renamed";
+
     /// The renamed identifier recorded in a semdif.
     ///
     /// `updated`, when the record has one, `originalName`, and `updatedName`
@@ -139,7 +142,7 @@ impl Change for IdentifierRenamed {
     }
 
     fn kind(&self) -> &'static str {
-        "identifier-renamed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -462,6 +465,9 @@ impl ImportMoved {
         Self::recorded(scope, None, original_path, updated_path)
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "import-moved";
+
     /// The moved import recorded in a semdif.
     ///
     /// `updated`, when the record has one, `originalPath`, and `updatedPath`
@@ -488,7 +494,7 @@ impl Change for ImportMoved {
     }
 
     fn kind(&self) -> &'static str {
-        "import-moved"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -821,6 +827,9 @@ impl ConstantChanged {
         one_place(&found, &format!("{kind} {}", self.original_value))
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "constant-changed";
+
     /// The changed constant recorded in a semdif.
     ///
     /// `updated`, `originalValue`, and `updatedValue` are that record's
@@ -859,7 +868,7 @@ impl Change for ConstantChanged {
     }
 
     fn kind(&self) -> &'static str {
-        "constant-changed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1036,6 +1045,9 @@ impl ExpressionChanged {
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "expression-changed";
+
     /// The changed expression recorded in a semdif.
     ///
     /// `updated`, `originalText`, and `updatedText` are that record's details.
@@ -1069,7 +1081,7 @@ impl Change for ExpressionChanged {
     }
 
     fn kind(&self) -> &'static str {
-        "expression-changed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1239,6 +1251,9 @@ impl WordChanged {
         one_place(&text_ranges(line, &self.original_text), &self.original_text)
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "word-changed";
+
     /// The changed word recorded in a semdif.
     ///
     /// `updated`, `originaltext`, `updatedtext`, `inString`, and `inComment`
@@ -1282,7 +1297,7 @@ impl Change for WordChanged {
     }
 
     fn kind(&self) -> &'static str {
-        "word-changed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1449,6 +1464,9 @@ impl WhitespaceAdded {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "whitespace-added";
+
     /// The inserted spaces or tabs recorded in a semdif.
     ///
     /// `updated`, `start`, and `text` are that record's details. `text` is
@@ -1474,7 +1492,7 @@ impl Change for WhitespaceAdded {
     }
 
     fn kind(&self) -> &'static str {
-        "whitespace-added"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -1599,6 +1617,9 @@ impl WhitespaceRemoved {
         }
     }
 
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "whitespace-removed";
+
     /// The deleted spaces or tabs recorded in a semdif.
     ///
     /// `updated`, `start`, and `count` are that record's details. `count` is
@@ -1624,7 +1645,7 @@ impl Change for WhitespaceRemoved {
     }
 
     fn kind(&self) -> &'static str {
-        "whitespace-removed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {

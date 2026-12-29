@@ -20,6 +20,9 @@ pub(crate) struct FileRenamed {
 }
 
 impl FileRenamed {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "file-renamed";
+
     /// The renamed file recorded in a semdif.
     ///
     /// `from`, `to`, and `hash` are that record's details.
@@ -43,7 +46,7 @@ impl Change for FileRenamed {
     }
 
     fn kind(&self) -> &'static str {
-        "file-renamed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -94,6 +97,9 @@ pub(crate) struct FileMoved {
 }
 
 impl FileMoved {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "file-moved";
+
     /// The moved file recorded in a semdif.
     ///
     /// `from`, `to`, and `hash` are that record's details.
@@ -117,7 +123,7 @@ impl Change for FileMoved {
     }
 
     fn kind(&self) -> &'static str {
-        "file-moved"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -169,6 +175,9 @@ pub(crate) struct FileDeleted {
 }
 
 impl FileDeleted {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "file-deleted";
+
     /// The deleted file recorded in a semdif.
     ///
     /// `path` and `hash` are that record's details.
@@ -190,7 +199,7 @@ impl Change for FileDeleted {
     }
 
     fn kind(&self) -> &'static str {
-        "file-deleted"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -235,6 +244,9 @@ pub(crate) struct FileAdded {
 }
 
 impl FileAdded {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "file-added";
+
     /// The added file recorded in a semdif.
     ///
     /// `path`, `hash`, `contents`, and `encoding` are that record's details.
@@ -258,7 +270,7 @@ impl Change for FileAdded {
     }
 
     fn kind(&self) -> &'static str {
-        "file-added"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -328,6 +340,9 @@ pub(crate) struct HashCheck {
 }
 
 impl HashCheck {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "hash-check";
+
     /// The hash check recorded in a semdif.
     ///
     /// `original` and `updated` are that record's digests.
@@ -349,7 +364,7 @@ impl Change for HashCheck {
     }
 
     fn kind(&self) -> &'static str {
-        "hash-check"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
@@ -408,6 +423,9 @@ pub(crate) struct FileChanged {
 }
 
 impl FileChanged {
+    /// The semdif type name.
+    pub(crate) const KIND: &'static str = "file-changed";
+
     /// The changed file recorded in a semdif.
     ///
     /// `hash`, `contents`, and `encoding` are that record's details.
@@ -430,7 +448,7 @@ impl Change for FileChanged {
     }
 
     fn kind(&self) -> &'static str {
-        "file-changed"
+        Self::KIND
     }
 
     fn level(&self) -> ChangeLevel {
