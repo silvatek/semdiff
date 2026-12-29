@@ -30,36 +30,40 @@ pub(crate) struct DirectoryDeleted {
 pub(crate) static DIRECTORY_ADDED_TYPE: ChangeType = ChangeType {
     kind: "directory-added",
     level: ChangeLevel::Directory,
-    from: directory_added,
+    from: DirectoryAdded::from,
 };
 
 /// The change type of a deleted directory.
 pub(crate) static DIRECTORY_DELETED_TYPE: ChangeType = ChangeType {
     kind: "directory-deleted",
     level: ChangeLevel::Directory,
-    from: directory_deleted,
+    from: DirectoryDeleted::from,
 };
 
-/// An added directory recorded in a semdif.
-///
-/// `path` is that record's detail.
-fn directory_added(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-    Ok(Box::new(DirectoryAdded {
-        change_type: &DIRECTORY_ADDED_TYPE,
-        scope,
-        path: fields.get_string("path")?,
-    }))
+impl DirectoryAdded {
+    /// The added directory recorded in a semdif.
+    ///
+    /// `path` is that record's detail.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+        Ok(Box::new(Self {
+            change_type: &DIRECTORY_ADDED_TYPE,
+            scope,
+            path: fields.get_string("path")?,
+        }))
+    }
 }
 
-/// A deleted directory recorded in a semdif.
-///
-/// `path` is that record's detail.
-fn directory_deleted(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-    Ok(Box::new(DirectoryDeleted {
-        change_type: &DIRECTORY_DELETED_TYPE,
-        scope,
-        path: fields.get_string("path")?,
-    }))
+impl DirectoryDeleted {
+    /// The deleted directory recorded in a semdif.
+    ///
+    /// `path` is that record's detail.
+    pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+        Ok(Box::new(Self {
+            change_type: &DIRECTORY_DELETED_TYPE,
+            scope,
+            path: fields.get_string("path")?,
+        }))
+    }
 }
 
 impl Change for DirectoryAdded {
