@@ -448,14 +448,14 @@ pub(crate) trait AddedFile {
     fn path(&self) -> &str;
 }
 
-/// The first old line and the first new line of a line edit that can be joined
+/// The first original line and the first updated line of a line edit that can be joined
 /// to the one before it.
 ///
 /// The length on each side is known by the change being extended. A removal
-/// has a new length of zero, so `new` is the line that follows it. An addition
-/// has an old length of zero, so `old` is the line it is inserted before.
+/// has an updated length of zero, so `updated` is the line that follows it. An addition
+/// has an original length of zero, so `original` is the line it is inserted before.
 #[derive(Clone, Copy)]
 pub(crate) struct LineStart {
-    pub(super) old: usize,
-    pub(super) new: usize,
+    pub(super) original: usize,
+    pub(super) updated: usize,
 }

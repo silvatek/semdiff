@@ -543,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn an_insertion_has_an_empty_old_side() {
+    fn an_insertion_has_an_empty_original_side() {
         let original_line = "111-222";
         let updated_line = "111-cat222";
         let spans = find_changed_spans(original_line, updated_line);
