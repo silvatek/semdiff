@@ -200,6 +200,10 @@ impl Change for IdentifierRenamed {
         limit_placed_scope(&mut self.scope, line, position, &self.original_name);
     }
 
+    fn text_is_repeated(&self, line: &str) -> bool {
+        occurrence_count(self.scope.path(), line, &self.original_name).unwrap_or(0) > 1
+    }
+
     fn spans(&self) -> usize {
         self.spans
     }
@@ -916,6 +920,15 @@ impl Change for ConstantChanged {
         limit_placed_scope(&mut self.scope, line, position, &self.original_value);
     }
 
+    fn text_is_repeated(&self, line: &str) -> bool {
+        let path = self.scope.path();
+        if is_integer(&self.original_value) {
+            integer_matches(path, line, &self.original_value).is_ok_and(|found| found.len() > 1)
+        } else {
+            boolean_matches(path, line, &self.original_value).is_ok_and(|found| found.len() > 1)
+        }
+    }
+
     fn original_ranges(
         &self,
         _path: &str,
@@ -1129,6 +1142,10 @@ impl Change for ExpressionChanged {
             return;
         };
         limit_placed_scope(&mut self.scope, line, position, &self.original_text);
+    }
+
+    fn text_is_repeated(&self, line: &str) -> bool {
+        text_ranges(line, &self.original_text).len() > 1
     }
 
     fn original_ranges(
@@ -1351,6 +1368,10 @@ impl Change for WordChanged {
             return;
         };
         limit_placed_scope(&mut self.scope, line, position, &self.original_text);
+    }
+
+    fn text_is_repeated(&self, line: &str) -> bool {
+        text_ranges(line, &self.original_text).len() > 1
     }
 
     fn original_ranges(
@@ -1869,32 +1890,10 @@ fn repeated_on_line(
         matched.push((index, kind));
     }
     for (index, kind) in matched {
-        let repeated = text_is_repeated(&changes[index], line);
+        let repeated = changes[index].text_is_repeated(line);
         if counts.get(kind).copied().unwrap_or(0) > 1 || repeated {
             changes.get_mut(index).limit_to_characters(line);
         }
-    }
-}
-
-/// Whether `change`'s old text occurs more than once on `line`.
-///
-/// A line scope cannot choose among those copies. A kind this does not place
-/// is left to the count of that kind.
-fn text_is_repeated(change: &dyn Change, line: &str) -> bool {
-    let Some((original, _)) = change.replaced_text() else {
-        return false;
-    };
-    let path = change.scope().path();
-    match change.kind() {
-        "constant-changed" if is_integer(original) => {
-            integer_matches(path, line, original).is_ok_and(|found| found.len() > 1)
-        }
-        "constant-changed" => {
-            boolean_matches(path, line, original).is_ok_and(|found| found.len() > 1)
-        }
-        "expression-changed" | "word-changed" => text_ranges(line, original).len() > 1,
-        "identifier-renamed" => occurrence_count(path, line, original).unwrap_or(0) > 1,
-        _ => false,
     }
 }
 

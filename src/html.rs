@@ -21,13 +21,12 @@ use crate::semdif::{self, Header, Preamble, Summary};
 /// The markup around the header and summary.
 ///
 /// Names sit beside their values. The page does not load anything else.
-/// An added, removed, or modified line is purple when it is neither a
-/// comment nor whitespace, so a line still recorded generically stands out.
-/// A comment or a whitespace line stays light green when added, light red
-/// when removed, and light blue when modified. A named block uses that same
-/// light green or light red. Added whitespace is light green and removed
-/// whitespace is light red. Any other replaced span is a light blue. The
-/// span marks only the changed piece, so the surrounding line stays readable.
+/// A change the dialect did not understand is purple. A change it did
+/// understand is light green when it adds, light red when it removes, and
+/// light blue when it modifies, on the side that holds the change. The
+/// other side of an addition or a removal swaps green and red. A whole
+/// line paints the cell. A span marks only the changed piece, so the
+/// surrounding line stays readable.
 const PAGE_START: &str = "\
 <!DOCTYPE html>
 <html lang=\"en\">
@@ -98,32 +97,16 @@ const PAGE_START: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added,
-    .line-removed,
-    .line-modified {
+    .plain {
       background: #e4d0f8;
     }
-    .line-added.comment,
-    .line-added.whitespace {
+    .added {
       background: #d8f5d0;
     }
-    .line-removed.comment,
-    .line-removed.whitespace {
+    .removed {
       background: #f8d0d0;
     }
-    .line-modified.comment,
-    .line-modified.whitespace {
-      background: #d0e4f8;
-    }
-    .named-block-added,
-    .whitespace-added {
-      background: #d8f5d0;
-    }
-    .named-block-removed,
-    .whitespace-removed {
-      background: #f8d0d0;
-    }
-    .span-changed {
+    .changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -304,31 +287,19 @@ fn change_counts(changes: &ChangeList) -> BTreeMap<&'static str, usize> {
 /// are only as wide as the longest meaning.
 fn write_legend(page: &mut String) {
     page.push_str("  <section>\n    <h2>Legend</h2>\n    <dl class=\"legend\">\n");
-    write_legend_line(page, "line added, removed or modified", "line-added");
-    write_legend_line(
-        page,
-        "comment or whitespace line added",
-        "line-added comment",
-    );
-    write_legend_line(
-        page,
-        "comment or whitespace line removed",
-        "line-removed comment",
-    );
-    write_legend_line(
-        page,
-        "comment or whitespace line modified",
-        "line-modified comment",
-    );
-    write_legend_line(page, "named block added", "named-block-added");
-    write_legend_line(page, "named block removed", "named-block-removed");
+    write_legend_line(page, "line added, removed or modified", "plain");
+    write_legend_line(page, "comment or whitespace line added", "added");
+    write_legend_line(page, "comment or whitespace line removed", "removed");
+    write_legend_line(page, "comment or whitespace line modified", "changed");
+    write_legend_line(page, "named block added", "added");
+    write_legend_line(page, "named block removed", "removed");
     write_legend_span(
         page,
         "identifier, import, constant, or expression changed",
-        "span-changed",
+        "changed",
     );
-    write_legend_span(page, "whitespace added", "whitespace-added");
-    write_legend_span(page, "whitespace removed", "whitespace-removed");
+    write_legend_span(page, "whitespace added", "added");
+    write_legend_span(page, "whitespace removed", "removed");
     write_legend_line(page, "skipped lines", "line-skipped");
     page.push_str("    </dl>\n  </section>\n");
 }
@@ -485,11 +456,11 @@ fn write_row(page: &mut String, row: &LineRow<'_>) {
     page.push_str("        <tr>\n          ");
     write_number(page, row.original.as_ref(), row.original_line);
     page.push_str("\n          ");
-    write_side(page, row.original.as_ref(), row.class, &row.title);
+    write_side(page, row.original.as_ref(), row.original_class, &row.title);
     page.push_str("\n          ");
     write_number(page, row.updated.as_ref(), row.updated_line);
     page.push_str("\n          ");
-    write_side(page, row.updated.as_ref(), row.class, &row.title);
+    write_side(page, row.updated.as_ref(), row.updated_class, &row.title);
     page.push_str("\n        </tr>\n");
 }
 
@@ -789,7 +760,8 @@ fn unchanged_row(text: &str, original: usize, updated: usize) -> LineRow<'static
         updated: Some(Side::Whole(Cow::Owned(text.to_string()))),
         original_line: Some(original),
         updated_line: Some(updated),
-        class: "line-unchanged",
+        original_class: "line-unchanged",
+        updated_class: "line-unchanged",
         title: String::new(),
     }
 }
@@ -804,13 +776,15 @@ fn abbreviate(rows: Vec<Row<'_>>) -> Vec<Row<'_>> {
     let mut run = Vec::new();
     for row in rows {
         match row {
-            Row::Line(line) if line.class == "line-unchanged" && continues(&run, &line) => {
+            Row::Line(line)
+                if line.original_class == "line-unchanged" && continues(&run, &line) =>
+            {
                 run.push(line);
             }
             other => {
                 flush_run(&mut run, &mut out);
                 match other {
-                    Row::Line(line) if line.class == "line-unchanged" => run.push(line),
+                    Row::Line(line) if line.original_class == "line-unchanged" => run.push(line),
                     row => out.push(row),
                 }
             }
@@ -936,14 +910,13 @@ fn directory_rows<'a>(
         return Ok(Vec::new());
     };
     let summary = change_summary(change);
-    let class = span_class(change);
     let Some(original) = original else {
         return Ok(vec![name_row(
             directory,
             original_name,
             updated_name,
             &summary,
-            class,
+            change,
         )]);
     };
     let mut rows = Vec::new();
@@ -954,7 +927,6 @@ fn directory_rows<'a>(
             original,
             updated_name,
             &summary,
-            class,
         )?);
     }
     if rows.is_empty() {
@@ -972,7 +944,7 @@ fn name_row<'a>(
     original_name: &'a str,
     updated_name: &'a str,
     summary: &str,
-    class: &'static str,
+    change: &dyn Change,
 ) -> (String, LineRow<'a>) {
     (
         directory.to_string(),
@@ -981,7 +953,8 @@ fn name_row<'a>(
             updated: Some(Side::Whole(Cow::Borrowed(updated_name))),
             original_line: None,
             updated_line: None,
-            class,
+            original_class: highlight_class(change, SourceSide::Original),
+            updated_class: highlight_class(change, SourceSide::Updated),
             title: summary.to_string(),
         },
     )
@@ -1013,7 +986,6 @@ fn rename_rows<'a>(
     original: &mut OriginalTree<'_>,
     updated_name: &'a str,
     summary: &str,
-    class: &'static str,
 ) -> Result<Vec<(String, LineRow<'a>)>, String> {
     let lines = original.text_lines(file)?;
     let mut rows = Vec::new();
@@ -1025,7 +997,6 @@ fn rename_rows<'a>(
             line,
             updated_name,
             summary,
-            class,
         )?);
     }
     Ok(rows)
@@ -1042,7 +1013,6 @@ fn rename_row<'a>(
     line: &str,
     updated_name: &'a str,
     summary: &str,
-    class: &'static str,
 ) -> Result<Option<(String, LineRow<'a>)>, String> {
     let Some(ranges) = change.original_ranges(file, line_no, line)? else {
         return Ok(None);
@@ -1058,7 +1028,8 @@ fn rename_row<'a>(
             updated: Some(Side::Parts(updated_parts)),
             original_line: Some(line_no),
             updated_line: Some(line_no),
-            class,
+            original_class: highlight_class(change, SourceSide::Original),
+            updated_class: highlight_class(change, SourceSide::Updated),
             title: summary.to_string(),
         },
     )))
@@ -1086,12 +1057,6 @@ fn modified_row<'a>(
         return Err(format!("{} names no file", change.kind()));
     };
     let (original_line, updated_line) = recorded_lines(change);
-    let class = whole_line_class(
-        change,
-        "line-modified",
-        edit.is_comment(),
-        edit.is_whitespace(),
-    );
     let Some(start) = original_line else {
         return Err(format!("line 0 is outside {file}"));
     };
@@ -1103,7 +1068,8 @@ fn modified_row<'a>(
                 updated: Some(Side::Whole(Cow::Borrowed(text))),
                 original_line,
                 updated_line,
-                class,
+                original_class: highlight_class(change, SourceSide::Original),
+                updated_class: highlight_class(change, SourceSide::Updated),
                 title: change_summary(change),
             },
         )));
@@ -1116,7 +1082,8 @@ fn modified_row<'a>(
             updated: Some(Side::Whole(Cow::Borrowed(text))),
             original_line,
             updated_line,
-            class,
+            original_class: highlight_class(change, SourceSide::Original),
+            updated_class: highlight_class(change, SourceSide::Updated),
             title: change_summary(change),
         },
     )))
@@ -1171,7 +1138,6 @@ fn replaced_row<'a>(
         return Ok(None);
     };
     let (original_line, updated_line) = recorded_lines(change);
-    let class = span_class(change);
     let Some(original) = original else {
         return Ok(Some((
             file,
@@ -1183,7 +1149,8 @@ fn replaced_row<'a>(
                 updated: Some(Side::Whole(Cow::Borrowed(updated_text))),
                 original_line,
                 updated_line,
-                class,
+                original_class: highlight_class(change, SourceSide::Original),
+                updated_class: highlight_class(change, SourceSide::Updated),
                 title: change_summary(change),
             },
         )));
@@ -1196,24 +1163,11 @@ fn replaced_row<'a>(
             updated: Some(Side::Parts(updated_parts)),
             original_line,
             updated_line,
-            class,
+            original_class: highlight_class(change, SourceSide::Original),
+            updated_class: highlight_class(change, SourceSide::Updated),
             title: change_summary(change),
         },
     )))
-}
-
-/// The highlight class for a replaced span.
-///
-/// An addition is green and a removal is red. A modification is blue.
-/// Direction `1` adds and direction `-1` removes.
-fn span_class(change: &dyn Change) -> &'static str {
-    if change.direction() > 0 {
-        "whitespace-added"
-    } else if change.direction() < 0 {
-        "whitespace-removed"
-    } else {
-        "span-changed"
-    }
 }
 
 /// The original line and the line with the piece replaced.
@@ -1370,48 +1324,39 @@ fn append_line(parts: &mut Vec<Part>, line: Vec<Part>, first: bool) {
     parts.extend(line);
 }
 
-/// The highlight class for one whole line.
-///
-/// A named block uses its own class. A comment or a whitespace line uses
-/// the line class for that flag. Any other line uses the plain line class.
-fn whole_line_class(
-    change: &dyn Change,
-    kind: &'static str,
-    comment: bool,
-    whitespace: bool,
-) -> &'static str {
-    if change.named_block().is_some() {
-        return if change.direction() > 0 {
-            "named-block-added"
-        } else {
-            "named-block-removed"
-        };
-    }
-    if change.is_semantic() {
-        return line_class(kind, comment, whitespace);
-    }
-    kind
+/// Which source column a highlight is drawn in.
+#[derive(Clone, Copy)]
+enum SourceSide {
+    /// The left column, the text before the change.
+    Original,
+    /// The right column, the text after the change.
+    Updated,
 }
 
-/// The highlight class for an added, removed, or modified line.
+/// The highlight class for one side of a change.
 ///
-/// A comment or a whitespace line keeps the green, red, or blue of that
-/// kind. A line with neither flag is purple.
-fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static str {
-    if !comment && !whitespace {
-        return kind;
+/// A change the dialect did not understand is purple. Otherwise the side
+/// that holds the change is green when it adds, red when it removes, and
+/// blue when it modifies. The original side of an addition, and the updated
+/// side of a removal, swap green and red.
+fn highlight_class(change: &dyn Change, side: SourceSide) -> &'static str {
+    if !change.is_semantic() {
+        return "plain";
     }
-    match (kind, comment, whitespace) {
-        ("line-added", true, false) => "line-added comment",
-        ("line-added", false, true) => "line-added whitespace",
-        ("line-added", true, true) => "line-added comment whitespace",
-        ("line-removed", true, false) => "line-removed comment",
-        ("line-removed", false, true) => "line-removed whitespace",
-        ("line-removed", true, true) => "line-removed comment whitespace",
-        ("line-modified", true, false) => "line-modified comment",
-        ("line-modified", false, true) => "line-modified whitespace",
-        ("line-modified", true, true) => "line-modified comment whitespace",
-        _ => kind,
+    let mut direction = change.direction();
+    let counter_side = match side {
+        SourceSide::Original => direction > 0,
+        SourceSide::Updated => direction < 0,
+    };
+    if counter_side {
+        direction = -direction;
+    }
+    if direction > 0 {
+        "added"
+    } else if direction < 0 {
+        "removed"
+    } else {
+        "changed"
     }
 }
 
@@ -1422,22 +1367,10 @@ fn line_class(kind: &'static str, comment: bool, whitespace: bool) -> &'static s
 fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
     let edit = change.line_edit()?;
     let text = edit.text()?;
-    let (original, updated, class) = if change.direction() > 0 {
-        let class = whole_line_class(
-            change,
-            "line-added",
-            edit.is_comment(),
-            edit.is_whitespace(),
-        );
-        (None, Some(text), class)
+    let (original, updated) = if change.direction() > 0 {
+        (None, Some(text))
     } else if change.direction() < 0 {
-        let class = whole_line_class(
-            change,
-            "line-removed",
-            edit.is_comment(),
-            edit.is_whitespace(),
-        );
-        (Some(text), None, class)
+        (Some(text), None)
     } else {
         return None;
     };
@@ -1450,7 +1383,8 @@ fn added_or_removed(change: &dyn Change) -> Option<(&str, LineRow<'_>)> {
             updated: updated.map(|text| Side::Whole(Cow::Borrowed(text))),
             original_line,
             updated_line,
-            class,
+            original_class: highlight_class(change, SourceSide::Original),
+            updated_class: highlight_class(change, SourceSide::Updated),
             title: change_summary(change),
         },
     ))
@@ -1485,7 +1419,7 @@ fn nonzero(line: usize) -> Option<usize> {
 }
 
 /// The text of one run, the side or sides that carry it, and the color of
-/// those cells.
+/// each side.
 ///
 /// `original_line` and `updated_line` are the first line on that side. A run numbers
 /// each following line from there. `None` means that side has no number.
@@ -1495,7 +1429,8 @@ struct LineRow<'a> {
     updated: Option<Side<'a>>,
     original_line: Option<usize>,
     updated_line: Option<usize>,
-    class: &'static str,
+    original_class: &'static str,
+    updated_class: &'static str,
     /// Hover text for the highlighted pieces. Empty when the row is not a change.
     title: String,
 }
