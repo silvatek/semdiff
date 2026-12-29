@@ -534,12 +534,215 @@ pub(crate) fn change_type(kind: &str) -> Option<&'static ChangeType> {
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::change_type;
+    use std::path::Path;
+
+    use super::{change_type, Change, ContentChangeContext, Scope, CHANGE_TYPES};
+    use crate::apply::LinePlan;
+    use crate::filesystem::MemoryFileSystem;
+    use crate::semdif::SemdifFields;
 
     #[test]
     fn an_unknown_kind_has_no_change_type() {
         assert!(change_type("line-comment-added").is_none());
         assert!(change_type("directory-added").is_some());
         assert!(change_type("directory-deleted").is_some());
+    }
+
+    /// A SHA-256 hex digest a file record will accept.
+    const HASH: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    /// The scope and details that build one valid record of `kind`.
+    ///
+    /// Each kind is built through its own `from`. A kind with no record here
+    /// fails the test, so a new change type has to be given one.
+    fn record_for(kind: &str) -> (Scope, SemdifFields) {
+        let mut fields = SemdifFields::new();
+        match kind {
+            "directory-added" | "directory-deleted" => {
+                fields.set_string("path", "notes");
+                (Scope::global(), fields)
+            }
+            "file-renamed" | "file-moved" => {
+                fields.set_string("from", "old.rs");
+                fields.set_string("to", "new.rs");
+                fields.set_string("hash", HASH);
+                (Scope::global(), fields)
+            }
+            "file-deleted" => {
+                fields.set_string("path", "gone.rs");
+                fields.set_string("hash", HASH);
+                (Scope::global(), fields)
+            }
+            "file-added" => {
+                fields.set_string("path", "added.rs");
+                fields.set_string("hash", HASH);
+                fields.set_string("contents", "added\n");
+                (Scope::global(), fields)
+            }
+            "hash-check" => {
+                fields.set_string("original", HASH);
+                fields.set_string("updated", HASH);
+                (Scope::file("src/main.rs"), fields)
+            }
+            "file-changed" => {
+                fields.set_string("hash", HASH);
+                fields.set_string("contents", "changed\n");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "line-added" => {
+                fields.set_line("original", 1);
+                fields.set_lines("lines", 1);
+                fields.set_line("updated", 1);
+                fields.set_string("text", "added");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "named-block-added" => {
+                fields.set_line("original", 1);
+                fields.set_lines("lines", 1);
+                fields.set_line("updated", 1);
+                fields.set_string("text", "fn main() {}");
+                fields.set_string("category", "function");
+                fields.set_string("name", "main");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "named-block-removed" => {
+                fields.set_line("original", 1);
+                fields.set_lines("lines", -1);
+                fields.set_line("updated", 1);
+                fields.set_string("text", "fn main() {}");
+                fields.set_string("category", "function");
+                fields.set_string("name", "main");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "line-removed" => {
+                fields.set_line("original", 1);
+                fields.set_lines("lines", -1);
+                fields.set_line("updated", 1);
+                fields.set_string("text", "removed");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "line-modified" => {
+                fields.set_line("original", 1);
+                fields.set_lines("lines", 0);
+                fields.set_line("updated", 1);
+                fields.set_string("text", "modified");
+                (Scope::file("src/main.rs"), fields)
+            }
+            "identifier-renamed" => {
+                fields.set_string("originalName", "old_name");
+                fields.set_string("updatedName", "new_name");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "import-moved" => {
+                fields.set_string("originalPath", "old.py");
+                fields.set_string("updatedPath", "new.py");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "constant-changed" => {
+                fields.set_line("updated", 1);
+                fields.set_string("originalValue", "1");
+                fields.set_string("updatedValue", "2");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "expression-changed" => {
+                fields.set_line("updated", 1);
+                fields.set_string("originalText", "a+b");
+                fields.set_string("updatedText", "a+c");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "word-changed" => {
+                fields.set_line("updated", 1);
+                fields.set_string("originaltext", "old_word");
+                fields.set_string("updatedtext", "new_word");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "whitespace-added" => {
+                fields.set_line("updated", 1);
+                fields.set_number("start", 0);
+                fields.set_string("text", " ");
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            "whitespace-removed" => {
+                fields.set_line("updated", 1);
+                fields.set_number("start", 0);
+                fields.set_number("count", 1);
+                (Scope::line("src/main.rs", 1), fields)
+            }
+            other => panic!("no record for {other}"),
+        }
+    }
+
+    /// Calls every method [`Change`] defines.
+    ///
+    /// The return values are ignored. A panic fails the test. An error from
+    /// apply is not a panic.
+    fn call_standard_methods(change: &mut dyn Change) {
+        let fs = MemoryFileSystem::new();
+        let source = Path::new("tree");
+        let source_lines = vec![" old_name from old.py 1 a+b old_word".to_string()];
+        let context = ContentChangeContext {
+            file: Path::new("src/main.rs"),
+            source_lines: &source_lines,
+        };
+        let mut plan = LinePlan::new();
+        let line = source_lines[0].as_str();
+
+        let _ = change.kind();
+        let _ = change.change_type();
+        let _ = change.level();
+        let _ = change.direction();
+        let _ = change.scope();
+        let _ = change.path();
+        let _ = change.sort_key();
+        let _ = change.fields();
+        let _ = change.apply(&fs, source);
+        let _ = change.apply_content(&mut plan, &context);
+        let _ = change.line_edit();
+        let _ = change.line_edit_mut();
+        let _ = change.content();
+        let _ = change.digest();
+        let _ = change.updated_hash();
+        let _ = change.original_path();
+        let _ = change.original_hash();
+        let _ = change.relocates_to();
+        let _ = change.removed_directory();
+        let _ = change.added_file();
+        let _ = change.file_move();
+        let _ = change.identifier_rename();
+        let _ = change.word_change();
+        let _ = change.replaced_text();
+        let _ = change.covered();
+        change.limit_to_characters(line);
+        let _ = change.text_is_repeated(line);
+        let _ = change.spans();
+        change.increment_spans();
+        let _ = change.named_block();
+        let _ = change.original_ranges("src/main.rs", 1, line);
+        let _ = change.import_move();
+        let _ = change.edits_file("src/main.rs");
+        let _ = change.directory_scope();
+        let _ = change.span_replacement();
+        let _ = change.summary_note();
+        let _ = change.changed_file();
+        let _ = change.lines_added();
+        let _ = change.lines_removed();
+        let _ = change.is_semantic();
+    }
+
+    /// Each change type builds from a valid record, and every standard method
+    /// on that record returns without panicking.
+    ///
+    /// Rust has no inheritance, so these methods are the shared shape of every
+    /// change. The test does not check what a method returns. Other tests
+    /// already cover that behavior.
+    #[test]
+    fn every_change_type_builds_and_answers_the_standard_methods() {
+        for change_type in CHANGE_TYPES {
+            let (scope, fields) = record_for(change_type.kind);
+            let mut change = (change_type.from)(scope, fields).unwrap_or_else(|error| {
+                panic!("{} did not build: {error}", change_type.kind);
+            });
+            call_standard_methods(change.as_mut());
+        }
     }
 }
