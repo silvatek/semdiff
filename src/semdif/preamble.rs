@@ -115,6 +115,7 @@ fn indented(line: &str) -> bool {
 /// The fields of one section, up to the next section name.
 fn read_fields(lines: &mut SemdifLines<'_>, section: &str) -> Result<SemdifFields, String> {
     let mut fields = SemdifFields::new();
+    fields.set_summary(section.to_string());
     loop {
         let Some(line) = lines.peek() else {
             break;

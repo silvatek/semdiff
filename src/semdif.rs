@@ -427,7 +427,7 @@ changes:
             parse_changes(&line_change("line-added", "+1", "yes", "")).err(),
             "invalid isComment was accepted",
         );
-        assert_eq!(message, "has invalid isComment yes");
+        assert_eq!(message, "line-added src/main.rs has invalid isComment yes");
     }
 
     #[test]
@@ -449,7 +449,10 @@ changes:
             parse_changes(&line_change("line-added", "+1", "", "yes")).err(),
             "invalid isWhitespace was accepted",
         );
-        assert_eq!(message, "has invalid isWhitespace yes");
+        assert_eq!(
+            message,
+            "line-added src/main.rs has invalid isWhitespace yes"
+        );
     }
 
     #[test]
@@ -804,7 +807,7 @@ changes:
             parse_changes(missing_category).err(),
             "missing category was accepted",
         );
-        assert_eq!(message, "is missing category");
+        assert_eq!(message, "named-block-added src/main.rs is missing category");
 
         let unknown = "\
 changes:
@@ -839,7 +842,7 @@ changes:
             parse_changes(missing_name).err(),
             "missing name was accepted",
         );
-        assert_eq!(message, "is missing name");
+        assert_eq!(message, "named-block-added src/main.rs is missing name");
     }
 
     #[test]
@@ -993,7 +996,7 @@ header:
   text-encoding: \"utf-8\"
 ";
         let message = preamble_error(missing);
-        assert_eq!(message, "is missing binary-encoding");
+        assert_eq!(message, "header is missing binary-encoding");
 
         let duplicate = "\
 header:
@@ -1078,7 +1081,7 @@ summary:
             "",
         );
         let message = preamble_error(&missing);
-        assert_eq!(message, "is missing changes");
+        assert_eq!(message, "summary is missing changes");
 
         let huge = opening(
             "\

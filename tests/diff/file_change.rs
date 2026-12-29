@@ -221,7 +221,7 @@ changes:
         )
         .unwrap_err();
 
-    assert_eq!(message, "is missing hash");
+    assert_eq!(message, "file-deleted . is missing hash");
     assert_eq!(tree.read("source/notes.txt"), b"left only\n");
 }
 
@@ -495,7 +495,7 @@ changes:
         )
         .unwrap_err();
 
-    assert_eq!(message, "is missing hash");
+    assert_eq!(message, "file-moved . is missing hash");
     assert_eq!(tree.read("source/old/note.txt"), b"a\nb\nc\nd\n");
     assert!(!tree.exists("source/new/note.txt"));
 }

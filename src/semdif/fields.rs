@@ -10,9 +10,11 @@ use super::write::BINARY_ENCODING;
 /// The named details of one semdif record.
 ///
 /// Each name holds the text written for that detail. A missing name, or a
-/// value that is not the shape the record requires, is rejected.
+/// value that is not the shape the record requires, is rejected. When the
+/// record is known, a short account of it is stored with the details.
 pub(crate) struct SemdifFields {
     values: BTreeMap<String, String>,
+    summary: Option<String>,
 }
 
 impl SemdifFields {
@@ -20,7 +22,13 @@ impl SemdifFields {
     pub(crate) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
+            summary: None,
         }
+    }
+
+    /// Stores a short account of the record these details belong to.
+    pub(crate) fn set_summary(&mut self, summary: String) {
+        self.summary = Some(summary);
     }
 
     /// Stores the text written for one detail.
@@ -104,7 +112,7 @@ impl SemdifFields {
         match super::quote::unquote(raw)?.as_str() {
             "false" => Ok(false),
             "true" => Ok(true),
-            other => Err(format!("has invalid {key} {other}")),
+            other => Err(self.error(format!("has invalid {key} {other}"))),
         }
     }
 
@@ -112,7 +120,7 @@ impl SemdifFields {
     pub(crate) fn get_number(&self, key: &str) -> Result<usize, String> {
         let text = self.logical(key)?;
         text.parse::<usize>()
-            .map_err(|_| format!("has invalid {key} {text}"))
+            .map_err(|_| self.error(format!("has invalid {key} {text}")))
     }
 
     /// A 1-based line number.
@@ -120,7 +128,7 @@ impl SemdifFields {
         let text = self.logical(key)?;
         match text.parse::<usize>() {
             Ok(line) if line >= 1 => Ok(line),
-            _ => Err(format!("has invalid {key} {text}")),
+            _ => Err(self.error(format!("has invalid {key} {text}"))),
         }
     }
 
@@ -138,7 +146,7 @@ impl SemdifFields {
     pub(crate) fn get_lines(&self, key: &str) -> Result<isize, String> {
         let text = self.logical(key)?;
         text.parse::<isize>()
-            .map_err(|_| format!("has invalid {key} {text}"))
+            .map_err(|_| self.error(format!("has invalid {key} {text}")))
     }
 
     /// A SHA-256 hex digest stored as a string.
@@ -148,7 +156,7 @@ impl SemdifFields {
         if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             Ok(hex)
         } else {
-            Err(format!("has invalid {key}"))
+            Err(self.error(format!("has invalid {key}")))
         }
     }
 
@@ -168,14 +176,23 @@ impl SemdifFields {
             None => Ok(content.into_bytes()),
             Some(BINARY_ENCODING) => STANDARD
                 .decode(content)
-                .map_err(|_| format!("{name} are not valid {BINARY_ENCODING}")),
-            Some(other) => Err(format!("has unsupported encoding {other}")),
+                .map_err(|_| self.error(format!("{name} are not valid {BINARY_ENCODING}"))),
+            Some(other) => Err(self.error(format!("has unsupported encoding {other}"))),
         }
     }
 
     /// The text written for `key`, when the record has that name.
     fn written(&self, key: &str) -> Result<&str, String> {
-        self.value(key).ok_or_else(|| format!("is missing {key}"))
+        self.value(key)
+            .ok_or_else(|| self.error(format!("is missing {key}")))
+    }
+
+    /// The error text, with the record summary in front when one is stored.
+    fn error(&self, text: String) -> String {
+        match &self.summary {
+            Some(summary) => format!("{summary} {text}"),
+            None => text,
+        }
     }
 
     /// The stored text for `key`, ignoring the case of the name.
