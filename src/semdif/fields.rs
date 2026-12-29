@@ -186,13 +186,12 @@ impl SemdifFields {
 
     /// The stored text for `key`, ignoring the case of the name.
     ///
-    /// `originalName` and `originalname` are the same detail.
+    /// The stored name is the written name. Lowercase is used only for this
+    /// comparison, so `originalName` and `originalname` are the same detail.
     fn value(&self, key: &str) -> Option<&str> {
-        if let Some(value) = self.values.get(key) {
-            return Some(value.as_str());
-        }
+        let folded = key.to_ascii_lowercase();
         for (stored, value) in &self.values {
-            if stored.eq_ignore_ascii_case(key) {
+            if stored.to_ascii_lowercase() == folded {
                 return Some(value.as_str());
             }
         }

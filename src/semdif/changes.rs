@@ -62,18 +62,17 @@ impl PartialChange {
 
     fn read(&mut self, text: &str) -> Result<(), String> {
         let (key, raw) = super::quote::written_field(text)?;
+        let key = fixup_old_fieldnames(key);
         let value = super::quote::unquote(&raw)?;
-        let folded = key.to_ascii_lowercase();
-        match folded.as_str() {
+        match key.to_ascii_lowercase().as_str() {
             "scope" => self.scope = value,
             "type" => self.kind = value,
             "details" => {}
             _ => {
-                let name = stored_field_name(&folded);
-                if self.fields.contains(&name) {
-                    return Err(format!("change has duplicate {name}"));
+                if self.fields.contains(&key) {
+                    return Err(format!("change has duplicate {key}"));
                 }
-                self.fields.set(name, raw);
+                self.fields.set(key, raw);
             }
         }
         Ok(())
@@ -117,24 +116,22 @@ impl PartialChange {
     }
 }
 
-/// The name a change record stores for one written field.
+/// The field name after an old spelling is replaced with the new name.
 ///
-/// `folded` is the written name in one case. An old name, or a new name in
-/// another case, becomes the new name the reader asks for. Any other name
-/// stays that folded spelling.
-fn stored_field_name(folded: &str) -> String {
-    match folded {
-        "oldname" | "originalname" => "originalName".to_string(),
-        "newname" | "updatedname" => "updatedName".to_string(),
-        "oldpath" | "originalpath" => "originalPath".to_string(),
-        "newpath" | "updatedpath" => "updatedPath".to_string(),
-        "oldvalue" | "originalvalue" => "originalValue".to_string(),
-        "newvalue" | "updatedvalue" => "updatedValue".to_string(),
+/// Comparison ignores case. A name that is not an old name stays as written.
+fn fixup_old_fieldnames(name: String) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "oldname" => "originalName".to_string(),
+        "newname" => "updatedName".to_string(),
+        "oldpath" => "originalPath".to_string(),
+        "newpath" => "updatedPath".to_string(),
+        "oldvalue" => "originalValue".to_string(),
+        "newvalue" => "updatedValue".to_string(),
         "oldtext" => "originalText".to_string(),
         "newtext" => "updatedText".to_string(),
-        "old" | "original" => "original".to_string(),
-        "new" | "updated" => "updated".to_string(),
-        other => other.to_string(),
+        "old" => "original".to_string(),
+        "new" => "updated".to_string(),
+        _ => name,
     }
 }
 
@@ -657,7 +654,7 @@ changes:
       originalname: \"baz\"
       updatedName: \"bar\"
 ";
-        assert_eq!(rejected(new_cases), "change has duplicate originalName");
+        assert_eq!(rejected(new_cases), "change has duplicate originalname");
 
         let other = "\
 changes:
