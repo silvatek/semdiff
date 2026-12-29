@@ -28,8 +28,8 @@ use crate::semdif::SemdifFields;
 /// the edit is on the original side and the updated side, and in whether a following
 /// edit of the same kind can be appended.
 struct LineBody {
-    old: usize,
-    new: usize,
+    original: usize,
+    updated: usize,
     text: String,
     /// Whether this edit is a full-line comment.
     ///
@@ -89,7 +89,7 @@ fn extend_following(
     let Some(next_updated) = updated.checked_add(updated_len) else {
         return false;
     };
-    if next_original != following.old || next_updated != following.new {
+    if next_original != following.original || next_updated != following.updated {
         return false;
     }
     let Some(text) = line.text() else {
@@ -160,8 +160,8 @@ fn require_modified_lines(lines: isize, fields: &SemdifFields) -> Result<(), Str
 
 fn line_start(body: &LineBody) -> LineStart {
     LineStart {
-        old: body.old,
-        new: body.new,
+        original: body.original,
+        updated: body.updated,
     }
 }
 
@@ -847,8 +847,8 @@ impl LineAdded {
         Self {
             scope,
             body: LineBody {
-                old: original,
-                new: updated,
+                original,
+                updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -882,9 +882,9 @@ impl LineAdded {
 impl Change for LineAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.old);
+        fields.set_line("old", self.body.original);
         fields.set_lines("lines", line_count(&self.body.text) as isize);
-        fields.set_line("new", self.body.new);
+        fields.set_line("new", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -936,7 +936,12 @@ impl Change for LineAdded {
         plan: &mut LinePlan,
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
-        plan.insert(context.file, self.body.old, self.body.new, &self.body.text)
+        plan.insert(
+            context.file,
+            self.body.original,
+            self.body.updated,
+            &self.body.text,
+        )
     }
 }
 
@@ -948,7 +953,7 @@ impl Content for LineAdded {
 
 impl LineEdit for LineAdded {
     fn position(&self) -> (usize, usize) {
-        (self.body.old, self.body.new)
+        (self.body.original, self.body.updated)
     }
 
     fn start(&self) -> Option<LineStart> {
@@ -1004,8 +1009,8 @@ impl NamedBlockAdded {
         Self {
             scope,
             body: LineBody {
-                old: original,
-                new: updated,
+                original,
+                updated,
                 text,
                 is_comment: false,
                 is_whitespace: false,
@@ -1042,9 +1047,9 @@ impl NamedBlockAdded {
 impl Change for NamedBlockAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.old);
+        fields.set_line("old", self.body.original);
         fields.set_lines("lines", line_count(&self.body.text) as isize);
-        fields.set_line("new", self.body.new);
+        fields.set_line("new", self.body.updated);
         fields.set_string("text", &self.body.text);
         fields.set_string("category", self.category.as_str());
         fields.set_string("name", &self.name);
@@ -1099,7 +1104,12 @@ impl Change for NamedBlockAdded {
         plan: &mut LinePlan,
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
-        plan.insert(context.file, self.body.old, self.body.new, &self.body.text)
+        plan.insert(
+            context.file,
+            self.body.original,
+            self.body.updated,
+            &self.body.text,
+        )
     }
 }
 
@@ -1111,7 +1121,7 @@ impl Content for NamedBlockAdded {
 
 impl LineEdit for NamedBlockAdded {
     fn position(&self) -> (usize, usize) {
-        (self.body.old, self.body.new)
+        (self.body.original, self.body.updated)
     }
 
     fn start(&self) -> Option<LineStart> {
@@ -1157,8 +1167,8 @@ impl NamedBlockRemoved {
         Self {
             scope,
             body: LineBody {
-                old: original,
-                new: updated,
+                original,
+                updated,
                 text,
                 is_comment: false,
                 is_whitespace: false,
@@ -1195,9 +1205,9 @@ impl NamedBlockRemoved {
 impl Change for NamedBlockRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.old);
+        fields.set_line("old", self.body.original);
         fields.set_lines("lines", -(line_count(&self.body.text) as isize));
-        fields.set_line("new", self.body.new);
+        fields.set_line("new", self.body.updated);
         fields.set_string("text", &self.body.text);
         fields.set_string("category", self.category.as_str());
         fields.set_string("name", &self.name);
@@ -1253,14 +1263,14 @@ impl Change for NamedBlockRemoved {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let original_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+        let original_end = self.body.original.checked_add(count - 1).ok_or_else(|| {
             format!(
                 "line {} is outside {}",
-                self.body.old,
+                self.body.original,
                 context.file.display()
             )
         })?;
-        plan.remove_range(context.file, self.body.old, original_end)
+        plan.remove_range(context.file, self.body.original, original_end)
     }
 }
 
@@ -1272,7 +1282,7 @@ impl Content for NamedBlockRemoved {
 
 impl LineEdit for NamedBlockRemoved {
     fn position(&self) -> (usize, usize) {
-        (self.body.old, self.body.new)
+        (self.body.original, self.body.updated)
     }
 
     fn start(&self) -> Option<LineStart> {
@@ -1309,8 +1319,8 @@ impl LineRemoved {
         Self {
             scope,
             body: LineBody {
-                old: original,
-                new: updated,
+                original,
+                updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -1344,9 +1354,9 @@ impl LineRemoved {
 impl Change for LineRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.old);
+        fields.set_line("old", self.body.original);
         fields.set_lines("lines", -(line_count(&self.body.text) as isize));
-        fields.set_line("new", self.body.new);
+        fields.set_line("new", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -1399,14 +1409,14 @@ impl Change for LineRemoved {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         let count = line_count(&self.body.text);
-        let original_end = self.body.old.checked_add(count - 1).ok_or_else(|| {
+        let original_end = self.body.original.checked_add(count - 1).ok_or_else(|| {
             format!(
                 "line {} is outside {}",
-                self.body.old,
+                self.body.original,
                 context.file.display()
             )
         })?;
-        plan.remove_range(context.file, self.body.old, original_end)
+        plan.remove_range(context.file, self.body.original, original_end)
     }
 }
 
@@ -1418,7 +1428,7 @@ impl Content for LineRemoved {
 
 impl LineEdit for LineRemoved {
     fn position(&self) -> (usize, usize) {
-        (self.body.old, self.body.new)
+        (self.body.original, self.body.updated)
     }
 
     fn start(&self) -> Option<LineStart> {
@@ -1465,8 +1475,8 @@ impl LineModified {
         Self {
             scope,
             body: LineBody {
-                old: original,
-                new: updated,
+                original,
+                updated,
                 text,
                 is_comment,
                 is_whitespace,
@@ -1500,9 +1510,9 @@ impl LineModified {
 impl Change for LineModified {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.old);
+        fields.set_line("old", self.body.original);
         fields.set_lines("lines", 0);
-        fields.set_line("new", self.body.new);
+        fields.set_line("new", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -1551,10 +1561,10 @@ impl Change for LineModified {
         context: &ContentChangeContext<'_>,
     ) -> Result<(), String> {
         for (offset, line) in self.body.text.split('\n').enumerate() {
-            let line_no = self.body.old.checked_add(offset).ok_or_else(|| {
+            let line_no = self.body.original.checked_add(offset).ok_or_else(|| {
                 format!(
                     "line {} is outside {}",
-                    self.body.old,
+                    self.body.original,
                     context.file.display()
                 )
             })?;
@@ -1572,7 +1582,7 @@ impl Content for LineModified {
 
 impl LineEdit for LineModified {
     fn position(&self) -> (usize, usize) {
-        (self.body.old, self.body.new)
+        (self.body.original, self.body.updated)
     }
 
     fn start(&self) -> Option<LineStart> {
