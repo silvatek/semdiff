@@ -213,7 +213,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("missing originalPath"), "{message}");
+    assert_eq!(
+        message,
+        "import-moved src/main.rs:1 is missing originalPath"
+    );
     assert_eq!(tree.read("edited/src/main.rs"), b"use old::path::Item;\n");
 }
 
@@ -242,7 +245,7 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("invalid isComment yes"), "{message}");
+    assert_eq!(message, "line-added src/main.rs has invalid isComment yes");
     assert_eq!(tree.read("edited/src/main.rs"), b"fn main() {}\n");
 }
 
@@ -271,7 +274,10 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("invalid isWhitespace yes"), "{message}");
+    assert_eq!(
+        message,
+        "line-added src/main.rs has invalid isWhitespace yes"
+    );
     assert_eq!(tree.read("edited/src/main.rs"), b"fn main() {}\n");
 }
 

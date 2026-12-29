@@ -87,28 +87,28 @@ impl PartialChange {
         }
         let scope = Scope::parse(&self.scope)?;
         let kind = self.kind.as_str();
+        let mut fields = self.fields;
+        fields.set_summary(format!("{kind} {}", scope.as_str()));
         let change: Box<dyn Change> = match kind {
-            "file-renamed" => FileRenamed::from(scope, self.fields)?,
-            "file-moved" => FileMoved::from(scope, self.fields)?,
-            "file-deleted" => FileDeleted::from(scope, self.fields)?,
-            "file-added" => FileAdded::from(scope, self.fields)?,
-            "hash-check" => HashCheck::from(scope, self.fields)?,
-            "file-changed" => FileChanged::from(scope, self.fields)?,
-            "line-added" => LineAdded::from(scope, self.fields)?,
-            "named-block-added" => NamedBlockAdded::from(scope, self.fields)?,
-            "named-block-removed" => NamedBlockRemoved::from(scope, self.fields)?,
-            "line-removed" => LineRemoved::from(scope, self.fields)?,
-            "line-modified" => LineModified::from(scope, self.fields)?,
-            "identifier-renamed" => IdentifierRenamed::from(scope, self.fields)?,
-            "import-moved" => ImportMoved::from(scope, self.fields)?,
-            "constant-changed" => ConstantChanged::from(scope, self.fields)?,
-            "expression-changed" => ExpressionChanged::from(scope, self.fields)?,
-            "word-changed" => WordChanged::from(scope, self.fields)?,
-            "whitespace-added" => WhitespaceAdded::from(scope, self.fields)?,
-            "whitespace-removed" => WhitespaceRemoved::from(scope, self.fields)?,
-            "directory-added" | "directory-deleted" => {
-                DirectoryChange::from(scope, self.fields, kind)?
-            }
+            "file-renamed" => FileRenamed::from(scope, fields)?,
+            "file-moved" => FileMoved::from(scope, fields)?,
+            "file-deleted" => FileDeleted::from(scope, fields)?,
+            "file-added" => FileAdded::from(scope, fields)?,
+            "hash-check" => HashCheck::from(scope, fields)?,
+            "file-changed" => FileChanged::from(scope, fields)?,
+            "line-added" => LineAdded::from(scope, fields)?,
+            "named-block-added" => NamedBlockAdded::from(scope, fields)?,
+            "named-block-removed" => NamedBlockRemoved::from(scope, fields)?,
+            "line-removed" => LineRemoved::from(scope, fields)?,
+            "line-modified" => LineModified::from(scope, fields)?,
+            "identifier-renamed" => IdentifierRenamed::from(scope, fields)?,
+            "import-moved" => ImportMoved::from(scope, fields)?,
+            "constant-changed" => ConstantChanged::from(scope, fields)?,
+            "expression-changed" => ExpressionChanged::from(scope, fields)?,
+            "word-changed" => WordChanged::from(scope, fields)?,
+            "whitespace-added" => WhitespaceAdded::from(scope, fields)?,
+            "whitespace-removed" => WhitespaceRemoved::from(scope, fields)?,
+            "directory-added" | "directory-deleted" => DirectoryChange::from(scope, fields, kind)?,
             _ => return Err(format!("unknown change type {kind}")),
         };
         changes.add_record(change);
@@ -276,7 +276,7 @@ changes:
     scope: \".\"
     path: \"src\"
 ";
-        assert_eq!(rejected(document), "file-renamed is missing from");
+        assert_eq!(rejected(document), "file-renamed a is missing from");
     }
 
     #[test]
@@ -288,7 +288,7 @@ changes:
   - type: file-renamed
     scope: \"a\"
 ",
-                "file-renamed is missing from",
+                "file-renamed a is missing from",
             ),
             (
                 "\
@@ -296,7 +296,7 @@ changes:
   - type: file-added
     scope: \"a\"
 ",
-                "file-added is missing path",
+                "file-added a is missing path",
             ),
             (
                 "\
@@ -304,7 +304,7 @@ changes:
   - type: hash-check
     scope: \"a\"
 ",
-                "hash-check is missing original",
+                "hash-check a is missing original",
             ),
             (
                 "\
@@ -312,7 +312,7 @@ changes:
   - type: file-changed
     scope: \"a\"
 ",
-                "file-changed is missing contents",
+                "file-changed a is missing contents",
             ),
             (
                 "\
@@ -320,7 +320,7 @@ changes:
   - type: line-modified
     scope: \"src/main.rs\"
 ",
-                "line-modified is missing original",
+                "line-modified src/main.rs is missing original",
             ),
             (
                 "\
@@ -328,7 +328,7 @@ changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
 ",
-                "identifier-renamed is missing originalName",
+                "identifier-renamed src/main.rs:1 is missing originalName",
             ),
             (
                 "\
@@ -337,7 +337,7 @@ changes:
     scope: \"src/main.rs:1\"
     new: 1
 ",
-                "word-changed is missing originaltext",
+                "word-changed src/main.rs:1 is missing originaltext",
             ),
             (
                 "\
@@ -345,7 +345,7 @@ changes:
   - type: directory-added
     scope: \".\"
 ",
-                "directory-added is missing path",
+                "directory-added . is missing path",
             ),
         ];
         for (document, message) in cases {
@@ -364,31 +364,34 @@ changes:
         let cases = [
             (
                 record("file-renamed", &["from: \"old.txt\""]),
-                "file-renamed is missing to",
+                "file-renamed . is missing to",
             ),
             (
                 record(
                     "file-renamed",
                     &["from: \"old.txt\"", "to: \"new.txt\"", &invalid_hash],
                 ),
-                "file-renamed has invalid hash",
+                "file-renamed . has invalid hash",
             ),
             (
                 record("file-moved", &["to: \"new.txt\""]),
-                "file-moved is missing from",
+                "file-moved . is missing from",
             ),
             (
                 record("file-moved", &["from: \"old.txt\""]),
-                "file-moved is missing to",
+                "file-moved . is missing to",
             ),
-            (record("file-deleted", &[]), "file-deleted is missing path"),
+            (
+                record("file-deleted", &[]),
+                "file-deleted . is missing path",
+            ),
             (
                 record("file-added", &["path: \"new.txt\""]),
-                "file-added is missing hash",
+                "file-added . is missing hash",
             ),
             (
                 record("file-added", &["path: \"new.txt\"", &invalid_hash]),
-                "file-added has invalid hash",
+                "file-added . has invalid hash",
             ),
             (
                 record(
@@ -400,7 +403,7 @@ changes:
                         "encoding: \"rot13\"",
                     ],
                 ),
-                "file-added has unsupported encoding rot13",
+                "file-added . has unsupported encoding rot13",
             ),
             (
                 record(
@@ -412,34 +415,34 @@ changes:
                         "encoding: \"base64\"",
                     ],
                 ),
-                "file-added contents are not valid base64",
+                "file-added . contents are not valid base64",
             ),
             (
                 record("file-changed", &["contents: \"hi\"", "encoding: \"rot13\""]),
-                "file-changed has unsupported encoding rot13",
+                "file-changed . has unsupported encoding rot13",
             ),
             (
                 record(
                     "file-changed",
                     &["contents: \"!!!\"", "encoding: \"base64\""],
                 ),
-                "file-changed contents are not valid base64",
+                "file-changed . contents are not valid base64",
             ),
             (
                 record("file-changed", &["contents: \"hi\""]),
-                "file-changed is missing hash",
+                "file-changed . is missing hash",
             ),
             (
                 record("file-changed", &["contents: \"hi\"", &invalid_hash]),
-                "file-changed has invalid hash",
+                "file-changed . has invalid hash",
             ),
             (
                 record("hash-check", &[&old]),
-                "hash-check is missing updated",
+                "hash-check . is missing updated",
             ),
             (
                 record("hash-check", &[&old, &invalid_new]),
-                "hash-check has invalid updated",
+                "hash-check . has invalid updated",
             ),
         ];
         for (document, message) in cases {
@@ -475,6 +478,11 @@ changes:
         for (kind, pairs, message) in cases {
             assert_eq!(rejected_details(kind, pairs), *message);
         }
+    }
+
+    #[test]
+    fn a_detail_error_names_the_field_when_the_record_is_unknown() {
+        assert_eq!(rejected_details("file-renamed", &[]), "is missing from");
     }
 
     #[test]

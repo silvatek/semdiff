@@ -119,9 +119,9 @@ impl IdentifierRenamed {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self::recorded(
             scope,
-            fields.get_optional_line("updated", "identifier-renamed")?,
-            fields.get_string("originalName", "identifier-renamed")?,
-            fields.get_string("updatedName", "identifier-renamed")?,
+            fields.get_optional_line("updated")?,
+            fields.get_string("originalName")?,
+            fields.get_string("updatedName")?,
             None,
         )))
     }
@@ -469,9 +469,9 @@ impl ImportMoved {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self::recorded(
             scope,
-            fields.get_optional_line("updated", "import-moved")?,
-            fields.get_string("originalPath", "import-moved")?,
-            fields.get_string("updatedPath", "import-moved")?,
+            fields.get_optional_line("updated")?,
+            fields.get_string("originalPath")?,
+            fields.get_string("updatedPath")?,
         )))
     }
 }
@@ -827,9 +827,9 @@ impl ConstantChanged {
     /// details. Both values are integers, or both are boolean spellings for
     /// the file.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("updated", "constant-changed")?;
-        let original_value = fields.get_string("originalValue", "constant-changed")?;
-        let updated_value = fields.get_string("updatedValue", "constant-changed")?;
+        let updated_line = fields.get_line("updated")?;
+        let original_value = fields.get_string("originalValue")?;
+        let updated_value = fields.get_string("updatedValue")?;
         if !constant_pair(scope.path(), &original_value, &updated_value) {
             if !constant_value(scope.path(), &original_value) {
                 return Err(format!(
@@ -1041,9 +1041,9 @@ impl ExpressionChanged {
     /// `updated`, `originalText`, and `updatedText` are that record's details.
     /// The original text is present, and the two texts differ.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("updated", "expression-changed")?;
-        let original_text = fields.get_string("originalText", "expression-changed")?;
-        let updated_text = fields.get_string("updatedText", "expression-changed")?;
+        let updated_line = fields.get_line("updated")?;
+        let original_text = fields.get_string("originalText")?;
+        let updated_text = fields.get_string("updatedText")?;
         if original_text.is_empty() {
             return Err("expression-changed is missing original text".to_string());
         }
@@ -1244,11 +1244,11 @@ impl WordChanged {
     /// `updated`, `originaltext`, `updatedtext`, `inString`, and `inComment`
     /// are that record's details. Both words are present, and they differ.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("updated", "word-changed")?;
-        let original_text = fields.get_string("originaltext", "word-changed")?;
-        let updated_text = fields.get_string("updatedtext", "word-changed")?;
-        let in_string = fields.get_boolean("inString", "word-changed")?;
-        let in_comment = fields.get_boolean("inComment", "word-changed")?;
+        let updated_line = fields.get_line("updated")?;
+        let original_text = fields.get_string("originaltext")?;
+        let updated_text = fields.get_string("updatedtext")?;
+        let in_string = fields.get_boolean("inString")?;
+        let in_comment = fields.get_boolean("inComment")?;
         if original_text.is_empty() || updated_text.is_empty() {
             return Err("word-changed is missing a word".to_string());
         }
@@ -1454,9 +1454,9 @@ impl WhitespaceAdded {
     /// `updated`, `start`, and `text` are that record's details. `text` is
     /// spaces or tabs.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("updated", "whitespace-added")?;
-        let start = fields.get_number("start", "whitespace-added")?;
-        let text = fields.get_string("text", "whitespace-added")?;
+        let updated_line = fields.get_line("updated")?;
+        let start = fields.get_number("start")?;
+        let text = fields.get_string("text")?;
         if text.is_empty() || !only_ascii_blank(&text) {
             return Err(format!("whitespace-added has invalid text {text}"));
         }
@@ -1604,9 +1604,9 @@ impl WhitespaceRemoved {
     /// `updated`, `start`, and `count` are that record's details. `count` is
     /// how many characters were removed.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("updated", "whitespace-removed")?;
-        let start = fields.get_number("start", "whitespace-removed")?;
-        let count = fields.get_number("count", "whitespace-removed")?;
+        let updated_line = fields.get_line("updated")?;
+        let start = fields.get_number("start")?;
+        let count = fields.get_number("count")?;
         if count == 0 {
             return Err("whitespace-removed has invalid count 0".to_string());
         }

@@ -39,7 +39,7 @@ impl DirectoryChange {
         fields: SemdifFields,
         kind: &str,
     ) -> Result<Box<dyn Change>, String> {
-        let path = fields.get_string("path", kind)?;
+        let path = fields.get_string("path")?;
         let operation = match kind {
             "directory-added" => Added,
             "directory-deleted" => Deleted,

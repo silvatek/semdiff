@@ -26,9 +26,9 @@ impl FileRenamed {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            from: fields.get_string("from", "file-renamed")?,
-            to: fields.get_string("to", "file-renamed")?,
-            hash: fields.get_hash("hash", "file-renamed")?,
+            from: fields.get_string("from")?,
+            to: fields.get_string("to")?,
+            hash: fields.get_hash("hash")?,
         }))
     }
 }
@@ -100,9 +100,9 @@ impl FileMoved {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            from: fields.get_string("from", "file-moved")?,
-            to: fields.get_string("to", "file-moved")?,
-            hash: fields.get_hash("hash", "file-moved")?,
+            from: fields.get_string("from")?,
+            to: fields.get_string("to")?,
+            hash: fields.get_hash("hash")?,
         }))
     }
 }
@@ -175,8 +175,8 @@ impl FileDeleted {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            path: fields.get_string("path", "file-deleted")?,
-            hash: fields.get_hash("hash", "file-deleted")?,
+            path: fields.get_string("path")?,
+            hash: fields.get_hash("hash")?,
         }))
     }
 }
@@ -241,9 +241,9 @@ impl FileAdded {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            path: fields.get_string("path", "file-added")?,
-            hash: fields.get_hash("hash", "file-added")?,
-            contents: fields.get_bytes("contents", "encoding", "file-added")?,
+            path: fields.get_string("path")?,
+            hash: fields.get_hash("hash")?,
+            contents: fields.get_bytes("contents", "encoding")?,
         }))
     }
 }
@@ -334,8 +334,8 @@ impl HashCheck {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            original_hash: fields.get_hash("original", "hash-check")?,
-            updated_hash: fields.get_hash("updated", "hash-check")?,
+            original_hash: fields.get_hash("original")?,
+            updated_hash: fields.get_hash("updated")?,
         }))
     }
 }
@@ -412,10 +412,10 @@ impl FileChanged {
     ///
     /// `hash`, `contents`, and `encoding` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let contents = fields.get_bytes("contents", "encoding", "file-changed")?;
+        let contents = fields.get_bytes("contents", "encoding")?;
         Ok(Box::new(Self {
             scope,
-            hash: fields.get_hash("hash", "file-changed")?,
+            hash: fields.get_hash("hash")?,
             contents,
         }))
     }

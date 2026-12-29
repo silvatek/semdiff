@@ -10,9 +10,11 @@ use super::write::BINARY_ENCODING;
 /// The named details of one semdif record.
 ///
 /// Each name holds the text written for that detail. A missing name, or a
-/// value that is not the shape the record requires, is rejected.
+/// value that is not the shape the record requires, is rejected. When the
+/// record is known, a short account of it is stored with the details.
 pub(crate) struct SemdifFields {
     values: BTreeMap<String, String>,
+    summary: Option<String>,
 }
 
 impl SemdifFields {
@@ -20,7 +22,13 @@ impl SemdifFields {
     pub(crate) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
+            summary: None,
         }
+    }
+
+    /// Stores a short account of the record these details belong to.
+    pub(crate) fn set_summary(&mut self, summary: String) {
+        self.summary = Some(summary);
     }
 
     /// Stores the text written for one detail.
@@ -87,8 +95,8 @@ impl SemdifFields {
     /// The text of one string detail.
     ///
     /// Quotes and escapes are removed. A missing name is rejected.
-    pub(crate) fn get_string(&self, key: &str, kind: &str) -> Result<String, String> {
-        let raw = self.written(key, kind)?;
+    pub(crate) fn get_string(&self, key: &str) -> Result<String, String> {
+        let raw = self.written(key)?;
         super::quote::unquote(raw)
     }
 
@@ -97,58 +105,58 @@ impl SemdifFields {
     /// Missing and `false` are false. `true` is true. Any other value is rejected.
     /// A full-line comment and insignificant whitespace use this, and a line may
     /// carry both. A word in a string or a comment uses it too.
-    pub(crate) fn get_boolean(&self, key: &str, kind: &str) -> Result<bool, String> {
+    pub(crate) fn get_boolean(&self, key: &str) -> Result<bool, String> {
         let Some(raw) = self.value(key) else {
             return Ok(false);
         };
         match super::quote::unquote(raw)?.as_str() {
             "false" => Ok(false),
             "true" => Ok(true),
-            other => Err(format!("{kind} has invalid {key} {other}")),
+            other => Err(self.error(format!("has invalid {key} {other}"))),
         }
     }
 
     /// A whole number, including zero.
-    pub(crate) fn get_number(&self, key: &str, kind: &str) -> Result<usize, String> {
-        let text = self.logical(key, kind)?;
+    pub(crate) fn get_number(&self, key: &str) -> Result<usize, String> {
+        let text = self.logical(key)?;
         text.parse::<usize>()
-            .map_err(|_| format!("{kind} has invalid {key} {text}"))
+            .map_err(|_| self.error(format!("has invalid {key} {text}")))
     }
 
     /// A 1-based line number.
-    pub(crate) fn get_line(&self, key: &str, kind: &str) -> Result<usize, String> {
-        let text = self.logical(key, kind)?;
+    pub(crate) fn get_line(&self, key: &str) -> Result<usize, String> {
+        let text = self.logical(key)?;
         match text.parse::<usize>() {
             Ok(line) if line >= 1 => Ok(line),
-            _ => Err(format!("{kind} has invalid {key} {text}")),
+            _ => Err(self.error(format!("has invalid {key} {text}"))),
         }
     }
 
     /// A 1-based line number when the record includes one.
     ///
     /// A missing field is none. A value that is not a line number is rejected.
-    pub(crate) fn get_optional_line(&self, key: &str, kind: &str) -> Result<Option<usize>, String> {
+    pub(crate) fn get_optional_line(&self, key: &str) -> Result<Option<usize>, String> {
         if !self.contains(key) {
             return Ok(None);
         }
-        self.get_line(key, kind).map(Some)
+        self.get_line(key).map(Some)
     }
 
     /// A line count, written with a plus sign when it is not negative.
-    pub(crate) fn get_lines(&self, key: &str, kind: &str) -> Result<isize, String> {
-        let text = self.logical(key, kind)?;
+    pub(crate) fn get_lines(&self, key: &str) -> Result<isize, String> {
+        let text = self.logical(key)?;
         text.parse::<isize>()
-            .map_err(|_| format!("{kind} has invalid {key} {text}"))
+            .map_err(|_| self.error(format!("has invalid {key} {text}")))
     }
 
     /// A SHA-256 hex digest stored as a string.
-    pub(crate) fn get_hash(&self, key: &str, kind: &str) -> Result<String, String> {
-        let text = self.get_string(key, kind)?;
+    pub(crate) fn get_hash(&self, key: &str) -> Result<String, String> {
+        let text = self.get_string(key)?;
         let hex = text.to_ascii_lowercase();
         if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             Ok(hex)
         } else {
-            Err(format!("{kind} has invalid {key}"))
+            Err(self.error(format!("has invalid {key}")))
         }
     }
 
@@ -157,15 +165,10 @@ impl SemdifFields {
     /// Text is the stored characters. When `encoding` names the binary
     /// encoding, the stored text is decoded back to those bytes. Any other
     /// encoding is rejected.
-    pub(crate) fn get_bytes(
-        &self,
-        name: &str,
-        encoding: &str,
-        kind: &str,
-    ) -> Result<Vec<u8>, String> {
-        let content = self.get_string(name, kind)?;
+    pub(crate) fn get_bytes(&self, name: &str, encoding: &str) -> Result<Vec<u8>, String> {
+        let content = self.get_string(name)?;
         let stored = if self.contains(encoding) {
-            Some(self.get_string(encoding, kind)?)
+            Some(self.get_string(encoding)?)
         } else {
             None
         };
@@ -173,15 +176,23 @@ impl SemdifFields {
             None => Ok(content.into_bytes()),
             Some(BINARY_ENCODING) => STANDARD
                 .decode(content)
-                .map_err(|_| format!("{kind} {name} are not valid {BINARY_ENCODING}")),
-            Some(other) => Err(format!("{kind} has unsupported encoding {other}")),
+                .map_err(|_| self.error(format!("{name} are not valid {BINARY_ENCODING}"))),
+            Some(other) => Err(self.error(format!("has unsupported encoding {other}"))),
         }
     }
 
     /// The text written for `key`, when the record has that name.
-    fn written(&self, key: &str, kind: &str) -> Result<&str, String> {
+    fn written(&self, key: &str) -> Result<&str, String> {
         self.value(key)
-            .ok_or_else(|| format!("{kind} is missing {key}"))
+            .ok_or_else(|| self.error(format!("is missing {key}")))
+    }
+
+    /// The error text, with the record summary in front when one is stored.
+    fn error(&self, text: String) -> String {
+        match &self.summary {
+            Some(summary) => format!("{summary} {text}"),
+            None => text,
+        }
     }
 
     /// The stored text for `key`, ignoring the case of the name.
@@ -199,8 +210,8 @@ impl SemdifFields {
     }
 
     /// The detail text with quotes and escapes removed.
-    fn logical(&self, key: &str, kind: &str) -> Result<String, String> {
-        super::quote::unquote(self.written(key, kind)?)
+    fn logical(&self, key: &str) -> Result<String, String> {
+        super::quote::unquote(self.written(key)?)
     }
 
     /// Each stored name and the text written for it.
