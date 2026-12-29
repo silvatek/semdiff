@@ -97,32 +97,16 @@ const PAGE_WITH_SUMMARY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added,
-    .line-removed,
-    .line-modified {
+    .plain {
       background: #e4d0f8;
     }
-    .line-added.comment,
-    .line-added.whitespace {
+    .added {
       background: #d8f5d0;
     }
-    .line-removed.comment,
-    .line-removed.whitespace {
+    .removed {
       background: #f8d0d0;
     }
-    .line-modified.comment,
-    .line-modified.whitespace {
-      background: #d0e4f8;
-    }
-    .named-block-added,
-    .whitespace-added {
-      background: #d8f5d0;
-    }
-    .named-block-removed,
-    .whitespace-removed {
-      background: #f8d0d0;
-    }
-    .span-changed {
+    .changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -165,15 +149,15 @@ const PAGE_WITH_SUMMARY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
-      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
-      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
+      <dd class=\"plain\">line added, removed or modified</dd>
+      <dd class=\"added\">comment or whitespace line added</dd>
+      <dd class=\"removed\">comment or whitespace line removed</dd>
+      <dd class=\"changed\">comment or whitespace line modified</dd>
+      <dd class=\"added\">named block added</dd>
+      <dd class=\"removed\">named block removed</dd>
+      <dd><span class=\"changed\">identifier, import, constant, or expression changed</span></dd>
+      <dd><span class=\"added\">whitespace added</span></dd>
+      <dd><span class=\"removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -252,32 +236,16 @@ const PAGE_HEADER_ONLY: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added,
-    .line-removed,
-    .line-modified {
+    .plain {
       background: #e4d0f8;
     }
-    .line-added.comment,
-    .line-added.whitespace {
+    .added {
       background: #d8f5d0;
     }
-    .line-removed.comment,
-    .line-removed.whitespace {
+    .removed {
       background: #f8d0d0;
     }
-    .line-modified.comment,
-    .line-modified.whitespace {
-      background: #d0e4f8;
-    }
-    .named-block-added,
-    .whitespace-added {
-      background: #d8f5d0;
-    }
-    .named-block-removed,
-    .whitespace-removed {
-      background: #f8d0d0;
-    }
-    .span-changed {
+    .changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -311,15 +279,15 @@ const PAGE_HEADER_ONLY: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
-      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
-      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
+      <dd class=\"plain\">line added, removed or modified</dd>
+      <dd class=\"added\">comment or whitespace line added</dd>
+      <dd class=\"removed\">comment or whitespace line removed</dd>
+      <dd class=\"changed\">comment or whitespace line modified</dd>
+      <dd class=\"added\">named block added</dd>
+      <dd class=\"removed\">named block removed</dd>
+      <dd><span class=\"changed\">identifier, import, constant, or expression changed</span></dd>
+      <dd><span class=\"added\">whitespace added</span></dd>
+      <dd><span class=\"removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -579,32 +547,16 @@ const PAGE_WITH_LINES: &str = "\
       margin: 0;
       white-space: pre-wrap;
     }
-    .line-added,
-    .line-removed,
-    .line-modified {
+    .plain {
       background: #e4d0f8;
     }
-    .line-added.comment,
-    .line-added.whitespace {
+    .added {
       background: #d8f5d0;
     }
-    .line-removed.comment,
-    .line-removed.whitespace {
+    .removed {
       background: #f8d0d0;
     }
-    .line-modified.comment,
-    .line-modified.whitespace {
-      background: #d0e4f8;
-    }
-    .named-block-added,
-    .whitespace-added {
-      background: #d8f5d0;
-    }
-    .named-block-removed,
-    .whitespace-removed {
-      background: #f8d0d0;
-    }
-    .span-changed {
+    .changed {
       background: #d0e4f8;
     }
     .line-skipped {
@@ -661,15 +613,15 @@ const PAGE_WITH_LINES: &str = "\
   <section>
     <h2>Legend</h2>
     <dl class=\"legend\">
-      <dd class=\"line-added\">line added, removed or modified</dd>
-      <dd class=\"line-added comment\">comment or whitespace line added</dd>
-      <dd class=\"line-removed comment\">comment or whitespace line removed</dd>
-      <dd class=\"line-modified comment\">comment or whitespace line modified</dd>
-      <dd class=\"named-block-added\">named block added</dd>
-      <dd class=\"named-block-removed\">named block removed</dd>
-      <dd><span class=\"span-changed\">identifier, import, constant, or expression changed</span></dd>
-      <dd><span class=\"whitespace-added\">whitespace added</span></dd>
-      <dd><span class=\"whitespace-removed\">whitespace removed</span></dd>
+      <dd class=\"plain\">line added, removed or modified</dd>
+      <dd class=\"added\">comment or whitespace line added</dd>
+      <dd class=\"removed\">comment or whitespace line removed</dd>
+      <dd class=\"changed\">comment or whitespace line modified</dd>
+      <dd class=\"added\">named block added</dd>
+      <dd class=\"removed\">named block removed</dd>
+      <dd><span class=\"changed\">identifier, import, constant, or expression changed</span></dd>
+      <dd><span class=\"added\">whitespace added</span></dd>
+      <dd><span class=\"removed\">whitespace removed</span></dd>
       <dd class=\"line-skipped\">skipped lines</dd>
     </dl>
   </section>
@@ -689,9 +641,9 @@ const PAGE_WITH_LINES: &str = "\
       <tbody>
         <tr>
           <td class=\"line-number\">&nbsp;</td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>wide</pre></td>
+          <td class=\"changed\" title=\"identifier-renamed&#10;scope: .\"><pre>wide</pre></td>
           <td class=\"line-number\">&nbsp;</td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: .\"><pre>broad</pre></td>
+          <td class=\"changed\" title=\"identifier-renamed&#10;scope: .\"><pre>broad</pre></td>
         </tr>
       </tbody>
     </table>
@@ -713,11 +665,11 @@ const PAGE_WITH_LINES: &str = "\
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>1</pre></td>
-          <td class=\"line-modified\" title=\"line-modified&#10;scope: note.txt\"><pre>kept secret</pre></td>
+          <td class=\"plain\" title=\"line-modified&#10;scope: note.txt\"><pre>kept secret</pre></td>
         </tr>
         <tr>
           <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"line-removed\" title=\"line-removed&#10;scope: note.txt\"><pre>gone</pre></td>
+          <td class=\"plain\" title=\"line-removed&#10;scope: note.txt\"><pre>gone</pre></td>
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
         </tr>
@@ -725,13 +677,13 @@ const PAGE_WITH_LINES: &str = "\
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"line-added\" title=\"line-added&#10;scope: note.txt\"><pre>a &lt; b</pre></td>
+          <td class=\"plain\" title=\"line-added&#10;scope: note.txt\"><pre>a &lt; b</pre></td>
         </tr>
         <tr>
           <td class=\"line-number\"><pre>3</pre></td>
-          <td class=\"span-changed\" title=\"expression-changed&#10;scope: note.txt:3\"><pre>x &amp; y</pre></td>
+          <td class=\"changed\" title=\"expression-changed&#10;scope: note.txt:3\"><pre>x &amp; y</pre></td>
           <td class=\"line-number\"><pre>3</pre></td>
-          <td class=\"span-changed\" title=\"expression-changed&#10;scope: note.txt:3\"><pre>x + y</pre></td>
+          <td class=\"changed\" title=\"expression-changed&#10;scope: note.txt:3\"><pre>x + y</pre></td>
         </tr>
       </tbody>
     </table>
@@ -751,20 +703,20 @@ const PAGE_WITH_LINES: &str = "\
       <tbody>
         <tr>
           <td class=\"line-number\"><pre>1</pre></td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>
+          <td class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>
           <td class=\"line-number\"><pre>1</pre></td>
-          <td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>beta</pre></td>
+          <td class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>beta</pre></td>
         </tr>
         <tr>
           <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>1</pre></td>
+          <td class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>1</pre></td>
           <td class=\"line-number\"><pre>2</pre></td>
-          <td class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>42</pre></td>
+          <td class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:2\"><pre>42</pre></td>
         </tr>
         <tr>
           <td class=\"line-number\"><pre>4
 5</pre></td>
-          <td class=\"named-block-removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old\"><pre>fn old() {
+          <td class=\"removed\" title=\"named-block-removed&#10;scope: src/main.rs&#10;type: function&#10;name: old\"><pre>fn old() {
 }</pre></td>
           <td class=\"line-number\">&nbsp;</td>
           <td>&nbsp;</td>
@@ -774,7 +726,7 @@ const PAGE_WITH_LINES: &str = "\
           <td>&nbsp;</td>
           <td class=\"line-number\"><pre>6
 7</pre></td>
-          <td class=\"named-block-added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step\"><pre>fn step(&amp;self) {
+          <td class=\"added\" title=\"named-block-added&#10;scope: src/main.rs[Count]&#10;type: method&#10;name: step\"><pre>fn step(&amp;self) {
 }</pre></td>
         </tr>
       </tbody>
@@ -1043,28 +995,25 @@ fn reads_the_old_line_around_a_replaced_span() {
     assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">alpha</span> = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">beta</span> = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">alpha</span> = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let <span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">beta</span> = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">1</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">42</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">1</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let alpha = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">42</span>;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"span-changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">let</span> alpha = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"span-changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">let mut</span> alpha = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">let</span> alpha = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    <span class=\"changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">let mut</span> alpha = 1;</pre></td>"
     ), "{page}");
-    assert!(!page.contains("<td class=\"span-changed\""), "{page}");
+    assert!(!page.contains("<td class=\"changed\""), "{page}");
 
     let piece_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
     let stderr = String::from_utf8(piece_only.stderr).expect("stderr was not utf-8");
     assert!(piece_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(
-        page.contains("<td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>"),
+        page.contains("<td class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\"><pre>alpha</pre></td>"),
         "{page}"
     );
-    assert!(
-        !page.contains("<span class=\"span-changed\" title="),
-        "{page}"
-    );
+    assert!(!page.contains("<span class=\"changed\" title="), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }
@@ -1114,14 +1063,14 @@ changes:
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>src/main.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n: u32) -&gt; u64 {</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>fn <span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n: u32) -&gt; u64 {</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>    <span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(page.contains("<h2>src/report.rs</h2>"), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n)</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fibonacci</span>(n)</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>super::<span class=\"changed\" title=\"identifier-renamed&#10;scope: src\">fib</span>(n)</pre></td>"
     ), "{page}");
     assert!(!page.contains("<h2>src</h2>"), "{page}");
     assert!(!page.contains("note.txt"), "{page}");
@@ -1133,11 +1082,13 @@ changes:
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains("<h2>src</h2>"), "{page}");
     assert!(
-        page.contains("<td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\"><pre>fibonacci</pre></td>"),
+        page.contains("<td class=\"changed\" title=\"identifier-renamed&#10;scope: src\"><pre>fibonacci</pre></td>"),
         "{page}"
     );
     assert!(
-        page.contains("<td class=\"span-changed\" title=\"identifier-renamed&#10;scope: src\"><pre>fib</pre></td>"),
+        page.contains(
+            "<td class=\"changed\" title=\"identifier-renamed&#10;scope: src\"><pre>fib</pre></td>"
+        ),
         "{page}"
     );
     assert!(!page.contains("src/main.rs"), "{page}");
@@ -1201,7 +1152,7 @@ changes:
     assert!(first < added, "{page}");
     assert!(added < call, "{page}");
     assert!(
-        page.contains("class=\"line-added comment\" title=\"line-added&#10;scope: src/main.rs&#10;is comment\""),
+        page.contains("class=\"added\" title=\"line-added&#10;scope: src/main.rs&#10;is comment\""),
         "{page}"
     );
 
@@ -1372,10 +1323,10 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">true</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">false</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">true</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let ready = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:1\">false</span>;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\">10</span>;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"span-changed\" title=\"constant-changed&#10;scope: src/main.rs:2\">20</span>;</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:2\">10</span>;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>const LIMIT: usize = <span class=\"changed\" title=\"constant-changed&#10;scope: src/main.rs:2\">20</span>;</pre></td>"
     ), "{page}");
     assert!(!page.contains(">1</span>0;"), "{page}");
     assert!(!page.contains(">20</span>0;"), "{page}");
@@ -1427,9 +1378,9 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"span-changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"span-changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">&quot;src/main.rs&quot;.to_string();</span></pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>    let path = <span class=\"changed\" title=\"expression-changed&#10;scope: src/main.rs:1\">Scope::file(&quot;src/main.rs&quot;);</span></pre></td>"
     ), "{page}");
-    assert!(!page.contains("span-changed\"> = "), "{page}");
+    assert!(!page.contains("changed\"> = "), "{page}");
 
     let _ = fs::remove_dir_all(root);
 }
@@ -1485,7 +1436,7 @@ changes:
         "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-unchanged\"><pre>alpha</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>delta</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>epsilon</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"plain\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>delta</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"plain\" title=\"line-modified&#10;scope: moved-to/kept.txt\"><pre>epsilon</pre></td>"
     ), "{page}");
 
     let _ = fs::remove_dir_all(root);
@@ -1550,13 +1501,13 @@ changes:
     assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"changed\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"changed\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1; </pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"changed\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td class=\"changed\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let trailing = 1; </pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"line-modified\" title=\"line-modified&#10;scope: src/main.rs\"><pre>alpha\nbeta</pre></td>"
+        "<td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"plain\" title=\"line-modified&#10;scope: src/main.rs\"><pre>first\nsecond</pre></td>\n          <td class=\"line-number\"><pre>3\n4</pre></td>\n          <td class=\"plain\" title=\"line-modified&#10;scope: src/main.rs\"><pre>alpha\nbeta</pre></td>"
     ), "{page}");
 
     let new_only = run(&["html", semdif.to_str().unwrap(), html.to_str().unwrap()]);
@@ -1564,7 +1515,7 @@ changes:
     assert!(new_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"line-modified whitespace\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
+        "<td class=\"line-number\">&nbsp;</td>\n          <td>&nbsp;</td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td class=\"changed\" title=\"line-modified&#10;scope: src/main.rs&#10;is whitespace\"><pre>    let value = 1;</pre></td>"
     ), "{page}");
     assert!(!page.contains("<pre>let value = 1;</pre>"), "{page}");
 
@@ -1619,10 +1570,10 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">alpha</span>\nkeep\n<span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">alpha</span></pre></td>"
+        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">alpha</span>\nkeep\n<span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">alpha</span></pre></td>"
     ), "{page}");
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">beta</span>\nkeep\n<span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">beta</span></pre></td>"
+        "<td class=\"line-number\"><pre>1\n2\n3</pre></td>\n          <td><pre><span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">beta</span>\nkeep\n<span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1-3\">beta</span></pre></td>"
     ), "{page}");
 
     let _ = fs::remove_dir_all(root);
@@ -1666,7 +1617,7 @@ changes:
     assert!(output.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(page.contains(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">alpha</span></pre></td>\n          <td class=\"line-number\"><pre>4</pre></td>\n          <td><pre><span class=\"span-changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">beta</span></pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre><span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">alpha</span></pre></td>\n          <td class=\"line-number\"><pre>4</pre></td>\n          <td><pre><span class=\"changed\" title=\"identifier-renamed&#10;scope: src/main.rs:1\">beta</span></pre></td>"
     ), "{page}");
 
     let _ = fs::remove_dir_all(root);
@@ -1784,10 +1735,10 @@ changes:
     let added = "whitespace-added&#10;scope: src/main.rs:1&#10;start: 4&#10;text: &quot; &quot;";
     let removed = "whitespace-removed&#10;scope: src/main.rs:2&#10;start: 0&#10;count: 4";
     assert!(page.contains(&format!(
-        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let <span class=\"whitespace-added\" title=\"{added}\"> </span>value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>let <span class=\"added\" title=\"{added}\"> </span>value = 1;</pre></td>"
     )), "{page}");
     assert!(page.contains(&format!(
-        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"whitespace-removed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
+        "<td class=\"line-number\"><pre>2</pre></td>\n          <td><pre><span class=\"removed\" title=\"{removed}\">    </span>let value = 1;</pre></td>\n          <td class=\"line-number\"><pre>2</pre></td>\n          <td><pre>let value = 1;</pre></td>"
     )), "{page}");
 
     let _ = fs::remove_dir_all(root);
@@ -1835,7 +1786,7 @@ changes:
     let stderr = String::from_utf8(with_original.stderr).expect("stderr was not utf-8");
     assert!(with_original.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
-    let marked = "span-changed\" title=\"import-moved&#10;scope: src/main.rs:1";
+    let marked = "changed\" title=\"import-moved&#10;scope: src/main.rs:1";
     assert!(
         page.contains(&format!(
             "<td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>use <span class=\"{marked}\">old::path::Item</span>;</pre></td>\n          <td class=\"line-number\"><pre>1</pre></td>\n          <td><pre>use <span class=\"{marked}\">new::place::Item</span>;</pre></td>"
@@ -1843,7 +1794,7 @@ changes:
         "{page}"
     );
     assert!(
-        !page.contains("let item = <span class=\"span-changed\""),
+        !page.contains("let item = <span class=\"changed\""),
         "{page}"
     );
 
@@ -1852,11 +1803,11 @@ changes:
     assert!(piece_only.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
     assert!(
-        page.contains("<td class=\"span-changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>old::path::Item</pre></td>"),
+        page.contains("<td class=\"changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>old::path::Item</pre></td>"),
         "{page}"
     );
     assert!(
-        page.contains("<td class=\"span-changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>new::place::Item</pre></td>"),
+        page.contains("<td class=\"changed\" title=\"import-moved&#10;scope: src/main.rs:1\"><pre>new::place::Item</pre></td>"),
         "{page}"
     );
 
@@ -1887,7 +1838,7 @@ changes:
     let stderr = String::from_utf8(directory.stderr).expect("stderr was not utf-8");
     assert!(directory.status.success(), "{stderr}");
     let page = fs::read_to_string(&html).unwrap();
-    let marked = "span-changed\" title=\"import-moved&#10;scope: src";
+    let marked = "changed\" title=\"import-moved&#10;scope: src";
     assert!(
         page.contains(&format!(
             "<pre>use <span class=\"{marked}\">old::path::Item</span>;</pre>"
