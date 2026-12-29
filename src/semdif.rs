@@ -493,9 +493,9 @@ changes:
 ";
         let message = rejection(
             parse_changes(invalid).err(),
-            "invalid oldvalue was accepted",
+            "invalid originalValue was accepted",
         );
-        assert_contains(&message, "invalid oldvalue 1a");
+        assert_contains(&message, "invalid originalValue 1a");
 
         let negative = "\
 changes:
@@ -521,7 +521,7 @@ changes:
       newvalue: \"2\"
 ";
         let message = rejection(parse_changes(operator).err(), "--1 was accepted");
-        assert_contains(&message, "invalid oldvalue --1");
+        assert_contains(&message, "invalid originalValue --1");
 
         let boolean = "\
 changes:
@@ -559,7 +559,7 @@ changes:
       newvalue: \"false\"
 ";
         let message = rejection(parse_changes(c_name).err(), "a C boolean was accepted");
-        assert_contains(&message, "invalid oldvalue true");
+        assert_contains(&message, "invalid originalValue true");
 
         let rust_python = "\
 changes:
@@ -574,7 +574,7 @@ changes:
             parse_changes(rust_python).err(),
             "True was accepted for Rust",
         );
-        assert_contains(&message, "invalid oldvalue True");
+        assert_contains(&message, "invalid originalValue True");
     }
 
     #[test]

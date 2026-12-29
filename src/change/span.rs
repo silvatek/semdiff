@@ -114,14 +114,14 @@ impl IdentifierRenamed {
 
     /// The renamed identifier recorded in a semdif.
     ///
-    /// `new`, when the record has one, `oldname`, and `newname` are that
-    /// record's details.
+    /// `updated`, when the record has one, `originalName`, and `updatedName`
+    /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self::recorded(
             scope,
-            fields.get_optional_line("new", "identifier-renamed")?,
-            fields.get_string("oldname", "identifier-renamed")?,
-            fields.get_string("newname", "identifier-renamed")?,
+            fields.get_optional_line("updated", "identifier-renamed")?,
+            fields.get_string("originalName", "identifier-renamed")?,
+            fields.get_string("updatedName", "identifier-renamed")?,
             None,
         )))
     }
@@ -464,14 +464,14 @@ impl ImportMoved {
 
     /// The moved import recorded in a semdif.
     ///
-    /// `new`, when the record has one, `oldPath`, and `newPath` are that
-    /// record's details.
+    /// `updated`, when the record has one, `originalPath`, and `updatedPath`
+    /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self::recorded(
             scope,
-            fields.get_optional_line("new", "import-moved")?,
-            fields.get_string("oldPath", "import-moved")?,
-            fields.get_string("newPath", "import-moved")?,
+            fields.get_optional_line("updated", "import-moved")?,
+            fields.get_string("originalPath", "import-moved")?,
+            fields.get_string("updatedPath", "import-moved")?,
         )))
     }
 }
@@ -823,20 +823,21 @@ impl ConstantChanged {
 
     /// The changed constant recorded in a semdif.
     ///
-    /// `new`, `oldvalue`, and `newvalue` are that record's details. Both
-    /// values are integers, or both are boolean spellings for the file.
+    /// `updated`, `originalValue`, and `updatedValue` are that record's
+    /// details. Both values are integers, or both are boolean spellings for
+    /// the file.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("new", "constant-changed")?;
-        let original_value = fields.get_string("oldvalue", "constant-changed")?;
-        let updated_value = fields.get_string("newvalue", "constant-changed")?;
+        let updated_line = fields.get_line("updated", "constant-changed")?;
+        let original_value = fields.get_string("originalValue", "constant-changed")?;
+        let updated_value = fields.get_string("updatedValue", "constant-changed")?;
         if !constant_pair(scope.path(), &original_value, &updated_value) {
             if !constant_value(scope.path(), &original_value) {
                 return Err(format!(
-                    "constant-changed has invalid oldvalue {original_value}"
+                    "constant-changed has invalid originalValue {original_value}"
                 ));
             }
             return Err(format!(
-                "constant-changed has invalid newvalue {updated_value}"
+                "constant-changed has invalid updatedValue {updated_value}"
             ));
         }
         Ok(Box::new(Self::new(
@@ -1037,12 +1038,12 @@ impl ExpressionChanged {
 
     /// The changed expression recorded in a semdif.
     ///
-    /// `new`, `oldtext`, and `newtext` are that record's details. The old
-    /// text is present, and the two texts differ.
+    /// `updated`, `originalText`, and `updatedText` are that record's details.
+    /// The original text is present, and the two texts differ.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("new", "expression-changed")?;
-        let original_text = fields.get_string("oldtext", "expression-changed")?;
-        let updated_text = fields.get_string("newtext", "expression-changed")?;
+        let updated_line = fields.get_line("updated", "expression-changed")?;
+        let original_text = fields.get_string("originalText", "expression-changed")?;
+        let updated_text = fields.get_string("updatedText", "expression-changed")?;
         if original_text.is_empty() {
             return Err("expression-changed is missing original text".to_string());
         }
@@ -1240,10 +1241,10 @@ impl WordChanged {
 
     /// The changed word recorded in a semdif.
     ///
-    /// `new`, `originaltext`, `updatedtext`, `inString`, and `inComment` are
-    /// that record's details. Both words are present, and they differ.
+    /// `updated`, `originaltext`, `updatedtext`, `inString`, and `inComment`
+    /// are that record's details. Both words are present, and they differ.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("new", "word-changed")?;
+        let updated_line = fields.get_line("updated", "word-changed")?;
         let original_text = fields.get_string("originaltext", "word-changed")?;
         let updated_text = fields.get_string("updatedtext", "word-changed")?;
         let in_string = fields.get_boolean("inString", "word-changed")?;
@@ -1450,10 +1451,10 @@ impl WhitespaceAdded {
 
     /// The inserted spaces or tabs recorded in a semdif.
     ///
-    /// `new`, `start`, and `text` are that record's details. `text` is spaces
-    /// or tabs.
+    /// `updated`, `start`, and `text` are that record's details. `text` is
+    /// spaces or tabs.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("new", "whitespace-added")?;
+        let updated_line = fields.get_line("updated", "whitespace-added")?;
         let start = fields.get_number("start", "whitespace-added")?;
         let text = fields.get_string("text", "whitespace-added")?;
         if text.is_empty() || !only_ascii_blank(&text) {
@@ -1600,10 +1601,10 @@ impl WhitespaceRemoved {
 
     /// The deleted spaces or tabs recorded in a semdif.
     ///
-    /// `new`, `start`, and `count` are that record's details. `count` is how
-    /// many characters were removed.
+    /// `updated`, `start`, and `count` are that record's details. `count` is
+    /// how many characters were removed.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let updated_line = fields.get_line("new", "whitespace-removed")?;
+        let updated_line = fields.get_line("updated", "whitespace-removed")?;
         let start = fields.get_number("start", "whitespace-removed")?;
         let count = fields.get_number("count", "whitespace-removed")?;
         if count == 0 {

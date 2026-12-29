@@ -98,7 +98,7 @@ impl SemdifFields {
     /// A full-line comment and insignificant whitespace use this, and a line may
     /// carry both. A word in a string or a comment uses it too.
     pub(crate) fn get_boolean(&self, key: &str, kind: &str) -> Result<bool, String> {
-        let Some(raw) = self.values.get(key) else {
+        let Some(raw) = self.value(key) else {
             return Ok(false);
         };
         match super::quote::unquote(raw)?.as_str() {
@@ -180,10 +180,23 @@ impl SemdifFields {
 
     /// The text written for `key`, when the record has that name.
     fn written(&self, key: &str, kind: &str) -> Result<&str, String> {
-        self.values
-            .get(key)
-            .map(String::as_str)
+        self.value(key)
             .ok_or_else(|| format!("{kind} is missing {key}"))
+    }
+
+    /// The stored text for `key`, ignoring the case of the name.
+    ///
+    /// `originalName` and `originalname` are the same detail.
+    fn value(&self, key: &str) -> Option<&str> {
+        if let Some(value) = self.values.get(key) {
+            return Some(value.as_str());
+        }
+        for (stored, value) in &self.values {
+            if stored.eq_ignore_ascii_case(key) {
+                return Some(value.as_str());
+            }
+        }
+        None
     }
 
     /// The detail text with quotes and escapes removed.
@@ -198,8 +211,8 @@ impl SemdifFields {
             .map(|(key, value)| (key.as_str(), value.as_str()))
     }
 
-    /// Whether this record names `key`.
+    /// Whether this record names `key`, ignoring the case of the name.
     pub(crate) fn contains(&self, key: &str) -> bool {
-        self.values.contains_key(key)
+        self.value(key).is_some()
     }
 }
