@@ -3042,7 +3042,7 @@ mod tests {
     }
 
     #[test]
-    fn a_modified_line_replaces_the_old_line() {
+    fn a_modified_line_replaces_the_original_line() {
         let longer = lines_after(
             &modified_at(2, 4, "replaced text"),
             &["keep", "old", "tail"],
