@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{known_change_type, AddedFile, Change, ChangeType, Content, Digest, Scope};
+use super::{AddedFile, Change, ChangeLevel, ChangeType, Content, Digest, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -20,6 +20,13 @@ pub(crate) struct FileRenamed {
     pub(crate) hash: String,
 }
 
+/// The change type of a renamed file.
+pub(crate) static FILE_RENAMED_TYPE: ChangeType = ChangeType {
+    kind: FileRenamed::KIND,
+    level: ChangeLevel::File,
+    from: FileRenamed::from,
+};
+
 impl FileRenamed {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "file-renamed";
@@ -29,7 +36,7 @@ impl FileRenamed {
     /// `from`, `to`, and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &FILE_RENAMED_TYPE,
             scope,
             from: fields.get_string("from")?,
             to: fields.get_string("to")?,
@@ -99,6 +106,13 @@ pub(crate) struct FileMoved {
     pub(crate) hash: String,
 }
 
+/// The change type of a moved file.
+pub(crate) static FILE_MOVED_TYPE: ChangeType = ChangeType {
+    kind: FileMoved::KIND,
+    level: ChangeLevel::File,
+    from: FileMoved::from,
+};
+
 impl FileMoved {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "file-moved";
@@ -108,7 +122,7 @@ impl FileMoved {
     /// `from`, `to`, and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &FILE_MOVED_TYPE,
             scope,
             from: fields.get_string("from")?,
             to: fields.get_string("to")?,
@@ -179,6 +193,13 @@ pub(crate) struct FileDeleted {
     pub(crate) hash: String,
 }
 
+/// The change type of a deleted file.
+pub(crate) static FILE_DELETED_TYPE: ChangeType = ChangeType {
+    kind: FileDeleted::KIND,
+    level: ChangeLevel::File,
+    from: FileDeleted::from,
+};
+
 impl FileDeleted {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "file-deleted";
@@ -188,7 +209,7 @@ impl FileDeleted {
     /// `path` and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &FILE_DELETED_TYPE,
             scope,
             path: fields.get_string("path")?,
             hash: fields.get_hash("hash")?,
@@ -250,6 +271,13 @@ pub(crate) struct FileAdded {
     pub(crate) contents: Vec<u8>,
 }
 
+/// The change type of an added file.
+pub(crate) static FILE_ADDED_TYPE: ChangeType = ChangeType {
+    kind: FileAdded::KIND,
+    level: ChangeLevel::File,
+    from: FileAdded::from,
+};
+
 impl FileAdded {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "file-added";
@@ -259,7 +287,7 @@ impl FileAdded {
     /// `path`, `hash`, `contents`, and `encoding` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &FILE_ADDED_TYPE,
             scope,
             path: fields.get_string("path")?,
             hash: fields.get_hash("hash")?,
@@ -348,6 +376,13 @@ pub(crate) struct HashCheck {
     pub(crate) updated_hash: String,
 }
 
+/// The change type of a hash check.
+pub(crate) static HASH_CHECK_TYPE: ChangeType = ChangeType {
+    kind: HashCheck::KIND,
+    level: ChangeLevel::File,
+    from: HashCheck::from,
+};
+
 impl HashCheck {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "hash-check";
@@ -357,7 +392,7 @@ impl HashCheck {
     /// `original` and `updated` are that record's digests.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &HASH_CHECK_TYPE,
             scope,
             original_hash: fields.get_hash("original")?,
             updated_hash: fields.get_hash("updated")?,
@@ -433,6 +468,13 @@ pub(crate) struct FileChanged {
     pub(crate) contents: Vec<u8>,
 }
 
+/// The change type of a changed file.
+pub(crate) static FILE_CHANGED_TYPE: ChangeType = ChangeType {
+    kind: FileChanged::KIND,
+    level: ChangeLevel::File,
+    from: FileChanged::from,
+};
+
 impl FileChanged {
     /// The semdif type name.
     pub(crate) const KIND: &'static str = "file-changed";
@@ -443,7 +485,7 @@ impl FileChanged {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let contents = fields.get_bytes("contents", "encoding")?;
         Ok(Box::new(Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &FILE_CHANGED_TYPE,
             scope,
             hash: fields.get_hash("hash")?,
             contents,

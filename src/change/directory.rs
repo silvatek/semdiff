@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
-use super::{known_change_type, Change, ChangeType, RemovedDirectory, Scope};
+use super::{Change, ChangeLevel, ChangeType, RemovedDirectory, Scope};
+
+use crate::semdif::SemdifFields;
 
 use crate::filesystem::FileSystem;
-use crate::semdif::SemdifFields;
 
 /// A directory added to the tree or deleted from it.
 ///
@@ -30,6 +31,20 @@ pub(crate) enum Operation {
 
 use Operation::{Added, Deleted};
 
+/// The change type of an added directory.
+pub(crate) static DIRECTORY_ADDED_TYPE: ChangeType = ChangeType {
+    kind: DirectoryChange::ADDED_KIND,
+    level: ChangeLevel::Directory,
+    from: directory_added,
+};
+
+/// The change type of a deleted directory.
+pub(crate) static DIRECTORY_DELETED_TYPE: ChangeType = ChangeType {
+    kind: DirectoryChange::DELETED_KIND,
+    level: ChangeLevel::Directory,
+    from: directory_deleted,
+};
+
 impl DirectoryChange {
     /// The semdif type name of an added directory.
     pub(crate) const ADDED_KIND: &'static str = "directory-added";
@@ -40,8 +55,8 @@ impl DirectoryChange {
     /// The change type of an added or deleted directory.
     pub(crate) fn change_type_for(operation: Operation) -> &'static ChangeType {
         match operation {
-            Added => known_change_type(Self::ADDED_KIND),
-            Deleted => known_change_type(Self::DELETED_KIND),
+            Added => &DIRECTORY_ADDED_TYPE,
+            Deleted => &DIRECTORY_DELETED_TYPE,
         }
     }
 
@@ -55,18 +70,28 @@ impl DirectoryChange {
         kind: &str,
     ) -> Result<Box<dyn Change>, String> {
         let path = fields.get_string("path")?;
-        let operation = match kind {
-            Self::ADDED_KIND => Added,
-            Self::DELETED_KIND => Deleted,
+        let (operation, change_type) = match kind {
+            Self::ADDED_KIND => (Added, &DIRECTORY_ADDED_TYPE),
+            Self::DELETED_KIND => (Deleted, &DIRECTORY_DELETED_TYPE),
             _ => return Err(format!("unknown change type {kind}")),
         };
         Ok(Box::new(Self {
-            change_type: known_change_type(kind),
+            change_type,
             scope,
             path,
             operation,
         }))
     }
+}
+
+/// An added directory recorded in a semdif.
+fn directory_added(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+    DirectoryChange::from(scope, fields, DirectoryChange::ADDED_KIND)
+}
+
+/// A deleted directory recorded in a semdif.
+fn directory_deleted(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
+    DirectoryChange::from(scope, fields, DirectoryChange::DELETED_KIND)
 }
 
 impl Change for DirectoryChange {

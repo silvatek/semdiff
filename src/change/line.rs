@@ -16,7 +16,7 @@ use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
 use super::{
-    known_change_type, Change, ChangeType, Content, ContentChangeContext, LineEdit, LineStart,
+    Change, ChangeLevel, ChangeType, Content, ContentChangeContext, LineEdit, LineStart,
     NamedBlock, Scope,
 };
 
@@ -837,6 +837,13 @@ pub(crate) struct LineAdded {
     body: LineBody,
 }
 
+/// The change type of an added line.
+pub(crate) static LINE_ADDED_TYPE: ChangeType = ChangeType {
+    kind: LineAdded::KIND,
+    level: ChangeLevel::Line,
+    from: LineAdded::from,
+};
+
 impl LineAdded {
     pub(crate) fn new(
         scope: Scope,
@@ -847,7 +854,7 @@ impl LineAdded {
         is_whitespace: bool,
     ) -> Self {
         Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &LINE_ADDED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1004,6 +1011,13 @@ pub(crate) struct NamedBlockAdded {
     name: String,
 }
 
+/// The change type of an added named block.
+pub(crate) static NAMED_BLOCK_ADDED_TYPE: ChangeType = ChangeType {
+    kind: NamedBlockAdded::KIND,
+    level: ChangeLevel::Line,
+    from: NamedBlockAdded::from,
+};
+
 impl NamedBlockAdded {
     pub(crate) fn new(
         scope: Scope,
@@ -1014,7 +1028,7 @@ impl NamedBlockAdded {
         name: String,
     ) -> Self {
         Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &NAMED_BLOCK_ADDED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1167,6 +1181,13 @@ pub(crate) struct NamedBlockRemoved {
     name: String,
 }
 
+/// The change type of a removed named block.
+pub(crate) static NAMED_BLOCK_REMOVED_TYPE: ChangeType = ChangeType {
+    kind: NamedBlockRemoved::KIND,
+    level: ChangeLevel::Line,
+    from: NamedBlockRemoved::from,
+};
+
 impl NamedBlockRemoved {
     pub(crate) fn new(
         scope: Scope,
@@ -1177,7 +1198,7 @@ impl NamedBlockRemoved {
         name: String,
     ) -> Self {
         Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &NAMED_BLOCK_REMOVED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1324,6 +1345,13 @@ pub(crate) struct LineRemoved {
     body: LineBody,
 }
 
+/// The change type of a removed line.
+pub(crate) static LINE_REMOVED_TYPE: ChangeType = ChangeType {
+    kind: LineRemoved::KIND,
+    level: ChangeLevel::Line,
+    from: LineRemoved::from,
+};
+
 impl LineRemoved {
     pub(crate) fn new(
         scope: Scope,
@@ -1334,7 +1362,7 @@ impl LineRemoved {
         is_whitespace: bool,
     ) -> Self {
         Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &LINE_REMOVED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1485,6 +1513,13 @@ pub(crate) struct LineModified {
     body: LineBody,
 }
 
+/// The change type of a modified line.
+pub(crate) static LINE_MODIFIED_TYPE: ChangeType = ChangeType {
+    kind: LineModified::KIND,
+    level: ChangeLevel::Line,
+    from: LineModified::from,
+};
+
 impl LineModified {
     pub(crate) fn new(
         scope: Scope,
@@ -1495,7 +1530,7 @@ impl LineModified {
         is_whitespace: bool,
     ) -> Self {
         Self {
-            change_type: known_change_type(Self::KIND),
+            change_type: &LINE_MODIFIED_TYPE,
             scope,
             body: LineBody {
                 original,

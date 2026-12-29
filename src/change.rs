@@ -21,11 +21,17 @@ mod scope;
 mod span;
 
 pub(crate) use changelist::ChangeList;
-pub(crate) use directory::{DirectoryChange, Operation};
-pub(crate) use file::{FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck};
+pub(crate) use directory::{
+    DirectoryChange, Operation, DIRECTORY_ADDED_TYPE, DIRECTORY_DELETED_TYPE,
+};
+pub(crate) use file::{
+    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, FILE_ADDED_TYPE,
+    FILE_CHANGED_TYPE, FILE_DELETED_TYPE, FILE_MOVED_TYPE, FILE_RENAMED_TYPE, HASH_CHECK_TYPE,
+};
 pub(crate) use line::{
     merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
-    LineRemoved, NamedBlockAdded, NamedBlockRemoved,
+    LineRemoved, LINE_ADDED_TYPE, LINE_MODIFIED_TYPE, LINE_REMOVED_TYPE, NAMED_BLOCK_ADDED_TYPE,
+    NAMED_BLOCK_REMOVED_TYPE,
 };
 pub(crate) use scope::Scope;
 #[cfg_attr(not(test), allow(unused_imports))]
@@ -34,6 +40,8 @@ pub(crate) use span::{
     disambiguate_file, disambiguate_line, merge_identifier_files, merge_identifier_spans,
     merge_import_files, merge_import_spans, ConstantChanged, ExpressionChanged, IdentifierRenamed,
     ImportMoved, SourceText, WhitespaceAdded, WhitespaceRemoved, WordChanged,
+    CONSTANT_CHANGED_TYPE, EXPRESSION_CHANGED_TYPE, IDENTIFIER_RENAMED_TYPE, IMPORT_MOVED_TYPE,
+    WHITESPACE_ADDED_TYPE, WHITESPACE_REMOVED_TYPE, WORD_CHANGED_TYPE,
 };
 use std::path::Path;
 
@@ -478,134 +486,37 @@ pub(crate) struct ChangeType {
 }
 
 /// Each kind of change a semdif can record.
-const CHANGE_TYPES: &[ChangeType] = &[
-    ChangeType {
-        kind: FileRenamed::KIND,
-        level: ChangeLevel::File,
-        from: FileRenamed::from,
-    },
-    ChangeType {
-        kind: FileMoved::KIND,
-        level: ChangeLevel::File,
-        from: FileMoved::from,
-    },
-    ChangeType {
-        kind: FileDeleted::KIND,
-        level: ChangeLevel::File,
-        from: FileDeleted::from,
-    },
-    ChangeType {
-        kind: FileAdded::KIND,
-        level: ChangeLevel::File,
-        from: FileAdded::from,
-    },
-    ChangeType {
-        kind: HashCheck::KIND,
-        level: ChangeLevel::File,
-        from: HashCheck::from,
-    },
-    ChangeType {
-        kind: FileChanged::KIND,
-        level: ChangeLevel::File,
-        from: FileChanged::from,
-    },
-    ChangeType {
-        kind: LineAdded::KIND,
-        level: ChangeLevel::Line,
-        from: LineAdded::from,
-    },
-    ChangeType {
-        kind: NamedBlockAdded::KIND,
-        level: ChangeLevel::Line,
-        from: NamedBlockAdded::from,
-    },
-    ChangeType {
-        kind: NamedBlockRemoved::KIND,
-        level: ChangeLevel::Line,
-        from: NamedBlockRemoved::from,
-    },
-    ChangeType {
-        kind: LineRemoved::KIND,
-        level: ChangeLevel::Line,
-        from: LineRemoved::from,
-    },
-    ChangeType {
-        kind: LineModified::KIND,
-        level: ChangeLevel::Line,
-        from: LineModified::from,
-    },
-    ChangeType {
-        kind: IdentifierRenamed::KIND,
-        level: ChangeLevel::Span,
-        from: IdentifierRenamed::from,
-    },
-    ChangeType {
-        kind: ImportMoved::KIND,
-        level: ChangeLevel::Span,
-        from: ImportMoved::from,
-    },
-    ChangeType {
-        kind: ConstantChanged::KIND,
-        level: ChangeLevel::Span,
-        from: ConstantChanged::from,
-    },
-    ChangeType {
-        kind: ExpressionChanged::KIND,
-        level: ChangeLevel::Span,
-        from: ExpressionChanged::from,
-    },
-    ChangeType {
-        kind: WordChanged::KIND,
-        level: ChangeLevel::Span,
-        from: WordChanged::from,
-    },
-    ChangeType {
-        kind: WhitespaceAdded::KIND,
-        level: ChangeLevel::Span,
-        from: WhitespaceAdded::from,
-    },
-    ChangeType {
-        kind: WhitespaceRemoved::KIND,
-        level: ChangeLevel::Span,
-        from: WhitespaceRemoved::from,
-    },
-    ChangeType {
-        kind: DirectoryChange::ADDED_KIND,
-        level: ChangeLevel::Directory,
-        from: directory_added,
-    },
-    ChangeType {
-        kind: DirectoryChange::DELETED_KIND,
-        level: ChangeLevel::Directory,
-        from: directory_deleted,
-    },
+const CHANGE_TYPES: &[&ChangeType] = &[
+    &FILE_RENAMED_TYPE,
+    &FILE_MOVED_TYPE,
+    &FILE_DELETED_TYPE,
+    &FILE_ADDED_TYPE,
+    &HASH_CHECK_TYPE,
+    &FILE_CHANGED_TYPE,
+    &LINE_ADDED_TYPE,
+    &NAMED_BLOCK_ADDED_TYPE,
+    &NAMED_BLOCK_REMOVED_TYPE,
+    &LINE_REMOVED_TYPE,
+    &LINE_MODIFIED_TYPE,
+    &IDENTIFIER_RENAMED_TYPE,
+    &IMPORT_MOVED_TYPE,
+    &CONSTANT_CHANGED_TYPE,
+    &EXPRESSION_CHANGED_TYPE,
+    &WORD_CHANGED_TYPE,
+    &WHITESPACE_ADDED_TYPE,
+    &WHITESPACE_REMOVED_TYPE,
+    &DIRECTORY_ADDED_TYPE,
+    &DIRECTORY_DELETED_TYPE,
 ];
 
 /// The change type with this semdif name.
 pub(crate) fn change_type(kind: &str) -> Option<&'static ChangeType> {
     for change_type in CHANGE_TYPES {
         if change_type.kind == kind {
-            return Some(change_type);
+            return Some(*change_type);
         }
     }
     None
-}
-
-/// The change type with this semdif name.
-///
-/// `kind` is a name from the list of change types.
-pub(crate) fn known_change_type(kind: &str) -> &'static ChangeType {
-    change_type(kind).expect(kind)
-}
-
-/// An added directory recorded in a semdif.
-fn directory_added(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-    DirectoryChange::from(scope, fields, DirectoryChange::ADDED_KIND)
-}
-
-/// A deleted directory recorded in a semdif.
-fn directory_deleted(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-    DirectoryChange::from(scope, fields, DirectoryChange::DELETED_KIND)
 }
 
 #[cfg(test)]
