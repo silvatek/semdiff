@@ -21,7 +21,7 @@ fn apply(&self) -> Result<(), String> {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/rename.rs:2\"\n    details:\n      new: 2\n      newname: \"dest\"\n      oldname: \"to\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/rename.rs:2\"\n    details:\n      originalName: \"to\"\n      updated: 2\n      updatedName: \"dest\"\n"
     ), "{document}");
     assert!(
         !document.contains("type: named-block\n    scope: \"src/rename.rs\""),

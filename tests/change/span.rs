@@ -18,9 +18,9 @@ changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
     details:
-      new: 1
-      oldname: \"foo\"
-      newname: \"bar\"
+      originalName: \"foo\"
+      updated: 1
+      updatedName: \"bar\"
 ",
         )
         .unwrap_err();
@@ -44,9 +44,9 @@ changes:
   - type: import-moved
     scope: \"src/main.rs:1\"
     details:
-      new: 1
-      oldPath: \"old::path::Item\"
-      newPath: \"new::place::Item\"
+      originalPath: \"old::path::Item\"
+      updated: 1
+      updatedPath: \"new::place::Item\"
 ",
         )
         .unwrap_err();
@@ -76,15 +76,15 @@ changes:
   - type: import-moved
     scope: \"src/main.rs:1-3\"
     details:
-      oldPath: \"old::path::Item\"
-      newPath: \"new::place::Item\"
+      originalPath: \"old::path::Item\"
+      updatedPath: \"new::place::Item\"
   - type: word-changed
     scope: \"src/main.rs:3\"
     details:
-      new: 3
-      originaltext: \"keep\"
-      updatedtext: \"changed\"
       inComment: true
+      originaltext: \"keep\"
+      updated: 3
+      updatedtext: \"changed\"
 ",
     )
     .unwrap();
@@ -113,16 +113,16 @@ changes:
   - type: import-moved
     scope: \"src/one.rs:1\"
     details:
-      new: 1
-      oldPath: \"old::path::Item\"
-      newPath: \"new::place::Item\"
+      originalPath: \"old::path::Item\"
+      updated: 1
+      updatedPath: \"new::place::Item\"
   - type: word-changed
     scope: \"src/one.rs:1\"
     details:
-      new: 1
-      originaltext: \"keep\"
-      updatedtext: \"changed\"
       inComment: true
+      originaltext: \"keep\"
+      updated: 1
+      updatedtext: \"changed\"
 ",
     )
     .unwrap();
@@ -148,15 +148,15 @@ changes:
   - type: import-moved
     scope: \"src\"
     details:
-      oldPath: \"old::path::Item\"
-      newPath: \"new::place::Item\"
+      originalPath: \"old::path::Item\"
+      updatedPath: \"new::place::Item\"
   - type: word-changed
     scope: \"src/a.rs:1\"
     details:
-      new: 1
-      originaltext: \"keep\"
-      updatedtext: \"changed\"
       inComment: true
+      originaltext: \"keep\"
+      updated: 1
+      updatedtext: \"changed\"
 ",
     )
     .unwrap();
@@ -184,7 +184,7 @@ fn merges_renames_of_one_name_across_files_in_one_directory() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src\"\n    details:\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \"src\"\n    details:\n      originalName: \"foo\"\n      updatedName: \"bar\"\n"
     ));
     assert!(!document.contains("scope: \"src/a.rs:"), "{document}");
     assert!(!document.contains("scope: \"src/b.rs:"), "{document}");
@@ -213,7 +213,7 @@ fn a_tree_rename_leaves_a_binary_file_to_its_own_record() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \".\"\n    details:\n      originalName: \"foo\"\n      updatedName: \"bar\"\n"
     ));
     assert!(document.contains("scope: \"data.bin\""));
     assert!(document.contains("encoding: \"base64\""));
@@ -240,10 +240,10 @@ fn keeps_file_renames_when_the_directory_still_has_the_name() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/a.rs:1\"\n    details:\n      new: 1\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/a.rs:1\"\n    details:\n      originalName: \"foo\"\n      updated: 1\n      updatedName: \"bar\"\n"
     ));
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/b.rs:1\"\n    details:\n      new: 1\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/b.rs:1\"\n    details:\n      originalName: \"foo\"\n      updated: 1\n      updatedName: \"bar\"\n"
     ));
     assert!(!document.contains("scope: \"src\""), "{document}");
 
@@ -265,10 +265,10 @@ fn merges_renames_of_one_name_when_the_gap_does_not_keep_that_name() {
     let document = tree.compare("left", "right");
 
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:1-3\"\n    details:\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:1-3\"\n    details:\n      originalName: \"foo\"\n      updatedName: \"bar\"\n"
     ));
     assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/main.rs:5\"\n    details:\n      new: 5\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+        "  - type: identifier-renamed\n    scope: \"src/main.rs:5\"\n    details:\n      originalName: \"foo\"\n      updated: 5\n      updatedName: \"bar\"\n"
     ));
     assert!(!document.contains("scope: \"src/main.rs:1\""), "{document}");
     assert!(!document.contains("scope: \"src/main.rs:3\""), "{document}");

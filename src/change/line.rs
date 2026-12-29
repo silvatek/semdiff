@@ -882,9 +882,9 @@ impl LineAdded {
 impl Change for LineAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.original);
+        fields.set_line("original", self.body.original);
         fields.set_lines("lines", line_count(&self.body.text) as isize);
-        fields.set_line("new", self.body.updated);
+        fields.set_line("updated", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -1047,9 +1047,9 @@ impl NamedBlockAdded {
 impl Change for NamedBlockAdded {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.original);
+        fields.set_line("original", self.body.original);
         fields.set_lines("lines", line_count(&self.body.text) as isize);
-        fields.set_line("new", self.body.updated);
+        fields.set_line("updated", self.body.updated);
         fields.set_string("text", &self.body.text);
         fields.set_string("category", self.category.as_str());
         fields.set_string("name", &self.name);
@@ -1205,9 +1205,9 @@ impl NamedBlockRemoved {
 impl Change for NamedBlockRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.original);
+        fields.set_line("original", self.body.original);
         fields.set_lines("lines", -(line_count(&self.body.text) as isize));
-        fields.set_line("new", self.body.updated);
+        fields.set_line("updated", self.body.updated);
         fields.set_string("text", &self.body.text);
         fields.set_string("category", self.category.as_str());
         fields.set_string("name", &self.name);
@@ -1354,9 +1354,9 @@ impl LineRemoved {
 impl Change for LineRemoved {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.original);
+        fields.set_line("original", self.body.original);
         fields.set_lines("lines", -(line_count(&self.body.text) as isize));
-        fields.set_line("new", self.body.updated);
+        fields.set_line("updated", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -1510,9 +1510,9 @@ impl LineModified {
 impl Change for LineModified {
     fn fields(&self) -> SemdifFields {
         let mut fields = SemdifFields::new();
-        fields.set_line("old", self.body.original);
+        fields.set_line("original", self.body.original);
         fields.set_lines("lines", 0);
-        fields.set_line("new", self.body.updated);
+        fields.set_line("updated", self.body.updated);
         fields.set_string("text", &self.body.text);
         if self.body.is_comment {
             fields.set_boolean("isComment", true);
@@ -2445,7 +2445,7 @@ mod tests {
             "{details}"
         );
         assert!(details.contains("lines: -2\n"), "{details}");
-        assert!(details.contains("old: 1\n"), "{details}");
+        assert!(details.contains("original: 1\n"), "{details}");
     }
 
     #[test]

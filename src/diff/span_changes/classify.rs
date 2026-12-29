@@ -1961,7 +1961,7 @@ mod tests {
         write_fields(&mut details, &comment[0]);
         assert_eq!(
             details,
-            "      inComment: true\n      new: 4\n      originaltext: \"foo\"\n      updatedtext: \"bar\"\n"
+            "      inComment: true\n      originaltext: \"foo\"\n      updated: 4\n      updatedtext: \"bar\"\n"
         );
 
         assert_eq!(
@@ -2219,7 +2219,7 @@ mod tests {
         write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 3\n      newname: \"bar\"\n      oldname: \"foo\"\n"
+            "      originalName: \"foo\"\n      updated: 3\n      updatedName: \"bar\"\n"
         );
     }
 
@@ -2243,7 +2243,7 @@ mod tests {
         write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 9\n      newname: \"total\"\n      oldname: \"count\"\n"
+            "      originalName: \"count\"\n      updated: 9\n      updatedName: \"total\"\n"
         );
     }
 
@@ -2706,7 +2706,7 @@ mod tests {
         write_fields(&mut details, change);
         assert_eq!(
             details,
-            "      new: 3\n      newPath: \"new::place::Item\"\n      oldPath: \"old::path::Item\"\n"
+            "      originalPath: \"old::path::Item\"\n      updated: 3\n      updatedPath: \"new::place::Item\"\n"
         );
     }
 
@@ -2942,7 +2942,7 @@ mod tests {
         assert_eq!(found[0].line_edit().expect("line").position(), (2, 3));
         assert_eq!(
             written(&found[0]),
-            "      new: 3\n      start: 3\n      text: \" \"\n"
+            "      start: 3\n      text: \" \"\n      updated: 3\n"
         );
 
         let indent = classify_spans(
@@ -2954,7 +2954,7 @@ mod tests {
         assert_eq!(indent.len(), 1);
         assert_eq!(
             written(&indent[0]),
-            "      new: 4\n      start: 0\n      text: \"    \"\n"
+            "      start: 0\n      text: \"    \"\n      updated: 4\n"
         );
 
         let longer = classify_spans(
@@ -2966,7 +2966,7 @@ mod tests {
         assert_eq!(longer.len(), 1);
         assert_eq!(
             written(&longer[0]),
-            "      new: 6\n      start: 0\n      text: \"  \"\n"
+            "      start: 0\n      text: \"  \"\n      updated: 6\n"
         );
 
         let tab = classify_spans(
@@ -2979,7 +2979,7 @@ mod tests {
         assert_eq!(tab[0].kind(), "whitespace-added");
         assert_eq!(
             written(&tab[0]),
-            "      new: 8\n      start: 4\n      text: \"\\t\"\n"
+            "      start: 4\n      text: \"\\t\"\n      updated: 8\n"
         );
 
         let mixed = classify_spans(
@@ -2992,7 +2992,7 @@ mod tests {
         assert_eq!(mixed[0].kind(), "whitespace-added");
         assert_eq!(
             written(&mixed[0]),
-            "      new: 9\n      start: 3\n      text: \" \\t\"\n"
+            "      start: 3\n      text: \" \\t\"\n      updated: 9\n"
         );
 
         let split = classify_spans("foobar", "foo bar", &Scope::line("src/main.rs", 8), 9);
@@ -3000,7 +3000,7 @@ mod tests {
         assert_eq!(split[0].kind(), "whitespace-added");
         assert_eq!(
             written(&split[0]),
-            "      new: 9\n      start: 3\n      text: \" \"\n"
+            "      start: 3\n      text: \" \"\n      updated: 9\n"
         );
     }
 
@@ -3017,7 +3017,7 @@ mod tests {
         assert_eq!(found[0].scope().as_str(), "src/main.rs:2");
         assert_eq!(
             written(&found[0]),
-            "      count: 1\n      new: 3\n      start: 3\n"
+            "      count: 1\n      start: 3\n      updated: 3\n"
         );
 
         let indent = classify_spans(
@@ -3029,7 +3029,7 @@ mod tests {
         assert_eq!(indent.len(), 1);
         assert_eq!(
             written(&indent[0]),
-            "      count: 4\n      new: 5\n      start: 0\n"
+            "      count: 4\n      start: 0\n      updated: 5\n"
         );
 
         let tab = classify_spans(
@@ -3042,7 +3042,7 @@ mod tests {
         assert_eq!(tab[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&tab[0]),
-            "      count: 1\n      new: 6\n      start: 0\n"
+            "      count: 1\n      start: 0\n      updated: 6\n"
         );
 
         let shorter = classify_spans(
@@ -3055,7 +3055,7 @@ mod tests {
         assert_eq!(shorter[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&shorter[0]),
-            "      count: 2\n      new: 8\n      start: 0\n"
+            "      count: 2\n      start: 0\n      updated: 8\n"
         );
     }
 
@@ -3071,7 +3071,7 @@ mod tests {
         assert_eq!(found[0].kind(), "whitespace-added");
         assert_eq!(
             written(&found[0]),
-            "      new: 2\n      start: 8\n      text: \" \"\n"
+            "      start: 8\n      text: \" \"\n      updated: 2\n"
         );
     }
 
@@ -3088,7 +3088,7 @@ mod tests {
         assert_eq!(found[0].scope().as_str(), "src/main.rs:3");
         assert_eq!(
             written(&found[0]),
-            "      new: 5\n      start: 3\n      text: \" \"\n"
+            "      start: 3\n      text: \" \"\n      updated: 5\n"
         );
         assert_eq!(found[1].kind(), "constant-changed");
         assert_eq!(found[1].replaced_text(), Some(("1", "2")));
@@ -3104,7 +3104,7 @@ mod tests {
         assert_eq!(found[0].kind(), "whitespace-removed");
         assert_eq!(
             written(&found[0]),
-            "      count: 4\n      new: 9\n      start: 0\n"
+            "      count: 4\n      start: 0\n      updated: 9\n"
         );
         assert_eq!(found[1].kind(), "identifier-renamed");
         assert_eq!(found[1].replaced_text(), Some(("foo", "bar")));
@@ -3126,11 +3126,11 @@ mod tests {
         assert_eq!(found[1].scope().as_str(), "src/main.rs:2");
         assert_eq!(
             written(&found[0]),
-            "      new: 4\n      start: 0\n      text: \"  \"\n"
+            "      start: 0\n      text: \"  \"\n      updated: 4\n"
         );
         assert_eq!(
             written(&found[1]),
-            "      new: 4\n      start: 3\n      text: \" \"\n"
+            "      start: 3\n      text: \" \"\n      updated: 4\n"
         );
     }
 
