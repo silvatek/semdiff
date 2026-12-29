@@ -22,7 +22,7 @@ mod span;
 
 pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{
-    DirectoryChange, Operation, DIRECTORY_ADDED_TYPE, DIRECTORY_DELETED_TYPE,
+    DirectoryAdded, DirectoryDeleted, DIRECTORY_ADDED_TYPE, DIRECTORY_DELETED_TYPE,
 };
 pub(crate) use file::{
     FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, FILE_ADDED_TYPE,
