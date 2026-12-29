@@ -213,7 +213,7 @@ changes:
         )
         .unwrap_err();
 
-    assert!(message.contains("missing oldPath"), "{message}");
+    assert!(message.contains("missing originalPath"), "{message}");
     assert_eq!(tree.read("edited/src/main.rs"), b"use old::path::Item;\n");
 }
 

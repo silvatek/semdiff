@@ -330,12 +330,12 @@ pub(crate) struct HashCheck {
 impl HashCheck {
     /// The hash check recorded in a semdif.
     ///
-    /// `old` and `new` are that record's digests.
+    /// `original` and `updated` are that record's digests.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
             scope,
-            original_hash: fields.get_hash("old", "hash-check")?,
-            updated_hash: fields.get_hash("new", "hash-check")?,
+            original_hash: fields.get_hash("original", "hash-check")?,
+            updated_hash: fields.get_hash("updated", "hash-check")?,
         }))
     }
 }

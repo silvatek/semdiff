@@ -858,12 +858,12 @@ impl LineAdded {
 
     /// The added lines recorded in a semdif.
     ///
-    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details.
+    /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
+    /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("old", "line-added")?;
+        let original = fields.get_line("original", "line-added")?;
         let lines = fields.get_lines("lines", "line-added")?;
-        let updated = fields.get_line("new", "line-added")?;
+        let updated = fields.get_line("updated", "line-added")?;
         let text = fields.get_string("text", "line-added")?;
         let is_comment = fields.get_boolean("isComment", "line-added")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-added")?;
@@ -1022,13 +1022,13 @@ impl NamedBlockAdded {
 
     /// The added block recorded in a semdif.
     ///
-    /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
-    /// details. `category` is a kind of block every dialect shares, and `name`
-    /// is not empty.
+    /// `original`, `lines`, `updated`, `text`, `category`, and `name` are that
+    /// record's details. `category` is a kind of block every dialect shares, and
+    /// `name` is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("old", "named-block-added")?;
+        let original = fields.get_line("original", "named-block-added")?;
         let lines = fields.get_lines("lines", "named-block-added")?;
-        let updated = fields.get_line("new", "named-block-added")?;
+        let updated = fields.get_line("updated", "named-block-added")?;
         let text = fields.get_string("text", "named-block-added")?;
         let category = fields.get_string("category", "named-block-added")?;
         let category = BlockCategory::parse(&category)
@@ -1180,13 +1180,13 @@ impl NamedBlockRemoved {
 
     /// The removed block recorded in a semdif.
     ///
-    /// `old`, `lines`, `new`, `text`, `category`, and `name` are that record's
-    /// details. `category` is a kind of block every dialect shares, and `name`
-    /// is not empty.
+    /// `original`, `lines`, `updated`, `text`, `category`, and `name` are that
+    /// record's details. `category` is a kind of block every dialect shares, and
+    /// `name` is not empty.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("old", "named-block-removed")?;
+        let original = fields.get_line("original", "named-block-removed")?;
         let lines = fields.get_lines("lines", "named-block-removed")?;
-        let updated = fields.get_line("new", "named-block-removed")?;
+        let updated = fields.get_line("updated", "named-block-removed")?;
         let text = fields.get_string("text", "named-block-removed")?;
         let category = fields.get_string("category", "named-block-removed")?;
         let category = BlockCategory::parse(&category)
@@ -1330,12 +1330,12 @@ impl LineRemoved {
 
     /// The removed lines recorded in a semdif.
     ///
-    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details.
+    /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
+    /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("old", "line-removed")?;
+        let original = fields.get_line("original", "line-removed")?;
         let lines = fields.get_lines("lines", "line-removed")?;
-        let updated = fields.get_line("new", "line-removed")?;
+        let updated = fields.get_line("updated", "line-removed")?;
         let text = fields.get_string("text", "line-removed")?;
         let is_comment = fields.get_boolean("isComment", "line-removed")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-removed")?;
@@ -1486,12 +1486,12 @@ impl LineModified {
 
     /// The modified lines recorded in a semdif.
     ///
-    /// `old`, `lines`, `new`, `text`, `isComment`, and `isWhitespace` are that
-    /// record's details.
+    /// `original`, `lines`, `updated`, `text`, `isComment`, and `isWhitespace`
+    /// are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
-        let original = fields.get_line("old", "line-modified")?;
+        let original = fields.get_line("original", "line-modified")?;
         let lines = fields.get_lines("lines", "line-modified")?;
-        let updated = fields.get_line("new", "line-modified")?;
+        let updated = fields.get_line("updated", "line-modified")?;
         let text = fields.get_string("text", "line-modified")?;
         let is_comment = fields.get_boolean("isComment", "line-modified")?;
         let is_whitespace = fields.get_boolean("isWhitespace", "line-modified")?;

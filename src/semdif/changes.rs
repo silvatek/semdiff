@@ -62,12 +62,18 @@ impl PartialChange {
 
     fn read(&mut self, text: &str) -> Result<(), String> {
         let (key, raw) = super::quote::written_field(text)?;
+        let key = fixup_old_fieldnames(key);
         let value = super::quote::unquote(&raw)?;
-        match key.as_str() {
+        match key.to_ascii_lowercase().as_str() {
             "scope" => self.scope = value,
             "type" => self.kind = value,
             "details" => {}
-            other => self.fields.set(other.to_string(), raw),
+            _ => {
+                if self.fields.contains(&key) {
+                    return Err(format!("change has duplicate {key}"));
+                }
+                self.fields.set(key, raw);
+            }
         }
         Ok(())
     }
@@ -107,6 +113,25 @@ impl PartialChange {
         };
         changes.add_record(change);
         Ok(())
+    }
+}
+
+/// The field name after an old spelling is replaced with the new name.
+///
+/// Comparison ignores case. A name that is not an old name stays as written.
+fn fixup_old_fieldnames(name: String) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "oldname" => "originalName".to_string(),
+        "newname" => "updatedName".to_string(),
+        "oldpath" => "originalPath".to_string(),
+        "newpath" => "updatedPath".to_string(),
+        "oldvalue" => "originalValue".to_string(),
+        "newvalue" => "updatedValue".to_string(),
+        "oldtext" => "originalText".to_string(),
+        "newtext" => "updatedText".to_string(),
+        "old" => "original".to_string(),
+        "new" => "updated".to_string(),
+        _ => name,
     }
 }
 
@@ -279,7 +304,7 @@ changes:
   - type: hash-check
     scope: \"a\"
 ",
-                "hash-check is missing old",
+                "hash-check is missing original",
             ),
             (
                 "\
@@ -295,7 +320,7 @@ changes:
   - type: line-modified
     scope: \"src/main.rs\"
 ",
-                "line-modified is missing old",
+                "line-modified is missing original",
             ),
             (
                 "\
@@ -303,7 +328,7 @@ changes:
   - type: identifier-renamed
     scope: \"src/main.rs:1\"
 ",
-                "identifier-renamed is missing oldname",
+                "identifier-renamed is missing originalName",
             ),
             (
                 "\
@@ -408,10 +433,13 @@ changes:
                 record("file-changed", &["contents: \"hi\"", &invalid_hash]),
                 "file-changed has invalid hash",
             ),
-            (record("hash-check", &[&old]), "hash-check is missing new"),
+            (
+                record("hash-check", &[&old]),
+                "hash-check is missing updated",
+            ),
             (
                 record("hash-check", &[&old, &invalid_new]),
-                "hash-check has invalid new",
+                "hash-check has invalid updated",
             ),
         ];
         for (document, message) in cases {
@@ -447,5 +475,194 @@ changes:
         for (kind, pairs, message) in cases {
             assert_eq!(rejected_details(kind, pairs), *message);
         }
+    }
+
+    #[test]
+    fn old_field_names_are_read_as_the_new_names() {
+        let rename = parse_changes(
+            "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldname: \"foo\"
+      newname: \"bar\"
+",
+        )
+        .expect("old rename names");
+        assert_eq!(rename[0].kind(), "identifier-renamed");
+
+        let import = parse_changes(
+            "\
+changes:
+  - type: import-moved
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldPath: \"old::path::Item\"
+      newPath: \"new::place::Item\"
+",
+        )
+        .expect("old import names");
+        assert_eq!(import[0].kind(), "import-moved");
+
+        let constant = parse_changes(
+            "\
+changes:
+  - type: constant-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldvalue: \"1\"
+      newvalue: \"2\"
+",
+        )
+        .expect("old constant names");
+        assert_eq!(constant[0].kind(), "constant-changed");
+
+        let expression = parse_changes(
+            "\
+changes:
+  - type: expression-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      oldtext: \"a + b\"
+      newtext: \"a - b\"
+",
+        )
+        .expect("old expression names");
+        assert_eq!(expression[0].kind(), "expression-changed");
+
+        let line = parse_changes(
+            "\
+changes:
+  - type: line-modified
+    scope: \"src/main.rs\"
+    details:
+      old: 1
+      lines: +0
+      new: 1
+      text: \"changed\"
+",
+        )
+        .expect("old line names");
+        assert_eq!(line[0].kind(), "line-modified");
+    }
+
+    #[test]
+    fn mixed_case_and_new_field_names_are_read() {
+        let mixed_old = parse_changes(
+            "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      NEW: 1
+      oldName: \"foo\"
+      newName: \"bar\"
+",
+        )
+        .expect("mixed-case old names");
+        assert_eq!(mixed_old[0].kind(), "identifier-renamed");
+
+        let camel = parse_changes(
+            "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      updated: 1
+      originalName: \"foo\"
+      updatedName: \"bar\"
+",
+        )
+        .expect("new camel names");
+        assert_eq!(camel[0].kind(), "identifier-renamed");
+
+        let folded = parse_changes(
+            "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      updated: 1
+      originalname: \"foo\"
+      updatedname: \"bar\"
+",
+        )
+        .expect("folded new names");
+        assert_eq!(folded[0].kind(), "identifier-renamed");
+
+        let word = parse_changes(
+            "\
+changes:
+  - type: word-changed
+    scope: \"src/main.rs:1\"
+    details:
+      new: 1
+      originaltext: \"foo-bar\"
+      updatedtext: \"foo-baz\"
+",
+        )
+        .expect("word-changed names");
+        assert_eq!(word[0].kind(), "word-changed");
+    }
+
+    #[test]
+    fn a_duplicate_field_is_rejected() {
+        let plain = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      oldname: \"foo\"
+      oldname: \"baz\"
+      newname: \"bar\"
+";
+        assert_eq!(rejected(plain), "change has duplicate originalName");
+
+        let mixed_case = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      oldname: \"foo\"
+      oldName: \"baz\"
+      newname: \"bar\"
+";
+        assert_eq!(rejected(mixed_case), "change has duplicate originalName");
+
+        let old_and_new = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      oldname: \"foo\"
+      originalName: \"baz\"
+      newname: \"bar\"
+";
+        assert_eq!(rejected(old_and_new), "change has duplicate originalName");
+
+        let new_cases = "\
+changes:
+  - type: identifier-renamed
+    scope: \"src/main.rs:1\"
+    details:
+      originalName: \"foo\"
+      originalname: \"baz\"
+      updatedName: \"bar\"
+";
+        assert_eq!(rejected(new_cases), "change has duplicate originalname");
+
+        let other = "\
+changes:
+  - type: directory-added
+    scope: \".\"
+    path: \"src\"
+    path: \"lib\"
+";
+        assert_eq!(rejected(other), "change has duplicate path");
     }
 }
