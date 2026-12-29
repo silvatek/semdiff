@@ -16,7 +16,8 @@ use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
 use super::{
-    Change, ChangeLevel, Content, ContentChangeContext, LineEdit, LineStart, NamedBlock, Scope,
+    Change, ChangeLevel, ChangeType, Content, ContentChangeContext, LineEdit, LineStart,
+    NamedBlock, Scope,
 };
 
 use crate::dialect::BlockCategory;
@@ -153,7 +154,7 @@ fn require_removed_lines(
 
 fn require_modified_lines(lines: isize, fields: &SemdifFields) -> Result<(), String> {
     if lines != 0 {
-        return Err(invalid_lines("line-modified", fields));
+        return Err(invalid_lines(LINE_MODIFIED_TYPE.kind, fields));
     }
     Ok(())
 }
@@ -831,9 +832,17 @@ fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option
 }
 
 pub(crate) struct LineAdded {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
+
+/// The change type of an added line.
+pub(crate) static LINE_ADDED_TYPE: ChangeType = ChangeType {
+    kind: "line-added",
+    level: ChangeLevel::Line,
+    from: LineAdded::from,
+};
 
 impl LineAdded {
     pub(crate) fn new(
@@ -845,6 +854,7 @@ impl LineAdded {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: &LINE_ADDED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -867,7 +877,7 @@ impl LineAdded {
         let text = fields.get_string("text")?;
         let is_comment = fields.get_boolean("isComment")?;
         let is_whitespace = fields.get_boolean("isWhitespace")?;
-        require_added_lines(lines, &text, &fields, "line-added")?;
+        require_added_lines(lines, &text, &fields, LINE_ADDED_TYPE.kind)?;
         Ok(Box::new(Self::new(
             scope,
             original,
@@ -895,12 +905,8 @@ impl Change for LineAdded {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "line-added"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -991,11 +997,19 @@ impl LineEdit for LineAdded {
 /// lines, and apply inserts them into the file. It does not join a
 /// neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockAdded {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
     category: BlockCategory,
     name: String,
 }
+
+/// The change type of an added named block.
+pub(crate) static NAMED_BLOCK_ADDED_TYPE: ChangeType = ChangeType {
+    kind: "named-block-added",
+    level: ChangeLevel::Line,
+    from: NamedBlockAdded::from,
+};
 
 impl NamedBlockAdded {
     pub(crate) fn new(
@@ -1007,6 +1021,7 @@ impl NamedBlockAdded {
         name: String,
     ) -> Self {
         Self {
+            change_type: &NAMED_BLOCK_ADDED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1037,7 +1052,7 @@ impl NamedBlockAdded {
         if name.is_empty() {
             return Err("named-block-added has invalid name".to_string());
         }
-        require_added_lines(lines, &text, &fields, "named-block-added")?;
+        require_added_lines(lines, &text, &fields, NAMED_BLOCK_ADDED_TYPE.kind)?;
         Ok(Box::new(Self::new(
             scope, original, updated, text, category, name,
         )))
@@ -1056,12 +1071,8 @@ impl Change for NamedBlockAdded {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "named-block-added"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1149,11 +1160,19 @@ impl LineEdit for NamedBlockAdded {
 /// record keeps the removed lines, and apply deletes them from the file. It
 /// does not join a neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockRemoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
     category: BlockCategory,
     name: String,
 }
+
+/// The change type of a removed named block.
+pub(crate) static NAMED_BLOCK_REMOVED_TYPE: ChangeType = ChangeType {
+    kind: "named-block-removed",
+    level: ChangeLevel::Line,
+    from: NamedBlockRemoved::from,
+};
 
 impl NamedBlockRemoved {
     pub(crate) fn new(
@@ -1165,6 +1184,7 @@ impl NamedBlockRemoved {
         name: String,
     ) -> Self {
         Self {
+            change_type: &NAMED_BLOCK_REMOVED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1195,7 +1215,13 @@ impl NamedBlockRemoved {
         if name.is_empty() {
             return Err("named-block-removed has invalid name".to_string());
         }
-        require_removed_lines(lines, original, &text, &fields, "named-block-removed")?;
+        require_removed_lines(
+            lines,
+            original,
+            &text,
+            &fields,
+            NAMED_BLOCK_REMOVED_TYPE.kind,
+        )?;
         Ok(Box::new(Self::new(
             scope, original, updated, text, category, name,
         )))
@@ -1214,12 +1240,8 @@ impl Change for NamedBlockRemoved {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "named-block-removed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1303,9 +1325,17 @@ impl LineEdit for NamedBlockRemoved {
 }
 
 pub(crate) struct LineRemoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
+
+/// The change type of a removed line.
+pub(crate) static LINE_REMOVED_TYPE: ChangeType = ChangeType {
+    kind: "line-removed",
+    level: ChangeLevel::Line,
+    from: LineRemoved::from,
+};
 
 impl LineRemoved {
     pub(crate) fn new(
@@ -1317,6 +1347,7 @@ impl LineRemoved {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: &LINE_REMOVED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1339,7 +1370,7 @@ impl LineRemoved {
         let text = fields.get_string("text")?;
         let is_comment = fields.get_boolean("isComment")?;
         let is_whitespace = fields.get_boolean("isWhitespace")?;
-        require_removed_lines(lines, original, &text, &fields, "line-removed")?;
+        require_removed_lines(lines, original, &text, &fields, LINE_REMOVED_TYPE.kind)?;
         Ok(Box::new(Self::new(
             scope,
             original,
@@ -1367,12 +1398,8 @@ impl Change for LineRemoved {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "line-removed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1459,9 +1486,17 @@ impl LineEdit for LineRemoved {
 }
 
 pub(crate) struct LineModified {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
+
+/// The change type of a modified line.
+pub(crate) static LINE_MODIFIED_TYPE: ChangeType = ChangeType {
+    kind: "line-modified",
+    level: ChangeLevel::Line,
+    from: LineModified::from,
+};
 
 impl LineModified {
     pub(crate) fn new(
@@ -1473,6 +1508,7 @@ impl LineModified {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: &LINE_MODIFIED_TYPE,
             scope,
             body: LineBody {
                 original,
@@ -1523,12 +1559,8 @@ impl Change for LineModified {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "line-modified"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Line
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {

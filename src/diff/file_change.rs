@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use super::line_changes::{common_lengths, split_text, text_line_changes};
 use crate::change::{
     ChangeList, FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, Scope,
+    FILE_ADDED_TYPE, FILE_CHANGED_TYPE, FILE_DELETED_TYPE, FILE_MOVED_TYPE, FILE_RENAMED_TYPE,
+    HASH_CHECK_TYPE,
 };
 use crate::filesystem::FileSystem;
 
@@ -58,6 +60,7 @@ pub(crate) fn file_changes(
             renamed_from.insert(from_paths[0].as_str());
             renamed_to.insert(to_paths[0].as_str());
             changes.add(FileRenamed {
+                change_type: &FILE_RENAMED_TYPE,
                 scope: Scope::global(),
                 from: from_paths[0].clone(),
                 to: to_paths[0].clone(),
@@ -98,6 +101,7 @@ pub(crate) fn file_changes(
         moved_from.insert(from.as_str());
         moved_to.insert(to.as_str());
         changes.add(FileMoved {
+            change_type: &FILE_MOVED_TYPE,
             scope: Scope::global(),
             from: (*from).clone(),
             to: (*to).clone(),
@@ -107,6 +111,7 @@ pub(crate) fn file_changes(
     for path in left_only {
         if !renamed_from.contains(path.as_str()) && !moved_from.contains(path.as_str()) {
             changes.add(FileDeleted {
+                change_type: &FILE_DELETED_TYPE,
                 scope: Scope::global(),
                 path: path.clone(),
                 hash: digest_hex(&left_by_path[path.as_str()]),
@@ -116,6 +121,7 @@ pub(crate) fn file_changes(
     for path in right_only {
         if !renamed_to.contains(path.as_str()) && !moved_to.contains(path.as_str()) {
             changes.add(FileAdded {
+                change_type: &FILE_ADDED_TYPE,
                 scope: Scope::global(),
                 path: path.clone(),
                 hash: digest_hex(&right_by_path[path.as_str()]),
@@ -166,6 +172,7 @@ fn paired_change(
     let file = Scope::file(path);
     let mut changes = ChangeList::new();
     changes.add(HashCheck {
+        change_type: &HASH_CHECK_TYPE,
         scope: file.clone(),
         original_hash: sha256_hex(&before),
         updated_hash: sha256_hex(&after),
@@ -173,6 +180,7 @@ fn paired_change(
     match text_line_changes(&file, &before, &after)? {
         Some(line_edits) if !line_edits.is_empty() => changes.append(line_edits),
         _ => changes.add(FileChanged {
+            change_type: &FILE_CHANGED_TYPE,
             scope: file,
             hash: sha256_hex(&after),
             contents: after,

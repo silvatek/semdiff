@@ -42,6 +42,7 @@ pub(crate) fn directory_changes(
     let mut changes = ChangeList::new();
     for path in removed {
         changes.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Operation::Deleted),
             scope: Scope::global(),
             path,
             operation: Operation::Deleted,
@@ -49,6 +50,7 @@ pub(crate) fn directory_changes(
     }
     for path in added {
         changes.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Operation::Added),
             scope: Scope::global(),
             path,
             operation: Operation::Added,

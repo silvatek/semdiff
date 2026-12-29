@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{AddedFile, Change, ChangeLevel, Content, Digest, Scope};
+use super::{AddedFile, Change, ChangeLevel, ChangeType, Content, Digest, Scope};
 
 use crate::diff::sha256_hex;
 use crate::filesystem::{path_inside, FileSystem};
@@ -13,11 +13,19 @@ use crate::semdif::SemdifFields;
 /// `hash` is the SHA-256 of those bytes. Apply renames the file only when the
 /// bytes still at `from` have that hash. `--ignore-hash` renames it anyway.
 pub(crate) struct FileRenamed {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
 }
+
+/// The change type of a renamed file.
+pub(crate) static FILE_RENAMED_TYPE: ChangeType = ChangeType {
+    kind: "file-renamed",
+    level: ChangeLevel::File,
+    from: FileRenamed::from,
+};
 
 impl FileRenamed {
     /// The renamed file recorded in a semdif.
@@ -25,6 +33,7 @@ impl FileRenamed {
     /// `from`, `to`, and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
+            change_type: &FILE_RENAMED_TYPE,
             scope,
             from: fields.get_string("from")?,
             to: fields.get_string("to")?,
@@ -42,12 +51,8 @@ impl Change for FileRenamed {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "file-renamed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {
@@ -87,11 +92,19 @@ impl Change for FileRenamed {
 /// have that hash. The content comparison then edits the file at `to`.
 /// `--ignore-hash` renames it anyway.
 pub(crate) struct FileMoved {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) from: String,
     pub(crate) to: String,
     pub(crate) hash: String,
 }
+
+/// The change type of a moved file.
+pub(crate) static FILE_MOVED_TYPE: ChangeType = ChangeType {
+    kind: "file-moved",
+    level: ChangeLevel::File,
+    from: FileMoved::from,
+};
 
 impl FileMoved {
     /// The moved file recorded in a semdif.
@@ -99,6 +112,7 @@ impl FileMoved {
     /// `from`, `to`, and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
+            change_type: &FILE_MOVED_TYPE,
             scope,
             from: fields.get_string("from")?,
             to: fields.get_string("to")?,
@@ -116,12 +130,8 @@ impl Change for FileMoved {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "file-moved"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {
@@ -163,10 +173,18 @@ impl Change for FileMoved {
 /// `hash` is the SHA-256 of the removed bytes. Apply deletes the file only
 /// when its bytes still have that hash. `--ignore-hash` deletes it anyway.
 pub(crate) struct FileDeleted {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
 }
+
+/// The change type of a deleted file.
+pub(crate) static FILE_DELETED_TYPE: ChangeType = ChangeType {
+    kind: "file-deleted",
+    level: ChangeLevel::File,
+    from: FileDeleted::from,
+};
 
 impl FileDeleted {
     /// The deleted file recorded in a semdif.
@@ -174,6 +192,7 @@ impl FileDeleted {
     /// `path` and `hash` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
+            change_type: &FILE_DELETED_TYPE,
             scope,
             path: fields.get_string("path")?,
             hash: fields.get_hash("hash")?,
@@ -189,12 +208,8 @@ impl Change for FileDeleted {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "file-deleted"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {
@@ -228,11 +243,19 @@ impl Change for FileDeleted {
 /// `hash` is the SHA-256 of `contents`. The file is written when those bytes
 /// have that hash.
 pub(crate) struct FileAdded {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) path: String,
     pub(crate) hash: String,
     pub(crate) contents: Vec<u8>,
 }
+
+/// The change type of an added file.
+pub(crate) static FILE_ADDED_TYPE: ChangeType = ChangeType {
+    kind: "file-added",
+    level: ChangeLevel::File,
+    from: FileAdded::from,
+};
 
 impl FileAdded {
     /// The added file recorded in a semdif.
@@ -240,6 +263,7 @@ impl FileAdded {
     /// `path`, `hash`, `contents`, and `encoding` are that record's details.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
+            change_type: &FILE_ADDED_TYPE,
             scope,
             path: fields.get_string("path")?,
             hash: fields.get_hash("hash")?,
@@ -257,12 +281,8 @@ impl Change for FileAdded {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "file-added"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {
@@ -322,10 +342,18 @@ fn require_recorded_hash(path: &Path, bytes: &[u8], expected: &str) -> Result<()
 /// the bytes about to be written. A mismatch leaves the file unchanged.
 /// `--ignore-hash` skips the old hash.
 pub(crate) struct HashCheck {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) original_hash: String,
     pub(crate) updated_hash: String,
 }
+
+/// The change type of a hash check.
+pub(crate) static HASH_CHECK_TYPE: ChangeType = ChangeType {
+    kind: "hash-check",
+    level: ChangeLevel::File,
+    from: HashCheck::from,
+};
 
 impl HashCheck {
     /// The hash check recorded in a semdif.
@@ -333,6 +361,7 @@ impl HashCheck {
     /// `original` and `updated` are that record's digests.
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         Ok(Box::new(Self {
+            change_type: &HASH_CHECK_TYPE,
             scope,
             original_hash: fields.get_hash("original")?,
             updated_hash: fields.get_hash("updated")?,
@@ -348,12 +377,8 @@ impl Change for HashCheck {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "hash-check"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {
@@ -402,10 +427,18 @@ impl Digest for HashCheck {
 /// `hash` is the SHA-256 of those bytes. The file is written when they have
 /// that hash. A file whose edit is recorded as lines does not carry them.
 pub(crate) struct FileChanged {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) hash: String,
     pub(crate) contents: Vec<u8>,
 }
+
+/// The change type of a changed file.
+pub(crate) static FILE_CHANGED_TYPE: ChangeType = ChangeType {
+    kind: "file-changed",
+    level: ChangeLevel::File,
+    from: FileChanged::from,
+};
 
 impl FileChanged {
     /// The changed file recorded in a semdif.
@@ -414,6 +447,7 @@ impl FileChanged {
     pub(crate) fn from(scope: Scope, fields: SemdifFields) -> Result<Box<dyn Change>, String> {
         let contents = fields.get_bytes("contents", "encoding")?;
         Ok(Box::new(Self {
+            change_type: &FILE_CHANGED_TYPE,
             scope,
             hash: fields.get_hash("hash")?,
             contents,
@@ -429,12 +463,8 @@ impl Change for FileChanged {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "file-changed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::File
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn scope(&self) -> &Scope {

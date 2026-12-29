@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{
-    Change, ChangeLevel, Content, ContentChangeContext, IdentifierRename, ImportMove, LineEdit,
-    Scope,
+    Change, ChangeLevel, ChangeType, Content, ContentChangeContext, IdentifierRename, ImportMove,
+    LineEdit, Scope,
 };
 
 use crate::apply::LinePlan;
@@ -50,6 +50,7 @@ use crate::Strings;
 /// lines have none. `spans` counts the spans that widened to this rename,
 /// including the one kept.
 pub(crate) struct IdentifierRenamed {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: Option<usize>,
     original_name: String,
@@ -57,6 +58,13 @@ pub(crate) struct IdentifierRenamed {
     position: Option<usize>,
     spans: usize,
 }
+
+/// The change type of a renamed identifier.
+pub(crate) static IDENTIFIER_RENAMED_TYPE: ChangeType = ChangeType {
+    kind: "identifier-renamed",
+    level: ChangeLevel::Span,
+    from: IdentifierRenamed::from,
+};
 
 impl IdentifierRenamed {
     /// A rename of one identifier on the old line named by `scope`.
@@ -91,6 +99,7 @@ impl IdentifierRenamed {
         position: Option<usize>,
     ) -> Self {
         Self {
+            change_type: &IDENTIFIER_RENAMED_TYPE,
             scope,
             updated_line: updated,
             original_name,
@@ -138,12 +147,8 @@ impl Change for IdentifierRenamed {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "identifier-renamed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -404,6 +409,7 @@ impl IdentifierRenamed {
 /// set, is the byte offset where the path starts on the old line. `spans`
 /// counts the spans that widened to this move, including the one kept.
 pub(crate) struct ImportMoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: Option<usize>,
     original_path: String,
@@ -411,6 +417,13 @@ pub(crate) struct ImportMoved {
     position: Option<usize>,
     spans: usize,
 }
+
+/// The change type of a moved import.
+pub(crate) static IMPORT_MOVED_TYPE: ChangeType = ChangeType {
+    kind: "import-moved",
+    level: ChangeLevel::Span,
+    from: ImportMoved::from,
+};
 
 impl ImportMoved {
     /// A move of one import on the old line named by `scope`.
@@ -435,6 +448,7 @@ impl ImportMoved {
         updated_path: String,
     ) -> Self {
         Self {
+            change_type: &IMPORT_MOVED_TYPE,
             scope,
             updated_line: updated,
             original_path,
@@ -487,12 +501,8 @@ impl Change for ImportMoved {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "import-moved"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -763,6 +773,7 @@ fn constant_value(path: &str, text: &str) -> bool {
 /// chosen, and it is not written into the semdif. `spans` is how many spans
 /// widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_value: String,
@@ -770,6 +781,13 @@ pub(crate) struct ConstantChanged {
     position: Option<usize>,
     spans: usize,
 }
+
+/// The change type of a changed constant.
+pub(crate) static CONSTANT_CHANGED_TYPE: ChangeType = ChangeType {
+    kind: "constant-changed",
+    level: ChangeLevel::Span,
+    from: ConstantChanged::from,
+};
 
 impl ConstantChanged {
     /// A change of one integer or boolean constant on the old line named by `scope`.
@@ -782,6 +800,7 @@ impl ConstantChanged {
         updated_value: String,
     ) -> Self {
         Self {
+            change_type: &CONSTANT_CHANGED_TYPE,
             scope,
             updated_line,
             original_value,
@@ -858,12 +877,8 @@ impl Change for ConstantChanged {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "constant-changed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -989,6 +1004,7 @@ impl LineEdit for ConstantChanged {
 /// into the semdif. `spans` counts the spans that widened to this expression,
 /// including the one kept.
 pub(crate) struct ExpressionChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_text: String,
@@ -996,6 +1012,13 @@ pub(crate) struct ExpressionChanged {
     position: Option<usize>,
     spans: usize,
 }
+
+/// The change type of a changed expression.
+pub(crate) static EXPRESSION_CHANGED_TYPE: ChangeType = ChangeType {
+    kind: "expression-changed",
+    level: ChangeLevel::Span,
+    from: ExpressionChanged::from,
+};
 
 impl ExpressionChanged {
     /// A change of one expression on the old line named by `scope`.
@@ -1008,6 +1031,7 @@ impl ExpressionChanged {
         updated_text: String,
     ) -> Self {
         Self {
+            change_type: &EXPRESSION_CHANGED_TYPE,
             scope,
             updated_line,
             original_text,
@@ -1068,12 +1092,8 @@ impl Change for ExpressionChanged {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "expression-changed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1185,6 +1205,7 @@ impl LineEdit for ExpressionChanged {
 /// the span is chosen, and it is not written into the semdif. `spans` counts
 /// the spans that widened to this word, including the one kept.
 pub(crate) struct WordChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_text: String,
@@ -1194,6 +1215,13 @@ pub(crate) struct WordChanged {
     position: Option<usize>,
     spans: usize,
 }
+
+/// The change type of a changed word.
+pub(crate) static WORD_CHANGED_TYPE: ChangeType = ChangeType {
+    kind: "word-changed",
+    level: ChangeLevel::Span,
+    from: WordChanged::from,
+};
 
 impl WordChanged {
     /// A change of one word on the old line named by `scope`.
@@ -1209,6 +1237,7 @@ impl WordChanged {
         in_comment: bool,
     ) -> Self {
         Self {
+            change_type: &WORD_CHANGED_TYPE,
             scope,
             updated_line,
             original_text,
@@ -1281,12 +1310,8 @@ impl Change for WordChanged {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "word-changed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1428,9 +1453,17 @@ impl WhitespacePlace {
 /// `text` is the spaces and tabs that were inserted. Apply inserts them at
 /// that character.
 pub(crate) struct WhitespaceAdded {
+    change_type: &'static ChangeType,
     place: WhitespacePlace,
     text: String,
 }
+
+/// The change type of inserted whitespace.
+pub(crate) static WHITESPACE_ADDED_TYPE: ChangeType = ChangeType {
+    kind: "whitespace-added",
+    level: ChangeLevel::Span,
+    from: WhitespaceAdded::from,
+};
 
 impl WhitespaceAdded {
     /// An insertion of spaces or tabs on the old line named by `scope`.
@@ -1440,6 +1473,7 @@ impl WhitespaceAdded {
     /// inserted spaces and tabs.
     pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, text: String) -> Self {
         Self {
+            change_type: &WHITESPACE_ADDED_TYPE,
             place: WhitespacePlace {
                 scope,
                 updated_line,
@@ -1473,12 +1507,8 @@ impl Change for WhitespaceAdded {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "whitespace-added"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1578,9 +1608,17 @@ impl LineEdit for WhitespaceAdded {
 /// `count` is how many characters were removed. Apply deletes that many
 /// characters when they are spaces or tabs.
 pub(crate) struct WhitespaceRemoved {
+    change_type: &'static ChangeType,
     place: WhitespacePlace,
     count: usize,
 }
+
+/// The change type of removed whitespace.
+pub(crate) static WHITESPACE_REMOVED_TYPE: ChangeType = ChangeType {
+    kind: "whitespace-removed",
+    level: ChangeLevel::Span,
+    from: WhitespaceRemoved::from,
+};
 
 impl WhitespaceRemoved {
     /// A deletion of spaces or tabs on the old line named by `scope`.
@@ -1590,6 +1628,7 @@ impl WhitespaceRemoved {
     /// many characters were removed.
     pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, count: usize) -> Self {
         Self {
+            change_type: &WHITESPACE_REMOVED_TYPE,
             place: WhitespacePlace {
                 scope,
                 updated_line,
@@ -1623,12 +1662,8 @@ impl Change for WhitespaceRemoved {
         fields
     }
 
-    fn kind(&self) -> &'static str {
-        "whitespace-removed"
-    }
-
-    fn level(&self) -> ChangeLevel {
-        ChangeLevel::Span
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
