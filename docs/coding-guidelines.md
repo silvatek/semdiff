@@ -3,7 +3,7 @@ All Rust code should be formatted with `cargo fmt` before committing.
 
 All public values and functions should have doc comments. A comment says what the code is for: what it does, and why. It does not name a later step, and it should generally not cover details of how things are done. An algorithm is a short list of steps, and a word is introduced before a later step uses it. Remove a comment once the code says the same thing.
 
-Code should be designed for extensibility, preferably using traits to express commonality across multiple implementations.
+Code should be designed for extensibility, preferably using traits to express commonality across multiple implementations. It should never be necesssry to match on the kind of a `Change`; all decisions should be based on one or more attributes of the change, accesed via the trait methods.
 
 Use existing concepts and types where possible. Do not create a new one that differs from an existing one in minor details only.
 
