@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{Change, RemovedDirectory, Scope};
+use super::{known_change_type, Change, ChangeType, RemovedDirectory, Scope};
 
 use crate::filesystem::FileSystem;
 use crate::semdif::SemdifFields;
@@ -13,6 +13,7 @@ use crate::semdif::SemdifFields;
 /// and the path are the same either way. An addition creates the directory.
 /// A deletion removes it. Only a deletion is a removed directory.
 pub(crate) struct DirectoryChange {
+    pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) path: String,
     /// Whether the directory was added or deleted.
@@ -36,6 +37,14 @@ impl DirectoryChange {
     /// The semdif type name of a deleted directory.
     pub(crate) const DELETED_KIND: &'static str = "directory-deleted";
 
+    /// The change type of an added or deleted directory.
+    pub(crate) fn change_type_for(operation: Operation) -> &'static ChangeType {
+        match operation {
+            Added => known_change_type(Self::ADDED_KIND),
+            Deleted => known_change_type(Self::DELETED_KIND),
+        }
+    }
+
     /// The directory recorded in a semdif.
     ///
     /// `path` is that record's detail. `kind` is `directory-added` or
@@ -52,6 +61,7 @@ impl DirectoryChange {
             _ => return Err(format!("unknown change type {kind}")),
         };
         Ok(Box::new(Self {
+            change_type: known_change_type(kind),
             scope,
             path,
             operation,
@@ -71,6 +81,10 @@ impl Change for DirectoryChange {
             Added => Self::ADDED_KIND,
             Deleted => Self::DELETED_KIND,
         }
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -124,11 +138,13 @@ mod tests {
     #[test]
     fn the_record_keeps_each_kind_and_shares_scope_path_level_and_sort_key() {
         let updated_directory = DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Added),
             scope: Scope::file("src/lib.rs"),
             path: "vacant/nested".to_string(),
             operation: Added,
         };
         let original_directory = DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Deleted),
             scope: Scope::directory("notes"),
             path: "vacant/nested".to_string(),
             operation: Deleted,
@@ -151,11 +167,13 @@ mod tests {
 
         let mut listed = ChangeList::new();
         listed.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Added),
             scope: Scope::global(),
             path: "z".to_string(),
             operation: Added,
         });
         listed.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Deleted),
             scope: Scope::global(),
             path: "a".to_string(),
             operation: Deleted,
@@ -176,6 +194,7 @@ mod tests {
             .unwrap();
 
         let updated_directory = DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Added),
             scope: Scope::global(),
             path: "vacant/nested".to_string(),
             operation: Added,
@@ -186,6 +205,7 @@ mod tests {
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
         let original_directory = DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Deleted),
             scope: Scope::global(),
             path: "gone".to_string(),
             operation: Deleted,
@@ -195,6 +215,7 @@ mod tests {
         assert!(fs.is_file(Path::new("tree/gone/note.txt")).unwrap());
 
         let nested = DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Deleted),
             scope: Scope::global(),
             path: "gone/nested".to_string(),
             operation: Deleted,
@@ -214,11 +235,13 @@ mod tests {
     fn both_kinds_keep_their_semdif_names() {
         let mut changes = ChangeList::new();
         changes.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Added),
             scope: Scope::span("src/main.rs", 4, 1, 2),
             path: "say \"hi\"".to_string(),
             operation: Added,
         });
         changes.add(DirectoryChange {
+            change_type: DirectoryChange::change_type_for(Deleted),
             scope: Scope::directory("notes"),
             path: "gone/nested".to_string(),
             operation: Deleted,

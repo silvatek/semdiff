@@ -15,7 +15,10 @@
 use crate::apply::LinePlan;
 use crate::diff::span_changes::whitespace::only_ascii_blank;
 
-use super::{Change, Content, ContentChangeContext, LineEdit, LineStart, NamedBlock, Scope};
+use super::{
+    known_change_type, Change, ChangeType, Content, ContentChangeContext, LineEdit, LineStart,
+    NamedBlock, Scope,
+};
 
 use crate::dialect::BlockCategory;
 use crate::semdif::SemdifFields;
@@ -829,6 +832,7 @@ fn line_span<'a>(change: &'a dyn Change, removal: bool, scope: &Scope) -> Option
 }
 
 pub(crate) struct LineAdded {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
@@ -843,6 +847,7 @@ impl LineAdded {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             body: LineBody {
                 original,
@@ -898,6 +903,10 @@ impl Change for LineAdded {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -988,6 +997,7 @@ impl LineEdit for LineAdded {
 /// lines, and apply inserts them into the file. It does not join a
 /// neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockAdded {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
     category: BlockCategory,
@@ -1004,6 +1014,7 @@ impl NamedBlockAdded {
         name: String,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             body: LineBody {
                 original,
@@ -1058,6 +1069,10 @@ impl Change for NamedBlockAdded {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1145,6 +1160,7 @@ impl LineEdit for NamedBlockAdded {
 /// record keeps the removed lines, and apply deletes them from the file. It
 /// does not join a neighboring edit: the name belongs to this one block.
 pub(crate) struct NamedBlockRemoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
     category: BlockCategory,
@@ -1161,6 +1177,7 @@ impl NamedBlockRemoved {
         name: String,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             body: LineBody {
                 original,
@@ -1215,6 +1232,10 @@ impl Change for NamedBlockRemoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1298,6 +1319,7 @@ impl LineEdit for NamedBlockRemoved {
 }
 
 pub(crate) struct LineRemoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
@@ -1312,6 +1334,7 @@ impl LineRemoved {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             body: LineBody {
                 original,
@@ -1367,6 +1390,10 @@ impl Change for LineRemoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1453,6 +1480,7 @@ impl LineEdit for LineRemoved {
 }
 
 pub(crate) struct LineModified {
+    change_type: &'static ChangeType,
     scope: Scope,
     body: LineBody,
 }
@@ -1467,6 +1495,7 @@ impl LineModified {
         is_whitespace: bool,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             body: LineBody {
                 original,
@@ -1522,6 +1551,10 @@ impl Change for LineModified {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {

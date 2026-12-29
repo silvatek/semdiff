@@ -21,7 +21,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::{Change, Content, ContentChangeContext, IdentifierRename, ImportMove, LineEdit, Scope};
+use super::{
+    known_change_type, Change, ChangeType, Content, ContentChangeContext, IdentifierRename,
+    ImportMove, LineEdit, Scope,
+};
 
 use crate::apply::LinePlan;
 use crate::dialect::dialect_for_path;
@@ -47,6 +50,7 @@ use crate::Strings;
 /// lines have none. `spans` counts the spans that widened to this rename,
 /// including the one kept.
 pub(crate) struct IdentifierRenamed {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: Option<usize>,
     original_name: String,
@@ -88,6 +92,7 @@ impl IdentifierRenamed {
         position: Option<usize>,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             updated_line: updated,
             original_name,
@@ -140,6 +145,10 @@ impl Change for IdentifierRenamed {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -400,6 +409,7 @@ impl IdentifierRenamed {
 /// set, is the byte offset where the path starts on the old line. `spans`
 /// counts the spans that widened to this move, including the one kept.
 pub(crate) struct ImportMoved {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: Option<usize>,
     original_path: String,
@@ -431,6 +441,7 @@ impl ImportMoved {
         updated_path: String,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             updated_line: updated,
             original_path,
@@ -488,6 +499,10 @@ impl Change for ImportMoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -758,6 +773,7 @@ fn constant_value(path: &str, text: &str) -> bool {
 /// chosen, and it is not written into the semdif. `spans` is how many spans
 /// widened to this constant, including the one kept.
 pub(crate) struct ConstantChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_value: String,
@@ -777,6 +793,7 @@ impl ConstantChanged {
         updated_value: String,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             updated_line,
             original_value,
@@ -858,6 +875,10 @@ impl Change for ConstantChanged {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -983,6 +1004,7 @@ impl LineEdit for ConstantChanged {
 /// into the semdif. `spans` counts the spans that widened to this expression,
 /// including the one kept.
 pub(crate) struct ExpressionChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_text: String,
@@ -1002,6 +1024,7 @@ impl ExpressionChanged {
         updated_text: String,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             updated_line,
             original_text,
@@ -1067,6 +1090,10 @@ impl Change for ExpressionChanged {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1178,6 +1205,7 @@ impl LineEdit for ExpressionChanged {
 /// the span is chosen, and it is not written into the semdif. `spans` counts
 /// the spans that widened to this word, including the one kept.
 pub(crate) struct WordChanged {
+    change_type: &'static ChangeType,
     scope: Scope,
     updated_line: usize,
     original_text: String,
@@ -1202,6 +1230,7 @@ impl WordChanged {
         in_comment: bool,
     ) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             scope,
             updated_line,
             original_text,
@@ -1279,6 +1308,10 @@ impl Change for WordChanged {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1420,6 +1453,7 @@ impl WhitespacePlace {
 /// `text` is the spaces and tabs that were inserted. Apply inserts them at
 /// that character.
 pub(crate) struct WhitespaceAdded {
+    change_type: &'static ChangeType,
     place: WhitespacePlace,
     text: String,
 }
@@ -1432,6 +1466,7 @@ impl WhitespaceAdded {
     /// inserted spaces and tabs.
     pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, text: String) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             place: WhitespacePlace {
                 scope,
                 updated_line,
@@ -1470,6 +1505,10 @@ impl Change for WhitespaceAdded {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {
@@ -1569,6 +1608,7 @@ impl LineEdit for WhitespaceAdded {
 /// `count` is how many characters were removed. Apply deletes that many
 /// characters when they are spaces or tabs.
 pub(crate) struct WhitespaceRemoved {
+    change_type: &'static ChangeType,
     place: WhitespacePlace,
     count: usize,
 }
@@ -1581,6 +1621,7 @@ impl WhitespaceRemoved {
     /// many characters were removed.
     pub(crate) fn new(scope: Scope, updated_line: usize, start: usize, count: usize) -> Self {
         Self {
+            change_type: known_change_type(Self::KIND),
             place: WhitespacePlace {
                 scope,
                 updated_line,
@@ -1619,6 +1660,10 @@ impl Change for WhitespaceRemoved {
 
     fn kind(&self) -> &'static str {
         Self::KIND
+    }
+
+    fn change_type(&self) -> &'static ChangeType {
+        self.change_type
     }
 
     fn direction(&self) -> i8 {

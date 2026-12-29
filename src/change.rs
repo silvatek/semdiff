@@ -73,13 +73,14 @@ pub(crate) trait Change {
     /// The semdif type name, such as `line-removed`.
     fn kind(&self) -> &'static str;
 
+    /// The change type of this record.
+    fn change_type(&self) -> &'static ChangeType;
+
     /// Whether this change is a directory, a file, a line, or a span.
     ///
     /// The record reads this from its change type.
     fn level(&self) -> ChangeLevel {
-        change_type(self.kind())
-            .expect("a change has a known type")
-            .level
+        self.change_type().level
     }
 
     /// Whether this change adds, removes, or modifies.
@@ -588,6 +589,13 @@ pub(crate) fn change_type(kind: &str) -> Option<&'static ChangeType> {
         }
     }
     None
+}
+
+/// The change type with this semdif name.
+///
+/// `kind` is a name from the list of change types.
+pub(crate) fn known_change_type(kind: &str) -> &'static ChangeType {
+    change_type(kind).expect(kind)
 }
 
 /// An added directory recorded in a semdif.
