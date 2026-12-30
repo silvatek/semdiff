@@ -6,7 +6,7 @@
 //! Braces mark a block, so a change of indentation is formatting.
 
 use super::NamedBlock;
-use crate::dialect::{BlockCategory, BlockEdge, Dialect};
+use crate::dialect::{BlockCategory, BlockComment, BlockEdge, Dialect, StringDelimiter};
 use crate::diff::span_changes::whitespace::{strip_ascii_blank, trim_ascii_blank_start};
 use crate::diff::span_changes::{
     contains_identifier, identifier_before_paren, last_identifier, next_word,
@@ -31,9 +31,10 @@ pub(crate) fn margin_whitespace(original_line: &str, updated_line: &str) -> bool
 /// `enclosing` is present when the block sits in one of the dialect's method
 /// scopes. The whole text then has to be that one block: the dialect's start
 /// token opens it, the end token closes it, and only whitespace follows the
-/// close. Comments are skipped while the tokens are counted. A quote is not
-/// special, so a brace written inside a string is counted. A comment, a
-/// header without its body, and a run of two blocks have no block.
+/// close. Comments are skipped while the tokens are counted. A comment
+/// marker inside a string is ordinary text. A brace written inside a string
+/// is counted. A comment, a header without its body, and a run of two blocks
+/// have no block.
 pub(super) fn named_block(
     dialect: &Dialect,
     text: &str,
@@ -220,6 +221,96 @@ fn skip_prefixes<'a>(dialect: &Dialect, line: &'a str) -> &'a str {
     }
 }
 
+/// The string delimiter `rest` opens, when it opens one.
+///
+/// The longest opening delimiter wins. An empty delimiter is not a string.
+/// A marker inside that string is ordinary text, so `//` and `/*` do not
+/// start a comment. A brace inside the string still counts.
+fn opened_string<'a>(dialect: &'a Dialect, rest: &str) -> Option<&'a StringDelimiter> {
+    dialect
+        .string_delimiters
+        .iter()
+        .filter(|delimiter| {
+            !delimiter.start.is_empty()
+                && !delimiter.end.is_empty()
+                && rest.starts_with(delimiter.start)
+        })
+        .max_by_key(|delimiter| delimiter.start.len())
+}
+
+/// `rest` after the escape and the character it hides, when `rest` starts with that escape.
+///
+/// The hidden character cannot close the string. No following character
+/// leaves the escape consumed.
+fn after_escape<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    let escape = dialect.string_escape?;
+    if !rest.starts_with(escape) {
+        return None;
+    }
+    let after_escape = &rest[escape.len_utf8()..];
+    let Some(character) = after_escape.chars().next() else {
+        return Some("");
+    };
+    Some(&after_escape[character.len_utf8()..])
+}
+
+/// `rest` after a line comment, when one starts here.
+///
+/// The comment runs to the end of the line. The newline stays for the next
+/// step, except at the end of the text.
+fn after_line_comment<'a>(dialect: &Dialect, rest: &'a str) -> Option<&'a str> {
+    if dialect.line_comment.is_empty() || !rest.starts_with(dialect.line_comment) {
+        return None;
+    }
+    Some(match rest.find('\n') {
+        Some(index) => &rest[index..],
+        None => "",
+    })
+}
+
+/// The block comment `rest` opens, when it opens one.
+fn opened_block_comment(dialect: &Dialect, rest: &str) -> Option<BlockComment> {
+    let comment = dialect.block_comment?;
+    if comment.start.is_empty() || comment.end.is_empty() || !rest.starts_with(comment.start) {
+        return None;
+    }
+    Some(comment)
+}
+
+/// Whether `header` opens a keywordless function.
+///
+/// The name is the identifier immediately before `(`. A statement keyword is
+/// not a function. The dialect's type-prefix rule still applies.
+fn keywordless_header(dialect: &Dialect, header: &str) -> bool {
+    if !dialect.keywordless_functions {
+        return false;
+    }
+    let header = skip_prefixes(dialect, header);
+    let Some((name, before)) = identifier_before_paren(&dialect.identifier_characters, header)
+    else {
+        return false;
+    };
+    if dialect
+        .statement_keywords
+        .iter()
+        .any(|keyword| *keyword == name)
+    {
+        return false;
+    }
+    let has_type = contains_identifier(&dialect.identifier_characters, before);
+    has_type == dialect.function_type_prefix
+}
+
+/// The header text on the line that `rest` is still scanning.
+///
+/// `before` is the whole text. `rest` is the unread suffix. The header is the
+/// current line up to `rest`.
+fn line_header<'a>(before: &'a str, rest: &str) -> &'a str {
+    let at = before.len() - rest.len();
+    let line_start = before[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    &before[line_start..at]
+}
+
 /// Whether `text` is one complete block bounded by the dialect's tokens.
 ///
 /// The depth starts at zero. The start token opens the block and the end
@@ -228,7 +319,9 @@ fn skip_prefixes<'a>(dialect: &Dialect, line: &'a str) -> &'a str {
 /// also accepts one `;` there, with whitespace on either side. A second
 /// block, a second semicolon, or a close that was never opened, is not one
 /// block. A line comment runs to the end of its line. A block comment runs
-/// from its start to its end, and an unclosed one is not one block.
+/// from its start to its end, and an unclosed one is not one block. A
+/// comment marker inside a string is ordinary text. An unclosed string is
+/// not one block.
 fn one_block(dialect: &Dialect, text: &str) -> bool {
     let (BlockEdge::Token(start), BlockEdge::Token(end)) = (dialect.block_start, dialect.block_end)
     else {
@@ -239,19 +332,29 @@ fn one_block(dialect: &Dialect, text: &str) -> bool {
     }
     let mut rest = text;
     let mut depth = 0usize;
+    let mut string_end: Option<&str> = None;
     while !rest.is_empty() {
-        if !dialect.line_comment.is_empty() && rest.starts_with(dialect.line_comment) {
-            rest = match rest.find('\n') {
-                Some(index) => &rest[index + 1..],
-                None => "",
-            };
-            continue;
-        }
-        if let Some(comment) = dialect.block_comment {
-            if !comment.start.is_empty()
-                && !comment.end.is_empty()
-                && rest.starts_with(comment.start)
-            {
+        if let Some(close) = string_end {
+            if let Some(after) = after_escape(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if rest.starts_with(close) {
+                rest = &rest[close.len()..];
+                string_end = None;
+                continue;
+            }
+        } else {
+            if let Some(delimiter) = opened_string(dialect, rest) {
+                rest = &rest[delimiter.start.len()..];
+                string_end = Some(delimiter.end);
+                continue;
+            }
+            if let Some(after) = after_line_comment(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if let Some(comment) = opened_block_comment(dialect, rest) {
                 let after = &rest[comment.start.len()..];
                 let Some(end_at) = after.find(comment.end) else {
                     return false;
@@ -272,7 +375,7 @@ fn one_block(dialect: &Dialect, text: &str) -> bool {
             depth -= 1;
             rest = &rest[end.len()..];
             if depth == 0 {
-                return block_tail(dialect, rest);
+                return string_end.is_none() && block_tail(dialect, rest);
             }
             continue;
         }
@@ -305,9 +408,9 @@ fn block_tail(dialect: &Dialect, rest: &str) -> bool {
 /// belongs to the block. A `{` that has not been closed means a following
 /// line is still inside. A block that has returned to depth zero does not
 /// resume, so the next block stays its own record. Comments are skipped.
-/// A quote is not special, so a brace written inside a string is counted.
-/// An unclosed block comment keeps the block open only when a brace is
-/// already open.
+/// A comment marker inside a string is ordinary text. A brace written inside
+/// a string is counted. An unclosed block comment keeps the block open only
+/// when a brace is already open.
 pub(super) fn block_resumes(dialect: &Dialect, addition: &str) -> bool {
     brace_still_open(dialect, addition)
 }
@@ -323,19 +426,29 @@ fn brace_still_open(dialect: &Dialect, text: &str) -> bool {
     }
     let mut rest = text;
     let mut depth = 0usize;
+    let mut string_end: Option<&str> = None;
     while !rest.is_empty() {
-        if !dialect.line_comment.is_empty() && rest.starts_with(dialect.line_comment) {
-            rest = match rest.find('\n') {
-                Some(index) => &rest[index + 1..],
-                None => "",
-            };
-            continue;
-        }
-        if let Some(comment) = dialect.block_comment {
-            if !comment.start.is_empty()
-                && !comment.end.is_empty()
-                && rest.starts_with(comment.start)
-            {
+        if let Some(close) = string_end {
+            if let Some(after) = after_escape(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if rest.starts_with(close) {
+                rest = &rest[close.len()..];
+                string_end = None;
+                continue;
+            }
+        } else {
+            if let Some(delimiter) = opened_string(dialect, rest) {
+                rest = &rest[delimiter.start.len()..];
+                string_end = Some(delimiter.end);
+                continue;
+            }
+            if let Some(after) = after_line_comment(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if let Some(comment) = opened_block_comment(dialect, rest) {
                 let after = &rest[comment.start.len()..];
                 let Some(end_at) = after.find(comment.end) else {
                     return depth > 0;
@@ -368,13 +481,14 @@ fn brace_still_open(dialect: &Dialect, text: &str) -> bool {
 /// The method scope that `before` leaves open, when one is still open.
 ///
 /// Braces are counted from the top of `before`, skipping the dialect's
-/// comments. A `{` belongs to the header at the start of the line that has
-/// not yet opened its block: `impl` and `trait` open a method scope, and
-/// `fn` opens a callable. The name is the identifier after that keyword, so
+/// comments. A `{` belongs to the header of the line that has not yet opened
+/// its block: `impl` and `trait` open a method scope, `fn` opens a callable,
+/// and a keywordless function header does too. A header that follows `{` on
+/// the same line is read. The name is the identifier after that keyword, so
 /// `impl Count` names `Count` and `impl Foo for Bar` names `Foo`. An `if`,
 /// a `struct`, or a brace in `-> impl Bar` does not. The innermost callable
-/// or method scope decides. A quote is not special, so a brace written
-/// inside a string is counted.
+/// or method scope decides. A comment marker inside a string is ordinary
+/// text. A brace written inside a string is counted.
 pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::EnclosingBlock> {
     let (BlockEdge::Token(start), BlockEdge::Token(end)) = (dialect.block_start, dialect.block_end)
     else {
@@ -388,31 +502,43 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
     let mut in_header = true;
     let mut header_seen = false;
     let mut header_role: Option<super::BlockRole> = None;
+    let mut string_end: Option<&str> = None;
     while !rest.is_empty() {
-        if rest.starts_with('\n') || rest.starts_with('\r') {
-            rest = &rest[1..];
-            in_header = true;
-            header_seen = false;
-            continue;
-        }
-        if rest.starts_with(' ') || rest.starts_with('\t') {
-            rest = &rest[1..];
-            continue;
-        }
-        if !dialect.line_comment.is_empty() && rest.starts_with(dialect.line_comment) {
-            rest = match rest.find('\n') {
-                Some(index) => &rest[index + 1..],
-                None => "",
-            };
-            in_header = true;
-            header_seen = false;
-            continue;
-        }
-        if let Some(comment) = dialect.block_comment {
-            if !comment.start.is_empty()
-                && !comment.end.is_empty()
-                && rest.starts_with(comment.start)
-            {
+        if let Some(close) = string_end {
+            if rest.starts_with('\n') || rest.starts_with('\r') {
+                rest = &rest[1..];
+                continue;
+            }
+            if let Some(after) = after_escape(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if rest.starts_with(close) {
+                rest = &rest[close.len()..];
+                string_end = None;
+                continue;
+            }
+        } else {
+            if rest.starts_with('\n') || rest.starts_with('\r') {
+                rest = &rest[1..];
+                in_header = true;
+                header_seen = false;
+                continue;
+            }
+            if rest.starts_with(' ') || rest.starts_with('\t') {
+                rest = &rest[1..];
+                continue;
+            }
+            if let Some(delimiter) = opened_string(dialect, rest) {
+                rest = &rest[delimiter.start.len()..];
+                string_end = Some(delimiter.end);
+                continue;
+            }
+            if let Some(after) = after_line_comment(dialect, rest) {
+                rest = after;
+                continue;
+            }
+            if let Some(comment) = opened_block_comment(dialect, rest) {
                 let after = &rest[comment.start.len()..];
                 let Some(end_at) = after.find(comment.end) else {
                     break;
@@ -422,9 +548,13 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
             }
         }
         if rest.starts_with(start) {
-            stack.push(header_role.take());
+            let mut role = header_role.take();
+            if role.is_none() && keywordless_header(dialect, line_header(before, rest)) {
+                role = Some(super::BlockRole::Callable);
+            }
+            stack.push(role);
             header_seen = false;
-            in_header = false;
+            in_header = true;
             rest = &rest[start.len()..];
             continue;
         }
@@ -434,6 +564,13 @@ pub(super) fn enclosing_block(dialect: &Dialect, before: &str) -> Option<super::
             header_seen = false;
             in_header = true;
             rest = &rest[end.len()..];
+            continue;
+        }
+        if string_end.is_some() {
+            let Some(character) = rest.chars().next() else {
+                break;
+            };
+            rest = &rest[character.len_utf8()..];
             continue;
         }
         if in_header && !header_seen {
