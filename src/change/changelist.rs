@@ -12,7 +12,7 @@ use crate::Strings;
 /// moving, replacing, merging, or removing a change goes through this list.
 /// A pass also asks the list for a moved file, the new paths those moves add,
 /// or the paths of the old text.
-pub struct ChangeList {
+pub(crate) struct ChangeList {
     changes: Vec<Box<dyn Change>>,
 }
 
@@ -97,12 +97,12 @@ impl ChangeList {
     }
 
     /// How many changes this list holds.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.changes.len()
     }
 
     /// Whether this list holds no changes.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.changes.is_empty()
     }
 
@@ -227,7 +227,7 @@ impl std::ops::Index<usize> for ChangeList {
 }
 
 /// Walks a change list from first to last.
-pub struct ChangeListIter<'a> {
+pub(crate) struct ChangeListIter<'a> {
     inner: std::slice::Iter<'a, Box<dyn Change>>,
 }
 

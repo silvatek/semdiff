@@ -19,7 +19,7 @@ struct Substitution {
 /// Line edits of one file, held until those lines are rebuilt.
 ///
 /// Each edit names a line of the file as it was.
-pub struct LinePlan {
+pub(crate) struct LinePlan {
     modified: BTreeMap<usize, String>,
     removed: BTreeSet<usize>,
     added: Vec<(usize, usize, String)>,

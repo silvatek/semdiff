@@ -4,7 +4,7 @@ use crate::dialect::{dialect_for_path, Dialect};
 
 /// How widely a change applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Scope {
+pub(crate) struct Scope {
     scope_str: String,
     kind: ScopeKind,
 }
@@ -115,7 +115,7 @@ impl Scope {
     }
 
     /// The semdif text for this scope.
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.scope_str
     }
 
@@ -126,7 +126,7 @@ impl Scope {
     }
 
     /// The path this scope names.
-    pub fn path(&self) -> &str {
+    pub(crate) fn path(&self) -> &str {
         match &self.kind {
             ScopeKind::Block { file, .. }
             | ScopeKind::Lines { file, .. }

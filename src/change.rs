@@ -13,20 +13,19 @@
 //! written `path:line(start-end)`. A rename
 //! or an import move that covers several files names the directory instead.
 
-pub(crate) mod changelist;
+mod changelist;
 mod directory;
-pub(crate) mod file;
+mod file;
 mod line;
-pub(crate) mod scope;
+mod scope;
 mod span;
 
-pub use changelist::{ChangeList, ChangeListIter};
+pub(crate) use changelist::ChangeList;
 pub(crate) use directory::{
     DirectoryAdded, DirectoryDeleted, DIRECTORY_ADDED_TYPE, DIRECTORY_DELETED_TYPE,
 };
-pub use file::FileMoved;
 pub(crate) use file::{
-    FileAdded, FileChanged, FileDeleted, FileRenamed, HashCheck, FILE_ADDED_TYPE,
+    FileAdded, FileChanged, FileDeleted, FileMoved, FileRenamed, HashCheck, FILE_ADDED_TYPE,
     FILE_CHANGED_TYPE, FILE_DELETED_TYPE, FILE_MOVED_TYPE, FILE_RENAMED_TYPE, HASH_CHECK_TYPE,
 };
 pub(crate) use line::{
@@ -34,7 +33,7 @@ pub(crate) use line::{
     LineRemoved, LINE_ADDED_TYPE, LINE_MODIFIED_TYPE, LINE_REMOVED_TYPE, NAMED_BLOCK_ADDED_TYPE,
     NAMED_BLOCK_REMOVED_TYPE,
 };
-pub use scope::Scope;
+pub(crate) use scope::Scope;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use scope::ScopeKind;
 pub(crate) use span::{
@@ -56,7 +55,7 @@ use crate::semdif::SemdifFields;
 /// The HTML writer paints a line as a whole cell and a span as the changed
 /// characters. A file or a directory is not painted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChangeLevel {
+pub(crate) enum ChangeLevel {
     /// A directory added to or removed from the tree.
     Directory,
     /// A file added, removed, renamed, moved, replaced, or checked as a whole.
@@ -68,9 +67,9 @@ pub enum ChangeLevel {
 }
 
 /// One file and its lines before an edit of those lines.
-pub struct ContentChangeContext<'a> {
-    pub file: &'a Path,
-    pub source_lines: &'a [String],
+pub(crate) struct ContentChangeContext<'a> {
+    pub(crate) file: &'a Path,
+    pub(crate) source_lines: &'a [String],
 }
 
 /// What every change has.
@@ -78,7 +77,7 @@ pub struct ContentChangeContext<'a> {
 /// A list of changes holds `Box<dyn Change>`, so a rename, a line edit, and a
 /// directory deletion can sit together. A kind reveals the narrower traits it
 /// implements. The defaults say that this kind does not.
-pub trait Change {
+pub(crate) trait Change {
     /// The semdif type name, such as `line-removed`.
     ///
     /// The record reads this from its change type.
@@ -363,21 +362,21 @@ pub trait Change {
 ///
 /// `file` is the file the rename already covers. `start` and `end` are the old
 /// lines in that file. A rename of one line has the same start and end.
-pub struct IdentifierRename<'a> {
-    pub file: &'a str,
-    pub original_name: &'a str,
-    pub updated_name: &'a str,
-    pub start: usize,
-    pub end: usize,
+pub(crate) struct IdentifierRename<'a> {
+    pub(crate) file: &'a str,
+    pub(crate) original_name: &'a str,
+    pub(crate) updated_name: &'a str,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// The category and identifier recorded on a named block.
 ///
 /// `category` is the shared kind, such as `function` or `method`. `name` is
 /// the identifier that follows the dialect's keyword.
-pub struct NamedBlock<'a> {
-    pub category: &'a str,
-    pub name: &'a str,
+pub(crate) struct NamedBlock<'a> {
+    pub(crate) category: &'a str,
+    pub(crate) name: &'a str,
 }
 
 /// The path and old lines of one import move.
@@ -385,12 +384,12 @@ pub struct NamedBlock<'a> {
 /// `file` is the file the move already covers. `start` and `end` are the old
 /// lines in that file. A move of one line has the same start and end. The
 /// merge reads the two paths the way an identifier rename reads its names.
-pub struct ImportMove<'a> {
-    pub file: &'a str,
-    pub original_path: &'a str,
-    pub updated_path: &'a str,
-    pub start: usize,
-    pub end: usize,
+pub(crate) struct ImportMove<'a> {
+    pub(crate) file: &'a str,
+    pub(crate) original_path: &'a str,
+    pub(crate) updated_path: &'a str,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// A change applied with the other edits of one file.
@@ -400,13 +399,13 @@ pub struct ImportMove<'a> {
 /// change, that file is the change's scope. For a span change, the scope names
 /// the old lines and the file is their path. A rename whose scope is a
 /// directory joins the batch of each file it covers.
-pub trait Content {
+pub(crate) trait Content {
     /// The file those edits share.
     fn file(&self) -> &str;
 }
 
 /// The old and new SHA-256 hex hashes of one changed file.
-pub trait Digest {
+pub(crate) trait Digest {
     fn original_hash(&self) -> &str;
     fn updated_hash(&self) -> &str;
 }
@@ -415,7 +414,7 @@ pub trait Digest {
 ///
 /// `extend` stays separate unless this kind joins an adjacent run of the same
 /// kind. A span change does not.
-pub trait LineEdit {
+pub(crate) trait LineEdit {
     /// `old`, then `new`.
     fn position(&self) -> (usize, usize);
 
@@ -466,12 +465,12 @@ pub trait LineEdit {
 }
 
 /// A directory removed from the tree.
-pub trait RemovedDirectory {
+pub(crate) trait RemovedDirectory {
     fn directory(&self) -> &str;
 }
 
 /// A file added to the tree.
-pub trait AddedFile {
+pub(crate) trait AddedFile {
     fn path(&self) -> &str;
 }
 
@@ -482,7 +481,7 @@ pub trait AddedFile {
 /// has an updated length of zero, so `updated` is the line that follows it. An addition
 /// has an original length of zero, so `original` is the line it is inserted before.
 #[derive(Clone, Copy)]
-pub struct LineStart {
+pub(crate) struct LineStart {
     pub(super) original: usize,
     pub(super) updated: usize,
 }
@@ -492,7 +491,7 @@ pub struct LineStart {
 /// `kind` is the semdif type name. `level` is whether that kind is a
 /// directory, a file, a line, or a span. `from` builds that change from the
 /// scope and details of one record.
-pub struct ChangeType {
+pub(crate) struct ChangeType {
     pub(crate) kind: &'static str,
     pub(crate) level: ChangeLevel,
     pub(crate) from: fn(Scope, SemdifFields) -> Result<Box<dyn Change>, String>,

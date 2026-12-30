@@ -3,25 +3,19 @@
 // The coverage attribute is nightly-only. Marked code stays out of the coverage report.
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
-pub mod apply;
+mod apply;
 mod args;
-pub mod change;
+mod change;
 mod dialect;
 mod diff;
 mod family;
 mod filesystem;
 mod help;
 mod html;
-pub mod semdif;
+mod semdif;
 
 pub use apply::apply;
-pub use apply::LinePlan;
-pub use change::{
-    Change, ChangeList, ChangeListIter, ChangeType, Content, ContentChangeContext, Digest,
-    FileMoved, IdentifierRename, ImportMove, LineEdit, LineStart, NamedBlock, Scope,
-};
 pub use filesystem::{Error, FileSystem, MemoryFileSystem, NodeKind, StdFileSystem};
-pub use semdif::SemdifFields;
 
 pub(crate) use args::Sources;
 
@@ -116,16 +110,12 @@ fn filesystem_for(ignore: Option<&str>) -> Result<StdFileSystem, String> {
     )))
 }
 
-/// The changes recorded by comparing `left` with `right`.
-pub fn compare_changes(fs: &dyn FileSystem, left: &str, right: &str) -> Result<ChangeList, String> {
+/// The semdif text for `left` compared with `right`.
+pub fn compare_sources(fs: &dyn FileSystem, left: &str, right: &str) -> Result<String, String> {
     let sources = Sources {
         left: left.to_string(),
         right: right.to_string(),
     };
-    Ok(diff::find_differences(fs, &sources)?.changes)
-}
-
-/// The semdif text for `left` compared with `right`.
-pub fn compare_sources(fs: &dyn FileSystem, left: &str, right: &str) -> Result<String, String> {
-    Ok(semdif::document(&compare_changes(fs, left, right)?))
+    let differences = diff::find_differences(fs, &sources)?;
+    Ok(semdif::document(&differences.changes))
 }

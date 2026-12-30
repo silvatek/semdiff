@@ -2,9 +2,9 @@
 
 ## Context
 
-Steve said tests of the diffing code should build a `ChangeList` and verify that list. Only tests whose purpose is writing the semdif should compare semdif text.
+Steve said `tests/` is the integration suite. Those tests compare, apply, or round-trip. They do not read a `ChangeList`, and they do not depend on the code structure. Unit tests inside `src/` build a `ChangeList` and verify that list. Only tests whose purpose is writing the semdif should compare semdif text.
 
-This list is a search of `origin/main` at `df869f1` (merge of [PR 269](https://github.com/silvatek/semdiff/pull/269)). A test is listed when it builds or writes a semdif document, or writes one record's fields, and then asserts on that written text (`contains`, equality, or a snapshot of the written records). Tests whose purpose is writing the semdif are kept separate. Diff tests that currently assert on written text are marked **should assert ChangeList**.
+This list is a search of `origin/main` at `df869f1` (merge of [PR 269](https://github.com/silvatek/semdiff/pull/269)). A test is listed when it builds or writes a semdif document, or writes one record's fields, and then asserts on that written text (`contains`, equality, or a snapshot of the written records). Tests whose purpose is writing the semdif are kept separate. Diff tests that currently assert on written text are marked **should assert ChangeList**. Those list checks belong in unit tests under `src/`.
 
 `tree.compare` and `compare_sources` both return the written semdif text. Integration tests then search that text.
 
@@ -12,12 +12,14 @@ This list is a search of `origin/main` at `df869f1` (merge of [PR 269](https://g
 
 Done:
 
-- `tests/change/line.rs`: `replays_a_modification_a_removal_and_an_addition`, `merges_adjacent_removed_lines_into_one_span`, `merges_adjacent_additions_and_modifications`, `a_comment_does_not_merge_with_an_adjacent_code_edit`, `a_blank_line_inside_a_python_function_joins_the_block`. These compare trees, build a `ChangeList`, and assert that list. Apply still replays the written document.
+- `tests/change/line.rs`: `replays_a_modification_a_removal_and_an_addition`, `merges_adjacent_removed_lines_into_one_span`, `merges_adjacent_additions_and_modifications`, `a_comment_does_not_merge_with_an_adjacent_code_edit`, `a_blank_line_inside_a_python_function_joins_the_block`. These compare trees, apply the written document, and check the resulting files. They do not read the list.
+- The same five comparisons now assert the `ChangeList` in `src/change/line.rs`: `a_modification_a_removal_and_an_addition_are_recorded`, `adjacent_removed_lines_merge_into_one_span`, `adjacent_additions_and_modifications_merge`, `a_comment_stays_apart_from_an_adjacent_code_edit`, `a_blank_line_inside_an_added_python_function_joins_the_block`.
 - Named-block promotion tests in `src/change/line.rs` that previously wrote fields and compared text. They now assert kind, scope, line text, line counts, category, and name on the `ChangeList`.
+- Items this branch had made `pub` for the integration tests are `pub(crate)` again. `compare_changes` was added only for those tests and is gone.
 
 Remaining:
 
-- The other diff tests that assert on written semdif text.
+- The other diff tests that assert on written semdif text. Move the list checks into unit tests under `src/`. Leave the integration tests as compare, apply, or round-trip.
 - The other diff tests that write one record's fields and assert on that text.
 
 Leave as they are:
@@ -26,15 +28,15 @@ Leave as they are:
 
 ## Diff tests that assert on written semdif text
 
-These compare two trees, write a semdif, and check the written records. They should build a `ChangeList` and assert that list.
+These compare two trees, write a semdif, and check the written records. The list checks belong in unit tests under `src/`. An integration test stays as compare, apply, or round-trip.
 
 ### `tests/change/line.rs`
 
-- `replays_a_modification_a_removal_and_an_addition` — **asserts ChangeList**
-- `merges_adjacent_removed_lines_into_one_span` — **asserts ChangeList**
-- `merges_adjacent_additions_and_modifications` — **asserts ChangeList**
-- `a_comment_does_not_merge_with_an_adjacent_code_edit` — **asserts ChangeList**
-- `a_blank_line_inside_a_python_function_joins_the_block` — **asserts ChangeList**
+- `replays_a_modification_a_removal_and_an_addition` — compares, applies, and checks the file. The list is asserted in `src/change/line.rs`.
+- `merges_adjacent_removed_lines_into_one_span` — compares, applies, and checks the files. The list is asserted in `src/change/line.rs`.
+- `merges_adjacent_additions_and_modifications` — compares, applies, and checks the files. The list is asserted in `src/change/line.rs`.
+- `a_comment_does_not_merge_with_an_adjacent_code_edit` — compares, applies, and checks the file. The list is asserted in `src/change/line.rs`.
+- `a_blank_line_inside_a_python_function_joins_the_block` — compares, applies, and checks the file. The list is asserted in `src/change/line.rs`.
 
 ### `tests/change/span.rs`
 
@@ -283,6 +285,11 @@ These promote or merge a list and check kind, length, scope, or line text. They 
 - `an_ansi_c_line_above_a_function_stays_a_line_addition`
 - `a_blank_line_between_python_functions_leaves_each_one`
 - `a_comment_or_plain_addition_stays_a_line_addition`
+- `a_modification_a_removal_and_an_addition_are_recorded`
+- `adjacent_removed_lines_merge_into_one_span`
+- `adjacent_additions_and_modifications_merge`
+- `a_comment_stays_apart_from_an_adjacent_code_edit`
+- `a_blank_line_inside_an_added_python_function_joins_the_block`
 - `a_blank_match_moves_to_the_blank_that_ends_the_following_addition`
 - `a_blank_match_moves_to_the_blank_that_ends_the_following_removal`
 - `a_blank_match_moves_before_the_first_run_when_that_joins_the_runs`

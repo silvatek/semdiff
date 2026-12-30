@@ -12,7 +12,7 @@ use super::write::BINARY_ENCODING;
 /// Each name holds the text written for that detail. A missing name, or a
 /// value that is not the shape the record requires, is rejected. When the
 /// record is known, a short account of it is stored with the details.
-pub struct SemdifFields {
+pub(crate) struct SemdifFields {
     values: BTreeMap<String, String>,
     summary: Option<String>,
 }
