@@ -1649,13 +1649,49 @@ impl LineEdit for LineModified {
 mod tests {
     use std::path::Path;
 
-    use super::super::{Change, ChangeList, ContentChangeContext, Scope, SourceText};
+    use super::super::{Change, ChangeList, ContentChangeContext, NamedBlock, Scope, SourceText};
     use super::{
         merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
         LineRemoved,
     };
     use crate::apply::LinePlan;
-    use crate::semdif::write_fields;
+    use crate::diff::{find_differences, sha256_hex};
+    use crate::filesystem::{FileSystem, MemoryFileSystem};
+    use crate::Sources;
+
+    /// Writes each path and its text into `fs`.
+    fn write_tree(fs: &MemoryFileSystem, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = Path::new(path);
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs.create_dir(parent).unwrap();
+                }
+            }
+            fs.write(path, text.as_bytes()).unwrap();
+        }
+    }
+
+    /// The changes recorded by comparing `left` with `right`.
+    fn compared(fs: &MemoryFileSystem, left: &str, right: &str) -> ChangeList {
+        find_differences(
+            fs,
+            &Sources {
+                left: left.to_string(),
+                right: right.to_string(),
+            },
+        )
+        .expect("compare")
+        .changes
+    }
+
+    /// The changes of `kind` on `path`, in list order.
+    fn changes_on<'a>(changes: &'a ChangeList, kind: &str, path: &str) -> Vec<&'a dyn Change> {
+        changes
+            .into_iter()
+            .filter(|change| change.kind() == kind && change.scope().path() == path)
+            .collect()
+    }
 
     /// A change list holding these changes, in order.
     fn listed<T: super::Change + 'static>(items: impl IntoIterator<Item = T>) -> ChangeList {
@@ -1718,6 +1754,11 @@ mod tests {
         )
     }
 
+    /// The named block recorded on `change`.
+    fn block_of(change: &dyn Change) -> NamedBlock<'_> {
+        change.named_block().expect("named block")
+    }
+
     /// A modified line.
     fn modified(text: &str, is_comment: bool, is_whitespace: bool) -> LineModified {
         LineModified::new(
@@ -1749,14 +1790,14 @@ mod tests {
 
     #[test]
     fn a_whitespace_line_stays_apart_from_a_line_that_is_not_whitespace() {
-        let merged = adjacent(listed([
+        let changes = adjacent(listed([
             added(1, "    ", false, true),
             added(2, "fn main() {}", false, false),
         ]));
 
-        assert_eq!(merged.len(), 2);
-        let first = merged[0].line_edit().expect("line edit");
-        let second = merged[1].line_edit().expect("line edit");
+        assert_eq!(changes.len(), 2);
+        let first = changes[0].line_edit().expect("line edit");
+        let second = changes[1].line_edit().expect("line edit");
         assert!(first.is_whitespace());
         assert!(!second.is_whitespace());
         assert_eq!(first.text(), Some("    "));
@@ -1765,13 +1806,13 @@ mod tests {
 
     #[test]
     fn adjacent_whitespace_lines_merge_and_keep_the_flag() {
-        let merged = adjacent(listed([
+        let changes = adjacent(listed([
             added(1, "    ", false, true),
             added(2, "\t", false, true),
         ]));
 
-        assert_eq!(merged.len(), 1);
-        let line = merged[0].line_edit().expect("line edit");
+        assert_eq!(changes.len(), 1);
+        let line = changes[0].line_edit().expect("line edit");
         assert!(line.is_whitespace());
         assert!(!line.is_comment());
         assert_eq!(line.text(), Some("    \n\t"));
@@ -1779,7 +1820,7 @@ mod tests {
 
     #[test]
     fn a_function_addition_becomes_a_named_block() {
-        let merged = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["", "fn added() {", "    let value = 1;", "}"],
@@ -1793,16 +1834,15 @@ mod tests {
             )]),
         );
 
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].kind(), "named-block-added");
-        let line = merged[0].line_edit().expect("line edit");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        let line = changes[0].line_edit().expect("line edit");
         assert_eq!(line.text(), Some("fn added() {\n    let value = 1;\n}"));
         assert!(!line.is_comment());
         assert!(!line.is_whitespace());
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "added");
     }
 
     #[test]
@@ -1815,24 +1855,23 @@ mod tests {
                 "}".to_string(),
             ],
         }];
-        let merged = promoted(
+        let changes = promoted(
             &sources,
             &[],
             listed([added(2, "    fn added() {}", false, false)]),
         );
 
-        assert_eq!(merged[0].kind(), "named-block-added");
-        assert_eq!(merged[0].scope(), "src/main.rs[Foo]");
-        assert_eq!(merged[0].content().expect("content").file(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[0].scope(), "src/main.rs[Foo]");
+        assert_eq!(changes[0].content().expect("content").file(), "src/main.rs");
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "added");
     }
 
     #[test]
     fn a_function_removal_becomes_a_named_block() {
-        let merged = promoted(
+        let changes = promoted(
             &[],
             &[source(
                 "src/main.rs",
@@ -1846,14 +1885,13 @@ mod tests {
             )]),
         );
 
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].kind(), "named-block-removed");
-        assert_eq!(merged[0].scope(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("lines: -3\n"), "{details}");
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-removed");
+        assert_eq!(changes[0].scope(), "src/main.rs");
+        assert_eq!(changes[0].lines_removed(), 3);
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "dropped");
     }
 
     #[test]
@@ -1866,20 +1904,19 @@ mod tests {
                 "}".to_string(),
             ],
         }];
-        let merged = promoted(
+        let changes = promoted(
             &[],
             &sources,
             listed([removed(2, "    fn dropped() {}", false, false)]),
         );
 
-        assert_eq!(merged[0].kind(), "named-block-removed");
-        assert_eq!(merged[0].scope(), "src/main.rs[Foo]");
-        assert_eq!(merged[0].content().expect("content").file(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("lines: -1\n"), "{details}");
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(changes[0].kind(), "named-block-removed");
+        assert_eq!(changes[0].scope(), "src/main.rs[Foo]");
+        assert_eq!(changes[0].content().expect("content").file(), "src/main.rs");
+        assert_eq!(changes[0].lines_removed(), 1);
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "dropped");
 
         let nested = [SourceText {
             path: "src/main.rs".to_string(),
@@ -1897,9 +1934,7 @@ mod tests {
         );
         assert_eq!(inner[0].kind(), "named-block-removed");
         assert_eq!(inner[0].scope(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &inner[0]);
-        assert!(details.contains("category: \"function\"\n"), "{details}");
+        assert_eq!(block_of(&inner[0]).category, "function");
     }
 
     #[test]
@@ -1929,7 +1964,7 @@ mod tests {
 
     #[test]
     fn a_python_removal_split_by_a_blank_line_is_one_block() {
-        let continued = promoted(
+        let changes = promoted(
             &[],
             &[source(
                 "calc.py",
@@ -1955,16 +1990,14 @@ mod tests {
                 ),
             ]),
         );
-        assert_eq!(continued.len(), 1);
-        assert_eq!(continued[0].kind(), "named-block-removed");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: -4\n"), "{details}");
-        assert!(
-            details.contains("text: \"def dropped():\\n    return 1\\n\\n    return 2\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-removed");
+        assert_eq!(changes[0].lines_removed(), 4);
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("def dropped():\n    return 1\n\n    return 2")
         );
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "dropped");
     }
 
     #[test]
@@ -1989,7 +2022,7 @@ mod tests {
 
     #[test]
     fn a_python_addition_split_by_a_blank_line_is_one_block() {
-        let continued = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &["def added():", "    return 1", "", "    return 2"],
@@ -2015,21 +2048,19 @@ mod tests {
                 ),
             ]),
         );
-        assert_eq!(continued.len(), 1);
-        assert_eq!(continued[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: +4\n"), "{details}");
-        assert!(
-            details.contains("text: \"def added():\\n    return 1\\n\\n    return 2\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[0].lines_added(), 4);
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("def added():\n    return 1\n\n    return 2")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "added");
     }
 
     #[test]
     fn a_python_comment_inside_the_block_is_part_of_the_addition() {
-        let commented = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &["def added():", "    return 1", "    # note"],
@@ -2054,20 +2085,18 @@ mod tests {
                 ),
             ]),
         );
-        assert_eq!(commented.len(), 1);
-        assert_eq!(commented[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &commented[0]);
-        assert!(
-            details.contains("text: \"def added():\\n    return 1\\n    # note\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("def added():\n    return 1\n    # note")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "added");
     }
 
     #[test]
     fn a_rust_addition_split_by_a_blank_line_is_one_block() {
-        let continued = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &[
@@ -2087,23 +2116,19 @@ mod tests {
                 added(5, "}", false, false),
             ]),
         );
-        assert_eq!(continued.len(), 1);
-        assert_eq!(continued[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: +5\n"), "{details}");
-        assert!(
-            details.contains(
-                "text: \"fn added() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n"
-            ),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[0].lines_added(), 5);
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("fn added() {\n    let value = 1;\n\n    let more = 2;\n}")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "added");
     }
 
     #[test]
     fn a_rust_removal_split_by_a_blank_line_is_one_block() {
-        let continued = promoted(
+        let changes = promoted(
             &[],
             &[source(
                 "src/main.rs",
@@ -2158,19 +2183,15 @@ mod tests {
                 ),
             ]),
         );
-        assert_eq!(continued.len(), 1);
-        assert_eq!(continued[0].kind(), "named-block-removed");
-        assert!(continued[0].is_semantic());
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: -5\n"), "{details}");
-        assert!(
-            details.contains(
-                "text: \"fn dropped() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n"
-            ),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-removed");
+        assert!(changes[0].is_semantic());
+        assert_eq!(changes[0].lines_removed(), 5);
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("fn dropped() {\n    let value = 1;\n\n    let more = 2;\n}")
         );
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "dropped");
     }
 
     #[test]
@@ -2254,7 +2275,7 @@ mod tests {
 
     #[test]
     fn successive_rust_functions_are_separate_blocks() {
-        let pair = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["fn one() {}", "fn two() {}"])],
             &[],
             listed([
@@ -2262,20 +2283,16 @@ mod tests {
                 added(2, "fn two() {}", false, false),
             ]),
         );
-        assert_eq!(pair.len(), 2);
-        assert_eq!(pair[0].kind(), "named-block-added");
-        assert_eq!(pair[1].kind(), "named-block-added");
-        let mut first = String::new();
-        write_fields(&mut first, &pair[0]);
-        assert!(first.contains("name: \"one\"\n"), "{first}");
-        let mut second = String::new();
-        write_fields(&mut second, &pair[1]);
-        assert!(second.contains("name: \"two\"\n"), "{second}");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[1].kind(), "named-block-added");
+        assert_eq!(block_of(&changes[0]).name, "one");
+        assert_eq!(block_of(&changes[1]).name, "two");
     }
 
     #[test]
     fn an_attribute_line_joins_the_following_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["#[test]", "fn added() {}"])],
             &[],
             listed([
@@ -2283,21 +2300,19 @@ mod tests {
                 added(2, "fn added() {}", false, false),
             ]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(
-            details.contains("text: \"#[test]\\nfn added() {}\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("#[test]\nfn added() {}")
         );
-        assert!(details.contains("lines: +2\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(changes[0].lines_added(), 2);
+        assert_eq!(block_of(&changes[0]).name, "added");
     }
 
     #[test]
     fn stacked_attributes_and_arguments_join_the_function() {
-        let stacked = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["#[derive(Debug)]", "#[cfg(test)]", "fn added() {}"],
@@ -2309,19 +2324,17 @@ mod tests {
                 added(3, "fn added() {}", false, false),
             ]),
         );
-        assert_eq!(stacked.len(), 1);
-        let mut details = String::new();
-        write_fields(&mut details, &stacked[0]);
-        assert!(
-            details.contains("text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn added() {}\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("#[derive(Debug)]\n#[cfg(test)]\nfn added() {}")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&changes[0]).name, "added");
     }
 
     #[test]
     fn an_annotated_function_leaves_the_next_function() {
-        let pair = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["#[test]", "fn one() {}", "fn two() {}"],
@@ -2333,24 +2346,23 @@ mod tests {
                 added(3, "fn two() {}", false, false),
             ]),
         );
-        assert_eq!(pair.len(), 2);
-        assert_eq!(pair[0].kind(), "named-block-added");
-        assert_eq!(pair[1].kind(), "named-block-added");
-        let mut first = String::new();
-        write_fields(&mut first, &pair[0]);
-        assert!(
-            first.contains("text: \"#[test]\\nfn one() {}\"\n"),
-            "{first}"
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[1].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("#[test]\nfn one() {}")
         );
-        let mut second = String::new();
-        write_fields(&mut second, &pair[1]);
-        assert!(second.contains("text: \"fn two() {}\"\n"), "{second}");
-        assert!(second.contains("name: \"two\"\n"), "{second}");
+        assert_eq!(
+            changes[1].line_edit().expect("line edit").text(),
+            Some("fn two() {}")
+        );
+        assert_eq!(block_of(&changes[1]).name, "two");
     }
 
     #[test]
     fn an_inner_attribute_stays_outside_the_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["#![allow(dead_code)]", "fn added() {}"],
@@ -2361,17 +2373,18 @@ mod tests {
                 added(2, "fn added() {}", false, false),
             ]),
         );
-        assert_eq!(added_fn.len(), 2);
-        assert_eq!(added_fn[0].kind(), "line-added");
-        assert_eq!(added_fn[1].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[1]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "line-added");
+        assert_eq!(changes[1].kind(), "named-block-added");
+        assert_eq!(
+            changes[1].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
     fn a_blank_line_keeps_the_attribute_outside_the_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["#[test]", "", "fn added() {}"])],
             &[],
             listed([
@@ -2380,51 +2393,52 @@ mod tests {
                 added(3, "fn added() {}", false, false),
             ]),
         );
-        assert_eq!(added_fn.len(), 3);
-        assert_eq!(added_fn[0].kind(), "line-added");
-        assert!(added_fn[1].line_edit().expect("blank").is_whitespace());
-        assert_eq!(added_fn[2].kind(), "named-block-added");
+        assert_eq!(changes.len(), 3);
+        assert_eq!(changes[0].kind(), "line-added");
+        assert!(changes[1].line_edit().expect("blank").is_whitespace());
+        assert_eq!(changes[2].kind(), "named-block-added");
     }
 
     #[test]
     fn an_attribute_on_a_function_that_stays_is_a_line_addition() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["#[test]", "fn kept() {}"])],
             &[],
             listed([added(1, "#[test]", false, false)]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "line-added");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "line-added");
     }
 
     #[test]
     fn a_new_function_under_an_existing_attribute_leaves_the_attribute() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["#[test]", "fn added() {}"])],
             &[],
             listed([added(2, "fn added() {}", false, false)]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
     fn an_attribute_on_the_header_line_stays_a_line_addition() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source("src/main.rs", &["#[test] fn added() {}"])],
             &[],
             listed([added(1, "#[test] fn added() {}", false, false)]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "line-added");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "line-added");
     }
 
     #[test]
     fn an_attribute_that_spans_lines_stays_outside_the_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["#[derive(", "    Debug,", ")]", "fn added() {}"],
@@ -2437,16 +2451,17 @@ mod tests {
                 added(4, "fn added() {}", false, false),
             ]),
         );
-        assert_eq!(added_fn.len(), 4);
-        assert_eq!(added_fn[3].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[3]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(changes.len(), 4);
+        assert_eq!(changes[3].kind(), "named-block-added");
+        assert_eq!(
+            changes[3].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
     fn a_removed_attribute_joins_the_removed_function() {
-        let removed_fn = promoted(
+        let changes = promoted(
             &[],
             &[source("src/main.rs", &["#[test]", "fn dropped() {}"])],
             listed([
@@ -2468,21 +2483,17 @@ mod tests {
                 ),
             ]),
         );
-        assert_eq!(removed_fn.len(), 1);
-        assert_eq!(removed_fn[0].kind(), "named-block-removed");
-        let mut details = String::new();
-        write_fields(&mut details, &removed_fn[0]);
-        assert!(
-            details.contains("text: \"#[test]\\nfn dropped() {}\"\n"),
-            "{details}"
-        );
-        assert!(details.contains("lines: -2\n"), "{details}");
-        assert!(details.contains("original: 1\n"), "{details}");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-removed");
+        let line = changes[0].line_edit().expect("line edit");
+        assert_eq!(line.text(), Some("#[test]\nfn dropped() {}"));
+        assert_eq!(changes[0].lines_removed(), 2);
+        assert_eq!(line.position().0, 1);
     }
 
     #[test]
     fn a_python_decorator_joins_the_following_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &["@checked", "def marked():", "    return 1"],
@@ -2494,21 +2505,20 @@ mod tests {
                 line_added("calc.py", 3, "    return 1"),
             ]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(
-            details.contains("text: \"@checked\\ndef marked():\\n    return 1\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("@checked\ndef marked():\n    return 1")
         );
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"marked\"\n"), "{details}");
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "marked");
     }
 
     #[test]
     fn a_decorator_with_arguments_joins_a_method() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &[
@@ -2526,19 +2536,21 @@ mod tests {
                 line_added("calc.py", 5, "        return self.by"),
             ]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "named-block-added");
-        assert_eq!(added_fn[0].scope(), "calc.py[Count]");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"step\"\n"), "{details}");
-        assert!(details.contains("@property\\n"), "{details}");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(changes[0].scope(), "calc.py[Count]");
+        let block = block_of(&changes[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "step");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("    @property\n    def step(self):\n        return self.by")
+        );
     }
 
     #[test]
     fn a_decorator_that_spans_lines_stays_outside_the_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &["@wrap(", "    cache", ")", "def marked():", "    return 1"],
@@ -2552,20 +2564,18 @@ mod tests {
                 line_added("calc.py", 5, "    return 1"),
             ]),
         );
-        assert_eq!(added_fn.len(), 4);
-        assert_eq!(added_fn[0].kind(), "line-added");
-        assert_eq!(added_fn[3].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[3]);
-        assert!(
-            details.contains("text: \"def marked():\\n    return 1\"\n"),
-            "{details}"
+        assert_eq!(changes.len(), 4);
+        assert_eq!(changes[0].kind(), "line-added");
+        assert_eq!(changes[3].kind(), "named-block-added");
+        assert_eq!(
+            changes[3].line_edit().expect("line edit").text(),
+            Some("def marked():\n    return 1")
         );
     }
 
     #[test]
     fn a_javascript_decorator_joins_the_following_function() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.js",
                 &["@checked", "function marked() {", "    return 1;", "}"],
@@ -2578,17 +2588,18 @@ mod tests {
                 line_added("src/main.js", 4, "}"),
             ]),
         );
-        assert_eq!(added_fn.len(), 1);
-        assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("@checked\\n"), "{details}");
-        assert!(details.contains("name: \"marked\"\n"), "{details}");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert_eq!(
+            changes[0].line_edit().expect("line edit").text(),
+            Some("@checked\nfunction marked() {\n    return 1;\n}")
+        );
+        assert_eq!(block_of(&changes[0]).name, "marked");
     }
 
     #[test]
     fn an_ansi_c_line_above_a_function_stays_a_line_addition() {
-        let added_fn = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.c",
                 &["@checked", "int marked(void) {", "    return 1;", "}"],
@@ -2601,14 +2612,14 @@ mod tests {
                 line_added("src/main.c", 4, "}"),
             ]),
         );
-        assert_eq!(added_fn.len(), 2);
-        assert_eq!(added_fn[0].kind(), "line-added");
-        assert_eq!(added_fn[1].kind(), "named-block-added");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "line-added");
+        assert_eq!(changes[1].kind(), "named-block-added");
     }
 
     #[test]
     fn a_blank_line_between_python_functions_leaves_each_one() {
-        let merged = promoted(
+        let changes = promoted(
             &[source(
                 "calc.py",
                 &[
@@ -2641,14 +2652,14 @@ mod tests {
             ]),
         );
 
-        assert_eq!(merged[0].kind(), "named-block-added");
-        assert!(merged[1].line_edit().expect("blank").is_whitespace());
-        assert_eq!(merged[2].kind(), "named-block-added");
+        assert_eq!(changes[0].kind(), "named-block-added");
+        assert!(changes[1].line_edit().expect("blank").is_whitespace());
+        assert_eq!(changes[2].kind(), "named-block-added");
     }
 
     #[test]
     fn a_comment_or_plain_addition_stays_a_line_addition() {
-        let merged = promoted(
+        let changes = promoted(
             &[source(
                 "src/main.rs",
                 &["// fn fake() {}", "let value = 1;"],
@@ -2660,9 +2671,9 @@ mod tests {
             ]),
         );
 
-        assert_eq!(merged.len(), 2);
-        assert_eq!(merged[0].kind(), "line-added");
-        assert_eq!(merged[1].kind(), "line-added");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].kind(), "line-added");
+        assert_eq!(changes[1].kind(), "line-added");
     }
 
     /// One file's lines, in order.
@@ -3243,6 +3254,209 @@ mod tests {
         assert!(
             error.contains(&format!("line {line} is outside src/main.rs")),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn a_modification_a_removal_and_an_addition_are_recorded() {
+        let fs = MemoryFileSystem::new();
+        let before = "same\nold\ngone\ntail\n";
+        let after = "same\nnew\ntail\nextra\n";
+        write_tree(&fs, &[("left/edit.txt", before), ("right/edit.txt", after)]);
+
+        let changes = compared(&fs, "left", "right");
+
+        assert_eq!(changes.len(), 4);
+        assert_eq!(changes[0].kind(), "hash-check");
+        assert_eq!(changes[0].scope(), "edit.txt");
+        let original_hash = sha256_hex(before.as_bytes());
+        let updated_hash = sha256_hex(after.as_bytes());
+        assert_eq!(changes[0].original_hash(), Some(original_hash.as_str()));
+        assert_eq!(changes[0].updated_hash(), Some(updated_hash.as_str()));
+
+        assert_eq!(changes[1].kind(), "line-modified");
+        assert_eq!(changes[1].scope(), "edit.txt");
+        let modified = changes[1].line_edit().expect("line edit");
+        assert_eq!(modified.position(), (2, 2));
+        assert_eq!(modified.text(), Some("new"));
+
+        assert_eq!(changes[2].kind(), "line-removed");
+        assert_eq!(changes[2].scope(), "edit.txt");
+        let removed = changes[2].line_edit().expect("line edit");
+        assert_eq!(removed.position(), (3, 3));
+        assert_eq!(removed.text(), Some("gone"));
+        assert_eq!(changes[2].lines_removed(), 1);
+
+        assert_eq!(changes[3].kind(), "line-added");
+        assert_eq!(changes[3].scope(), "edit.txt");
+        let added = changes[3].line_edit().expect("line edit");
+        assert_eq!(added.position(), (5, 4));
+        assert_eq!(added.text(), Some("extra"));
+        assert_eq!(changes[3].lines_added(), 1);
+    }
+
+    #[test]
+    fn adjacent_removed_lines_merge_into_one_span() {
+        let fs = MemoryFileSystem::new();
+        write_tree(
+            &fs,
+            &[
+                ("left/span.txt", "keep\none\ntwo\nthree\ntail\n"),
+                ("right/span.txt", "keep\ntail\n"),
+                ("left/gap.txt", "keep\none\nmid\ntwo\ntail\n"),
+                ("right/gap.txt", "keep\nmid\ntail\n"),
+            ],
+        );
+
+        let changes = compared(&fs, "left", "right");
+
+        let span = changes_on(&changes, "line-removed", "span.txt");
+        assert_eq!(span.len(), 1);
+        let merged = span[0].line_edit().expect("line edit");
+        assert_eq!(merged.position(), (2, 2));
+        assert_eq!(merged.text(), Some("one\ntwo\nthree"));
+        assert_eq!(span[0].lines_removed(), 3);
+
+        let gap = changes_on(&changes, "line-removed", "gap.txt");
+        assert_eq!(gap.len(), 2);
+        let first = gap[0].line_edit().expect("line edit");
+        assert_eq!(first.position(), (2, 2));
+        assert_eq!(first.text(), Some("one"));
+        let second = gap[1].line_edit().expect("line edit");
+        assert_eq!(second.position(), (4, 3));
+        assert_eq!(second.text(), Some("two"));
+    }
+
+    #[test]
+    fn adjacent_additions_and_modifications_merge() {
+        let fs = MemoryFileSystem::new();
+        write_tree(
+            &fs,
+            &[
+                ("left/added.txt", "keep\ntail\n"),
+                ("right/added.txt", "keep\none\ntwo\nthree\ntail\n"),
+                ("left/changed.txt", "keep\nold1\nold2\ntail\n"),
+                ("right/changed.txt", "keep\nnew1\nnew2\ntail\n"),
+                ("left/split-added.txt", "keep\nmid\ntail\n"),
+                ("right/split-added.txt", "keep\none\nmid\ntwo\ntail\n"),
+                ("left/split-changed.txt", "keep\nold1\nmid\nold2\ntail\n"),
+                ("right/split-changed.txt", "keep\nnew1\nmid\nnew2\ntail\n"),
+            ],
+        );
+
+        let changes = compared(&fs, "left", "right");
+
+        let added = changes_on(&changes, "line-added", "added.txt");
+        assert_eq!(added.len(), 1);
+        let merged_added = added[0].line_edit().expect("line edit");
+        assert_eq!(merged_added.position(), (2, 2));
+        assert_eq!(merged_added.text(), Some("one\ntwo\nthree"));
+        assert_eq!(added[0].lines_added(), 3);
+
+        let changed = changes_on(&changes, "line-modified", "changed.txt");
+        assert_eq!(changed.len(), 1);
+        let merged_changed = changed[0].line_edit().expect("line edit");
+        assert_eq!(merged_changed.position(), (2, 2));
+        assert_eq!(merged_changed.text(), Some("new1\nnew2"));
+
+        let split_added = changes_on(&changes, "line-added", "split-added.txt");
+        assert_eq!(split_added.len(), 2);
+        let split_first = split_added[0].line_edit().expect("line edit");
+        assert_eq!(split_first.position(), (2, 2));
+        assert_eq!(split_first.text(), Some("one"));
+        let split_second = split_added[1].line_edit().expect("line edit");
+        assert_eq!(split_second.position(), (3, 4));
+        assert_eq!(split_second.text(), Some("two"));
+
+        let split_changed = changes_on(&changes, "line-modified", "split-changed.txt");
+        assert_eq!(split_changed.len(), 2);
+        let changed_first = split_changed[0].line_edit().expect("line edit");
+        assert_eq!(changed_first.position(), (2, 2));
+        assert_eq!(changed_first.text(), Some("new1"));
+        let changed_second = split_changed[1].line_edit().expect("line edit");
+        assert_eq!(changed_second.position(), (4, 4));
+        assert_eq!(changed_second.text(), Some("new2"));
+    }
+
+    #[test]
+    fn a_comment_stays_apart_from_an_adjacent_code_edit() {
+        let fs = MemoryFileSystem::new();
+        let before = "middle\n// old comment\nlet value = 1;\n// gone\nlet removed = 1;\ntail\n";
+        let after = "// one\n// two\nmiddle\n// new comment here\nlet total = 2;\ntail\n";
+        write_tree(
+            &fs,
+            &[("left/src/merge.rs", before), ("right/src/merge.rs", after)],
+        );
+
+        let changes = compared(&fs, "left", "right");
+
+        let added = changes_on(&changes, "line-added", "src/merge.rs");
+        assert_eq!(added.len(), 1);
+        let added_line = added[0].line_edit().expect("line edit");
+        assert!(added_line.is_comment());
+        assert_eq!(added_line.position(), (1, 1));
+        assert_eq!(added_line.text(), Some("// one\n// two"));
+        assert_eq!(added[0].lines_added(), 2);
+
+        let modified = changes_on(&changes, "line-modified", "src/merge.rs");
+        assert_eq!(modified.len(), 1);
+        let modified_line = modified[0].line_edit().expect("line edit");
+        assert!(modified_line.is_comment());
+        assert_eq!(modified_line.position(), (2, 4));
+        assert_eq!(modified_line.text(), Some("// new comment here"));
+
+        let renamed = changes_on(&changes, "identifier-renamed", "src/merge.rs");
+        assert_eq!(renamed.len(), 1);
+        assert_eq!(renamed[0].scope(), "src/merge.rs:3");
+        let rename = renamed[0].identifier_rename().expect("rename");
+        assert_eq!(rename.original_name, "value");
+        assert_eq!(rename.updated_name, "total");
+        assert!(!renamed[0].line_edit().expect("line edit").is_comment());
+
+        let constant = changes_on(&changes, "constant-changed", "src/merge.rs");
+        assert_eq!(constant.len(), 1);
+        assert_eq!(constant[0].scope(), "src/merge.rs:3");
+        assert_eq!(constant[0].replaced_text(), Some(("1", "2")));
+
+        let removed = changes_on(&changes, "line-removed", "src/merge.rs");
+        assert_eq!(removed.len(), 2);
+        let comment_removed = removed[0].line_edit().expect("line edit");
+        assert!(comment_removed.is_comment());
+        assert_eq!(comment_removed.position(), (4, 6));
+        assert_eq!(comment_removed.text(), Some("// gone"));
+        let code_removed = removed[1].line_edit().expect("line edit");
+        assert!(!code_removed.is_comment());
+        assert_eq!(code_removed.position(), (5, 6));
+        assert_eq!(code_removed.text(), Some("let removed = 1;"));
+    }
+
+    #[test]
+    fn a_blank_line_inside_an_added_python_function_joins_the_block() {
+        let fs = MemoryFileSystem::new();
+        let before = "x = 0\n";
+        let after = "\
+x = 0
+def added():
+    return 1
+
+    return 2
+";
+        write_tree(&fs, &[("left/calc.py", before), ("right/calc.py", after)]);
+
+        let changes = compared(&fs, "left", "right");
+
+        let blocks = changes_on(&changes, "named-block-added", "calc.py");
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].scope(), "calc.py");
+        let block = blocks[0].named_block().expect("named block");
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "added");
+        assert_eq!(blocks[0].lines_added(), 4);
+        let line = blocks[0].line_edit().expect("line edit");
+        assert_eq!(line.position(), (2, 2));
+        assert_eq!(
+            line.text(),
+            Some("def added():\n    return 1\n\n    return 2")
         );
     }
 }
