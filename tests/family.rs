@@ -439,3 +439,417 @@ fn records_an_async_def_as_a_named_block() {
     );
     assert_eq!(tree.read("edited/dropped.py"), b"x = 1\n");
 }
+
+#[test]
+fn allman_headers_stay_line_edits() {
+    let tree = Tree::new();
+    tree.write("left/src/allman.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/allman.rs",
+        "fn kept() {}\nfn added()\n{\n    let value = 1;\n}\n",
+    );
+    tree.write("left/src/allman.c", "int kept(void) { return 0; }\n");
+    tree.write(
+        "right/src/allman.c",
+        "int kept(void) { return 0; }\nint added(void)\n{\n    return 1;\n}\n",
+    );
+    tree.write("left/Count.java", "class Count {\n}\n");
+    tree.write(
+        "right/Count.java",
+        "class Count {\n    int step()\n    {\n        return 1;\n    }\n}\n",
+    );
+    tree.write("left/src/allman.go", "func kept() {}\n");
+    tree.write(
+        "right/src/allman.go",
+        "func kept() {}\nfunc added()\n{\n    return\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/allman.rs\"\n    details:\n      lines: +4\n      original: 2\n      text: \"fn added()\\n{\\n    let value = 1;\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/allman.rs\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/allman.c\"\n    details:\n      lines: +4\n      original: 2\n      text: \"int added(void)\\n{\\n    return 1;\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/allman.c\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"Count.java\"\n    details:\n      lines: +4\n      original: 2\n      text: \"    int step()\\n    {\\n        return 1;\\n    }\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"Count.java\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/allman.go\"\n    details:\n      lines: +4\n      original: 2\n      text: \"func added()\\n{\\n    return\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/allman.go\""),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_crlf_function_is_a_named_block() {
+    let tree = Tree::new();
+    tree.write("left/src/crlf.rs", b"fn kept() {}\r\n");
+    tree.write(
+        "right/src/crlf.rs",
+        b"fn kept() {}\r\nfn added() {\r\n    let value = 1;\r\n}\r\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/crlf.rs\"\n    details:\n      category: \"function\"\n      lines: +3\n      name: \"added\"\n      original: 2\n      text: \"fn added() {\\r\\n    let value = 1;\\r\\n}\\r\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn if_n_blocks_stay_line_edits() {
+    let tree = Tree::new();
+    tree.write(
+        "left/Count.java",
+        "class Count {\n    int kept() {\n        return 0;\n    }\n}\n",
+    );
+    tree.write(
+        "right/Count.java",
+        "class Count {\n    int kept() {\n        if (n) {\n            return 1;\n        }\n        return 0;\n    }\n}\n",
+    );
+    tree.write("left/src/branch.c", "int kept(void) { return 0; }\n");
+    tree.write(
+        "right/src/branch.c",
+        "int kept(void) { return 0; }\nif (n) {\n    return 1;\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"Count.java\"\n    details:\n      lines: +3\n      original: 3\n      text: \"        if (n) {\\n            return 1;\\n        }\"\n      updated: 3\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"Count.java"),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/branch.c\"\n    details:\n      lines: +3\n      original: 2\n      text: \"if (n) {\\n    return 1;\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/branch.c\""),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_method_after_a_closed_nested_block_belongs_to_the_type() {
+    let tree = Tree::new();
+    tree.write(
+        "left/src/nested.rs",
+        "impl Foo {\n    fn method() {\n        if ready {\n        }\n    }\n}\n",
+    );
+    tree.write(
+        "right/src/nested.rs",
+        "impl Foo {\n    fn method() {\n        if ready {\n        }\n    }\n    fn added() {}\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/nested.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: +1\n      name: \"added\"\n      original: 6\n      text: \"    fn added() {}\"\n      updated: 6\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn java_int_step_in_class_count_is_a_method() {
+    let tree = Tree::new();
+    tree.write("left/Count.java", "class Count {\n    int by = 1;\n}\n");
+    tree.write(
+        "right/Count.java",
+        "class Count {\n    int by = 1;\n    int step() {\n        return this.by;\n    }\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"Count.java[Count]\"\n    details:\n      category: \"method\"\n      lines: +3\n      name: \"step\"\n      original: 3\n      text: \"    int step() {\\n        return this.by;\\n    }\"\n      updated: 3\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn qualifiers_are_skipped_when_naming_a_block() {
+    let tree = Tree::new();
+    tree.write("left/src/hidden.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/hidden.rs",
+        "fn kept() {}\npub(crate) fn hidden() {}\n",
+    );
+    tree.write("left/src/glued.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/glued.rs",
+        "fn kept() {}\npub(crate)fn hidden() {}\n",
+    );
+    tree.write("left/main.js", "class Count {\n}\n");
+    tree.write(
+        "right/main.js",
+        "class Count {\n    async step() {\n        return 1;\n    }\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/hidden.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"hidden\"\n      original: 2\n      text: \"pub(crate) fn hidden() {}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/glued.rs\"\n    details:\n      lines: +1\n      original: 2\n      text: \"pub(crate)fn hidden() {}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/glued.rs\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"main.js[Count]\"\n    details:\n      category: \"method\"\n      lines: +3\n      name: \"step\"\n      original: 2\n      text: \"    async step() {\\n        return 1;\\n    }\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn trailing_space_after_a_closing_brace_still_names_the_block() {
+    let tree = Tree::new();
+    tree.write("left/src/trail.rs", "fn kept() {}\n");
+    tree.write("right/src/trail.rs", "fn kept() {}\nfn added() {}  \n");
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/trail.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"added\"\n      original: 2\n      text: \"fn added() {}  \"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn comments_that_contain_braces_keep_the_named_block() {
+    let tree = Tree::new();
+    tree.write("left/src/noted.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/noted.rs",
+        "fn kept() {}\nfn added() {\n    // }\n    let value = 1;\n}\n",
+    );
+    tree.write("left/src/block.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/block.rs",
+        "fn kept() {}\nfn added() { /* } */ }\n",
+    );
+    tree.write("left/src/header.c", "int kept(void) { return 0; }\n");
+    tree.write(
+        "right/src/header.c",
+        "int kept(void) { return 0; }\n// int step() { return 1; }\n",
+    );
+    tree.write("left/src/fake.rs", "fn kept() {}\n");
+    tree.write("right/src/fake.rs", "fn kept() {}\n// fn fake() {}\n");
+    tree.write("left/src/impl.rs", "impl Foo {\n    // }\n}\n");
+    tree.write(
+        "right/src/impl.rs",
+        "impl Foo {\n    // }\n    fn added() {}\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/noted.rs\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"added\"\n      original: 2\n      text: \"fn added() {\\n    // }\\n    let value = 1;\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/block.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"added\"\n      original: 2\n      text: \"fn added() { /* } */ }\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/header.c\"\n    details:\n      isComment: true\n      lines: +1\n      original: 2\n      text: \"// int step() { return 1; }\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/header.c\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: line-added\n    scope: \"src/fake.rs\"\n    details:\n      isComment: true\n      lines: +1\n      original: 2\n      text: \"// fn fake() {}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("type: named-block-added\n    scope: \"src/fake.rs\""),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/impl.rs[Foo]\"\n    details:\n      category: \"method\"\n      lines: +1\n      name: \"added\"\n      original: 3\n      text: \"    fn added() {}\"\n      updated: 3\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_url_inside_a_string_does_not_hide_a_one_line_function() {
+    let tree = Tree::new();
+    tree.write("left/src/url.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/url.rs",
+        "fn kept() {}\nfn added() { let s = \"http://x\"; }\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/url.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"added\"\n      original: 2\n      text: \"fn added() { let s = \\\"http://x\\\"; }\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_function_after_an_impl_with_a_url_string_is_not_a_method() {
+    let tree = Tree::new();
+    tree.write(
+        "left/src/count.rs",
+        "impl Count { const S: &str = \"http://x\"; }\n",
+    );
+    tree.write(
+        "right/src/count.rs",
+        "impl Count { const S: &str = \"http://x\"; }\nfn added() {}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/count.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"added\"\n      original: 2\n      text: \"fn added() {}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("scope: \"src/count.rs[Count]\""),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_block_comment_marker_inside_a_string_does_not_hide_the_function() {
+    let tree = Tree::new();
+    tree.write("left/src/marker.rs", "fn kept() {}\n");
+    tree.write(
+        "right/src/marker.rs",
+        "fn kept() {}\nfn added() {\n    let s = \"/*\";\n    let value = 1;\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/marker.rs\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"added\"\n      original: 2\n      text: \"fn added() {\\n    let s = \\\"/*\\\";\\n    let value = 1;\\n}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_javascript_function_inside_a_keywordless_method_is_a_function() {
+    let tree = Tree::new();
+    tree.write(
+        "left/main.js",
+        "class Count {\n    step() {\n        let value = 1;\n    }\n}\n",
+    );
+    tree.write(
+        "right/main.js",
+        "class Count {\n    step() {\n        function inner() {}\n        let value = 1;\n    }\n}\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"main.js\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"inner\"\n      original: 3\n      text: \"        function inner() {}\"\n      updated: 3\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("scope: \"main.js[Count]\""),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_function_inside_a_same_line_method_header_is_a_function() {
+    let tree = Tree::new();
+    tree.write(
+        "left/src/same.rs",
+        "impl Foo { fn method() {\n    let value = 1;\n} }\n",
+    );
+    tree.write(
+        "right/src/same.rs",
+        "impl Foo { fn method() {\n    fn inner() {}\n    let value = 1;\n} }\n",
+    );
+
+    let document = tree.compare("left", "right");
+
+    assert!(
+        document.contains(
+            "type: named-block-added\n    scope: \"src/same.rs\"\n    details:\n      category: \"function\"\n      lines: +1\n      name: \"inner\"\n      original: 2\n      text: \"    fn inner() {}\"\n      updated: 2\n"
+        ),
+        "{document}"
+    );
+    assert!(
+        !document.contains("scope: \"src/same.rs[Foo]\""),
+        "{document}"
+    );
+}
