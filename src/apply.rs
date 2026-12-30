@@ -1,8 +1,8 @@
 //! Replaying a parsed semdif onto one tree.
 
-mod line_plan;
+pub(crate) mod line_plan;
 
-pub(crate) use line_plan::LinePlan;
+pub use line_plan::LinePlan;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

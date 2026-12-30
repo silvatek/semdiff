@@ -12,13 +12,13 @@ This list is a search of `origin/main` at `df869f1` (merge of [PR 269](https://g
 
 Done:
 
-- None yet.
+- `tests/change/line.rs`: `replays_a_modification_a_removal_and_an_addition`, `merges_adjacent_removed_lines_into_one_span`, `merges_adjacent_additions_and_modifications`, `a_comment_does_not_merge_with_an_adjacent_code_edit`, `a_blank_line_inside_a_python_function_joins_the_block`. These compare trees, build a `ChangeList`, and assert that list. Apply still replays the written document.
+- Named-block promotion tests in `src/change/line.rs` that previously wrote fields and compared text. They now assert kind, scope, line text, line counts, category, and name on the `ChangeList`.
 
 Remaining:
 
-- Diff tests that assert on written semdif text, including `tests/change/line.rs`.
-- Diff tests that write one record's fields and assert on that text, including the named-block promotion tests in `src/change/line.rs`.
-- The first conversion is those line tests.
+- The other diff tests that assert on written semdif text.
+- The other diff tests that write one record's fields and assert on that text.
 
 Leave as they are:
 
@@ -30,11 +30,11 @@ These compare two trees, write a semdif, and check the written records. They sho
 
 ### `tests/change/line.rs`
 
-- `replays_a_modification_a_removal_and_an_addition` — equality of the whole `changes:` section: `hash-check`, `line-modified` (`text: "new"`), `line-removed` (`text: "gone"`), `line-added` (`text: "extra"`), with hashes and line numbers. **should assert ChangeList**
-- `merges_adjacent_removed_lines_into_one_span` — `contains` three `line-removed` records, including merged `text: "one\\ntwo\\nthree"` and two unmerged removals. **should assert ChangeList**
-- `merges_adjacent_additions_and_modifications` — `contains` merged `line-added` / `line-modified` records and the split records that stay separate. **should assert ChangeList**
-- `a_comment_does_not_merge_with_an_adjacent_code_edit` — `contains` comment `line-added`, comment `line-modified`, `identifier-renamed`, `constant-changed`, comment `line-removed`, code `line-removed`; `!contains` `isComment` on the rename and on the code removal. **should assert ChangeList**
-- `a_blank_line_inside_a_python_function_joins_the_block` — `contains` one `named-block-added` with `category`, `name`, `lines: +4`, and the joined `text`. **should assert ChangeList**
+- `replays_a_modification_a_removal_and_an_addition` — **asserts ChangeList**
+- `merges_adjacent_removed_lines_into_one_span` — **asserts ChangeList**
+- `merges_adjacent_additions_and_modifications` — **asserts ChangeList**
+- `a_comment_does_not_merge_with_an_adjacent_code_edit` — **asserts ChangeList**
+- `a_blank_line_inside_a_python_function_joins_the_block` — **asserts ChangeList**
 
 ### `tests/change/span.rs`
 
@@ -137,31 +137,29 @@ These already hold a `ChangeList`. They then call `write_fields` and search or c
 
 ### `src/change/line.rs`
 
-Each of these promotes named blocks, checks some list fields, then `write_fields` and `contains`:
+Each of these promotes named blocks and asserts the `ChangeList`:
 
-- `a_function_addition_becomes_a_named_block` — `category: "function"`, `name: "added"`
-- `a_function_inside_the_new_file_type_becomes_a_method` — `category: "method"`, `name: "added"`
-- `a_function_removal_becomes_a_named_block` — `lines: -3`, `category: "function"`, `name: "dropped"`
-- `a_method_removal_inside_the_old_file_type_names_that_type` — `lines: -1`, `category: "method"`, `name: "dropped"`; nested case `category: "function"`
-- `a_python_removal_split_by_a_blank_line_is_one_block` — `lines: -4`, joined `text`, `name: "dropped"`
-- `a_python_addition_split_by_a_blank_line_is_one_block` — `lines: +4`, joined `text`, `name: "added"`
-- `a_python_comment_inside_the_block_is_part_of_the_addition` — joined `text`, `name: "added"`
-- `a_rust_addition_split_by_a_blank_line_is_one_block` — `lines: +5`, joined `text`, `name: "added"`
-- `a_rust_removal_split_by_a_blank_line_is_one_block` — `lines: -5`, joined `text`, `name: "dropped"`
-- `successive_rust_functions_are_separate_blocks` — `name: "one"`, `name: "two"`
-- `an_attribute_line_joins_the_following_function` — joined `text`, `lines: +2`, `name: "added"`
-- `stacked_attributes_and_arguments_join_the_function` — joined `text`, `name: "added"`
-- `an_annotated_function_leaves_the_next_function` — first `text` includes `#[test]`; second `text` and `name: "two"`
-- `an_inner_attribute_stays_outside_the_function` — `text: "fn added() {}"`
-- `a_new_function_under_an_existing_attribute_leaves_the_attribute` — `text: "fn added() {}"`
-- `an_attribute_that_spans_lines_stays_outside_the_function` — `text: "fn added() {}"`
-- `a_removed_attribute_joins_the_removed_function` — joined `text`, `lines: -2`, `original: 1`
-- `a_python_decorator_joins_the_following_function` — joined `text`, `category: "function"`, `name: "marked"`
-- `a_decorator_with_arguments_joins_a_method` — `category: "method"`, `name: "step"`, `@property\n`
-- `a_decorator_that_spans_lines_stays_outside_the_function` — `text: "def marked():\\n    return 1"`
-- `a_javascript_decorator_joins_the_following_function` — `@checked\n`, `name: "marked"`
-
-All **should assert ChangeList**.
+- `a_function_addition_becomes_a_named_block` — **asserts ChangeList**
+- `a_function_inside_the_new_file_type_becomes_a_method` — **asserts ChangeList**
+- `a_function_removal_becomes_a_named_block` — **asserts ChangeList**
+- `a_method_removal_inside_the_old_file_type_names_that_type` — **asserts ChangeList**
+- `a_python_removal_split_by_a_blank_line_is_one_block` — **asserts ChangeList**
+- `a_python_addition_split_by_a_blank_line_is_one_block` — **asserts ChangeList**
+- `a_python_comment_inside_the_block_is_part_of_the_addition` — **asserts ChangeList**
+- `a_rust_addition_split_by_a_blank_line_is_one_block` — **asserts ChangeList**
+- `a_rust_removal_split_by_a_blank_line_is_one_block` — **asserts ChangeList**
+- `successive_rust_functions_are_separate_blocks` — **asserts ChangeList**
+- `an_attribute_line_joins_the_following_function` — **asserts ChangeList**
+- `stacked_attributes_and_arguments_join_the_function` — **asserts ChangeList**
+- `an_annotated_function_leaves_the_next_function` — **asserts ChangeList**
+- `an_inner_attribute_stays_outside_the_function` — **asserts ChangeList**
+- `a_new_function_under_an_existing_attribute_leaves_the_attribute` — **asserts ChangeList**
+- `an_attribute_that_spans_lines_stays_outside_the_function` — **asserts ChangeList**
+- `a_removed_attribute_joins_the_removed_function` — **asserts ChangeList**
+- `a_python_decorator_joins_the_following_function` — **asserts ChangeList**
+- `a_decorator_with_arguments_joins_a_method` — **asserts ChangeList**
+- `a_decorator_that_spans_lines_stays_outside_the_function` — **asserts ChangeList**
+- `a_javascript_decorator_joins_the_following_function` — **asserts ChangeList**
 
 ### `src/diff/span_changes/classify.rs`
 

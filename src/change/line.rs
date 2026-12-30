@@ -1649,13 +1649,12 @@ impl LineEdit for LineModified {
 mod tests {
     use std::path::Path;
 
-    use super::super::{Change, ChangeList, ContentChangeContext, Scope, SourceText};
+    use super::super::{Change, ChangeList, ContentChangeContext, NamedBlock, Scope, SourceText};
     use super::{
         merge_adjacent, promote_named_blocks, whitespace_match_adjustment, LineAdded, LineModified,
         LineRemoved,
     };
     use crate::apply::LinePlan;
-    use crate::semdif::write_fields;
 
     /// A change list holding these changes, in order.
     fn listed<T: super::Change + 'static>(items: impl IntoIterator<Item = T>) -> ChangeList {
@@ -1716,6 +1715,11 @@ mod tests {
             is_comment,
             is_whitespace,
         )
+    }
+
+    /// The named block recorded on `change`.
+    fn block_of(change: &dyn Change) -> NamedBlock<'_> {
+        change.named_block().expect("named block")
     }
 
     /// A modified line.
@@ -1799,10 +1803,9 @@ mod tests {
         assert_eq!(line.text(), Some("fn added() {\n    let value = 1;\n}"));
         assert!(!line.is_comment());
         assert!(!line.is_whitespace());
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        let block = block_of(&merged[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "added");
     }
 
     #[test]
@@ -1824,10 +1827,9 @@ mod tests {
         assert_eq!(merged[0].kind(), "named-block-added");
         assert_eq!(merged[0].scope(), "src/main.rs[Foo]");
         assert_eq!(merged[0].content().expect("content").file(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        let block = block_of(&merged[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "added");
     }
 
     #[test]
@@ -1849,11 +1851,10 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].kind(), "named-block-removed");
         assert_eq!(merged[0].scope(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("lines: -3\n"), "{details}");
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(merged[0].lines_removed(), 3);
+        let block = block_of(&merged[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "dropped");
     }
 
     #[test]
@@ -1875,11 +1876,10 @@ mod tests {
         assert_eq!(merged[0].kind(), "named-block-removed");
         assert_eq!(merged[0].scope(), "src/main.rs[Foo]");
         assert_eq!(merged[0].content().expect("content").file(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &merged[0]);
-        assert!(details.contains("lines: -1\n"), "{details}");
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(merged[0].lines_removed(), 1);
+        let block = block_of(&merged[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "dropped");
 
         let nested = [SourceText {
             path: "src/main.rs".to_string(),
@@ -1897,9 +1897,7 @@ mod tests {
         );
         assert_eq!(inner[0].kind(), "named-block-removed");
         assert_eq!(inner[0].scope(), "src/main.rs");
-        let mut details = String::new();
-        write_fields(&mut details, &inner[0]);
-        assert!(details.contains("category: \"function\"\n"), "{details}");
+        assert_eq!(block_of(&inner[0]).category, "function");
     }
 
     #[test]
@@ -1957,14 +1955,12 @@ mod tests {
         );
         assert_eq!(continued.len(), 1);
         assert_eq!(continued[0].kind(), "named-block-removed");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: -4\n"), "{details}");
-        assert!(
-            details.contains("text: \"def dropped():\\n    return 1\\n\\n    return 2\"\n"),
-            "{details}"
+        assert_eq!(continued[0].lines_removed(), 4);
+        assert_eq!(
+            continued[0].line_edit().expect("line edit").text(),
+            Some("def dropped():\n    return 1\n\n    return 2")
         );
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(block_of(&continued[0]).name, "dropped");
     }
 
     #[test]
@@ -2017,14 +2013,12 @@ mod tests {
         );
         assert_eq!(continued.len(), 1);
         assert_eq!(continued[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: +4\n"), "{details}");
-        assert!(
-            details.contains("text: \"def added():\\n    return 1\\n\\n    return 2\"\n"),
-            "{details}"
+        assert_eq!(continued[0].lines_added(), 4);
+        assert_eq!(
+            continued[0].line_edit().expect("line edit").text(),
+            Some("def added():\n    return 1\n\n    return 2")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&continued[0]).name, "added");
     }
 
     #[test]
@@ -2056,13 +2050,11 @@ mod tests {
         );
         assert_eq!(commented.len(), 1);
         assert_eq!(commented[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &commented[0]);
-        assert!(
-            details.contains("text: \"def added():\\n    return 1\\n    # note\"\n"),
-            "{details}"
+        assert_eq!(
+            commented[0].line_edit().expect("line edit").text(),
+            Some("def added():\n    return 1\n    # note")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&commented[0]).name, "added");
     }
 
     #[test]
@@ -2089,16 +2081,12 @@ mod tests {
         );
         assert_eq!(continued.len(), 1);
         assert_eq!(continued[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: +5\n"), "{details}");
-        assert!(
-            details.contains(
-                "text: \"fn added() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n"
-            ),
-            "{details}"
+        assert_eq!(continued[0].lines_added(), 5);
+        assert_eq!(
+            continued[0].line_edit().expect("line edit").text(),
+            Some("fn added() {\n    let value = 1;\n\n    let more = 2;\n}")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&continued[0]).name, "added");
     }
 
     #[test]
@@ -2161,16 +2149,12 @@ mod tests {
         assert_eq!(continued.len(), 1);
         assert_eq!(continued[0].kind(), "named-block-removed");
         assert!(continued[0].is_semantic());
-        let mut details = String::new();
-        write_fields(&mut details, &continued[0]);
-        assert!(details.contains("lines: -5\n"), "{details}");
-        assert!(
-            details.contains(
-                "text: \"fn dropped() {\\n    let value = 1;\\n\\n    let more = 2;\\n}\"\n"
-            ),
-            "{details}"
+        assert_eq!(continued[0].lines_removed(), 5);
+        assert_eq!(
+            continued[0].line_edit().expect("line edit").text(),
+            Some("fn dropped() {\n    let value = 1;\n\n    let more = 2;\n}")
         );
-        assert!(details.contains("name: \"dropped\"\n"), "{details}");
+        assert_eq!(block_of(&continued[0]).name, "dropped");
     }
 
     #[test]
@@ -2265,12 +2249,8 @@ mod tests {
         assert_eq!(pair.len(), 2);
         assert_eq!(pair[0].kind(), "named-block-added");
         assert_eq!(pair[1].kind(), "named-block-added");
-        let mut first = String::new();
-        write_fields(&mut first, &pair[0]);
-        assert!(first.contains("name: \"one\"\n"), "{first}");
-        let mut second = String::new();
-        write_fields(&mut second, &pair[1]);
-        assert!(second.contains("name: \"two\"\n"), "{second}");
+        assert_eq!(block_of(&pair[0]).name, "one");
+        assert_eq!(block_of(&pair[1]).name, "two");
     }
 
     #[test]
@@ -2285,14 +2265,12 @@ mod tests {
         );
         assert_eq!(added_fn.len(), 1);
         assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(
-            details.contains("text: \"#[test]\\nfn added() {}\"\n"),
-            "{details}"
+        assert_eq!(
+            added_fn[0].line_edit().expect("line edit").text(),
+            Some("#[test]\nfn added() {}")
         );
-        assert!(details.contains("lines: +2\n"), "{details}");
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(added_fn[0].lines_added(), 2);
+        assert_eq!(block_of(&added_fn[0]).name, "added");
     }
 
     #[test]
@@ -2310,13 +2288,11 @@ mod tests {
             ]),
         );
         assert_eq!(stacked.len(), 1);
-        let mut details = String::new();
-        write_fields(&mut details, &stacked[0]);
-        assert!(
-            details.contains("text: \"#[derive(Debug)]\\n#[cfg(test)]\\nfn added() {}\"\n"),
-            "{details}"
+        assert_eq!(
+            stacked[0].line_edit().expect("line edit").text(),
+            Some("#[derive(Debug)]\n#[cfg(test)]\nfn added() {}")
         );
-        assert!(details.contains("name: \"added\"\n"), "{details}");
+        assert_eq!(block_of(&stacked[0]).name, "added");
     }
 
     #[test]
@@ -2336,16 +2312,15 @@ mod tests {
         assert_eq!(pair.len(), 2);
         assert_eq!(pair[0].kind(), "named-block-added");
         assert_eq!(pair[1].kind(), "named-block-added");
-        let mut first = String::new();
-        write_fields(&mut first, &pair[0]);
-        assert!(
-            first.contains("text: \"#[test]\\nfn one() {}\"\n"),
-            "{first}"
+        assert_eq!(
+            pair[0].line_edit().expect("line edit").text(),
+            Some("#[test]\nfn one() {}")
         );
-        let mut second = String::new();
-        write_fields(&mut second, &pair[1]);
-        assert!(second.contains("text: \"fn two() {}\"\n"), "{second}");
-        assert!(second.contains("name: \"two\"\n"), "{second}");
+        assert_eq!(
+            pair[1].line_edit().expect("line edit").text(),
+            Some("fn two() {}")
+        );
+        assert_eq!(block_of(&pair[1]).name, "two");
     }
 
     #[test]
@@ -2364,9 +2339,10 @@ mod tests {
         assert_eq!(added_fn.len(), 2);
         assert_eq!(added_fn[0].kind(), "line-added");
         assert_eq!(added_fn[1].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[1]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(
+            added_fn[1].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
@@ -2406,9 +2382,10 @@ mod tests {
         );
         assert_eq!(added_fn.len(), 1);
         assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(
+            added_fn[0].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
@@ -2439,9 +2416,10 @@ mod tests {
         );
         assert_eq!(added_fn.len(), 4);
         assert_eq!(added_fn[3].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[3]);
-        assert!(details.contains("text: \"fn added() {}\"\n"), "{details}");
+        assert_eq!(
+            added_fn[3].line_edit().expect("line edit").text(),
+            Some("fn added() {}")
+        );
     }
 
     #[test]
@@ -2470,14 +2448,10 @@ mod tests {
         );
         assert_eq!(removed_fn.len(), 1);
         assert_eq!(removed_fn[0].kind(), "named-block-removed");
-        let mut details = String::new();
-        write_fields(&mut details, &removed_fn[0]);
-        assert!(
-            details.contains("text: \"#[test]\\nfn dropped() {}\"\n"),
-            "{details}"
-        );
-        assert!(details.contains("lines: -2\n"), "{details}");
-        assert!(details.contains("original: 1\n"), "{details}");
+        let line = removed_fn[0].line_edit().expect("line edit");
+        assert_eq!(line.text(), Some("#[test]\nfn dropped() {}"));
+        assert_eq!(removed_fn[0].lines_removed(), 2);
+        assert_eq!(line.position().0, 1);
     }
 
     #[test]
@@ -2496,14 +2470,13 @@ mod tests {
         );
         assert_eq!(added_fn.len(), 1);
         assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(
-            details.contains("text: \"@checked\\ndef marked():\\n    return 1\"\n"),
-            "{details}"
+        assert_eq!(
+            added_fn[0].line_edit().expect("line edit").text(),
+            Some("@checked\ndef marked():\n    return 1")
         );
-        assert!(details.contains("category: \"function\"\n"), "{details}");
-        assert!(details.contains("name: \"marked\"\n"), "{details}");
+        let block = block_of(&added_fn[0]);
+        assert_eq!(block.category, "function");
+        assert_eq!(block.name, "marked");
     }
 
     #[test]
@@ -2529,11 +2502,13 @@ mod tests {
         assert_eq!(added_fn.len(), 1);
         assert_eq!(added_fn[0].kind(), "named-block-added");
         assert_eq!(added_fn[0].scope(), "calc.py[Count]");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("category: \"method\"\n"), "{details}");
-        assert!(details.contains("name: \"step\"\n"), "{details}");
-        assert!(details.contains("@property\\n"), "{details}");
+        let block = block_of(&added_fn[0]);
+        assert_eq!(block.category, "method");
+        assert_eq!(block.name, "step");
+        assert_eq!(
+            added_fn[0].line_edit().expect("line edit").text(),
+            Some("    @property\n    def step(self):\n        return self.by")
+        );
     }
 
     #[test]
@@ -2555,11 +2530,9 @@ mod tests {
         assert_eq!(added_fn.len(), 4);
         assert_eq!(added_fn[0].kind(), "line-added");
         assert_eq!(added_fn[3].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[3]);
-        assert!(
-            details.contains("text: \"def marked():\\n    return 1\"\n"),
-            "{details}"
+        assert_eq!(
+            added_fn[3].line_edit().expect("line edit").text(),
+            Some("def marked():\n    return 1")
         );
     }
 
@@ -2580,10 +2553,11 @@ mod tests {
         );
         assert_eq!(added_fn.len(), 1);
         assert_eq!(added_fn[0].kind(), "named-block-added");
-        let mut details = String::new();
-        write_fields(&mut details, &added_fn[0]);
-        assert!(details.contains("@checked\\n"), "{details}");
-        assert!(details.contains("name: \"marked\"\n"), "{details}");
+        assert_eq!(
+            added_fn[0].line_edit().expect("line edit").text(),
+            Some("@checked\nfunction marked() {\n    return 1;\n}")
+        );
+        assert_eq!(block_of(&added_fn[0]).name, "marked");
     }
 
     #[test]

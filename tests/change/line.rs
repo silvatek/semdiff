@@ -1,7 +1,23 @@
 //! Tests of a line-level record, including how such records combine and how apply
 //! carries one out.
 
+use semdiff::{Change, ChangeList};
+use sha2::{Digest, Sha256};
+
 use crate::filesystem::Tree;
+
+/// The SHA-256 hex of these bytes.
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The changes of `kind` on `path`, in list order.
+fn changes_on<'a>(changes: &'a ChangeList, kind: &str, path: &str) -> Vec<&'a dyn Change> {
+    changes
+        .into_iter()
+        .filter(|change| change.kind() == kind && change.scope().path() == path)
+        .collect()
+}
 
 #[test]
 fn replays_a_modification_a_removal_and_an_addition() {
@@ -12,13 +28,37 @@ fn replays_a_modification_a_removal_and_an_addition() {
     tree.write("right/edit.txt", after);
     tree.write("edited/edit.txt", before);
 
+    let changes = tree.compare_changes("left", "right");
+
+    assert_eq!(changes.len(), 4);
+    assert_eq!(changes[0].kind(), "hash-check");
+    assert_eq!(changes[0].scope(), "edit.txt");
+    let original_hash = sha256_hex(before.as_bytes());
+    let updated_hash = sha256_hex(after.as_bytes());
+    assert_eq!(changes[0].original_hash(), Some(original_hash.as_str()));
+    assert_eq!(changes[0].updated_hash(), Some(updated_hash.as_str()));
+
+    assert_eq!(changes[1].kind(), "line-modified");
+    assert_eq!(changes[1].scope(), "edit.txt");
+    let modified = changes[1].line_edit().expect("line edit");
+    assert_eq!(modified.position(), (2, 2));
+    assert_eq!(modified.text(), Some("new"));
+
+    assert_eq!(changes[2].kind(), "line-removed");
+    assert_eq!(changes[2].scope(), "edit.txt");
+    let removed = changes[2].line_edit().expect("line edit");
+    assert_eq!(removed.position(), (3, 3));
+    assert_eq!(removed.text(), Some("gone"));
+    assert_eq!(changes[2].lines_removed(), 1);
+
+    assert_eq!(changes[3].kind(), "line-added");
+    assert_eq!(changes[3].scope(), "edit.txt");
+    let added = changes[3].line_edit().expect("line edit");
+    assert_eq!(added.position(), (5, 4));
+    assert_eq!(added.text(), Some("extra"));
+    assert_eq!(changes[3].lines_added(), 1);
+
     let document = tree.compare("left", "right");
-
-    assert_eq!(
-        document.split_once("changes:\n").expect("changes list").1,
-        "  - type: hash-check\n    scope: \"edit.txt\"\n    details:\n      original: \"38a0e71cdc417583a6f82094581552227c96aaa4dbb897edece3f69a71d31464\"\n      updated: \"21f14a6d40bb2fcf5c54176224f1ae9cfb50dad1e6561d62c2cadff3bd848ca2\"\n  - type: line-modified\n    scope: \"edit.txt\"\n    details:\n      lines: +0\n      original: 2\n      text: \"new\"\n      updated: 2\n  - type: line-removed\n    scope: \"edit.txt\"\n    details:\n      lines: -1\n      original: 3\n      text: \"gone\"\n      updated: 3\n  - type: line-added\n    scope: \"edit.txt\"\n    details:\n      lines: +1\n      original: 5\n      text: \"extra\"\n      updated: 4\n"
-    );
-
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/edit.txt"), after.as_bytes());
 }
@@ -33,18 +73,25 @@ fn merges_adjacent_removed_lines_into_one_span() {
     tree.write("right/gap.txt", "keep\nmid\ntail\n");
     tree.write("edited/gap.txt", "keep\none\nmid\ntwo\ntail\n");
 
+    let changes = tree.compare_changes("left", "right");
+
+    let span = changes_on(&changes, "line-removed", "span.txt");
+    assert_eq!(span.len(), 1);
+    let merged = span[0].line_edit().expect("line edit");
+    assert_eq!(merged.position(), (2, 2));
+    assert_eq!(merged.text(), Some("one\ntwo\nthree"));
+    assert_eq!(span[0].lines_removed(), 3);
+
+    let gap = changes_on(&changes, "line-removed", "gap.txt");
+    assert_eq!(gap.len(), 2);
+    let first = gap[0].line_edit().expect("line edit");
+    assert_eq!(first.position(), (2, 2));
+    assert_eq!(first.text(), Some("one"));
+    let second = gap[1].line_edit().expect("line edit");
+    assert_eq!(second.position(), (4, 3));
+    assert_eq!(second.text(), Some("two"));
+
     let document = tree.compare("left", "right");
-
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"span.txt\"\n    details:\n      lines: -3\n      original: 2\n      text: \"one\\ntwo\\nthree\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"gap.txt\"\n    details:\n      lines: -1\n      original: 2\n      text: \"one\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"gap.txt\"\n    details:\n      lines: -1\n      original: 4\n      text: \"two\"\n      updated: 3\n"
-    ));
-
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/span.txt"), b"keep\ntail\n");
     assert_eq!(tree.read("edited/gap.txt"), b"keep\nmid\ntail\n");
@@ -66,27 +113,40 @@ fn merges_adjacent_additions_and_modifications() {
     tree.write("right/split-changed.txt", "keep\nnew1\nmid\nnew2\ntail\n");
     tree.write("edited/split-changed.txt", "keep\nold1\nmid\nold2\ntail\n");
 
+    let changes = tree.compare_changes("left", "right");
+
+    let added = changes_on(&changes, "line-added", "added.txt");
+    assert_eq!(added.len(), 1);
+    let merged_added = added[0].line_edit().expect("line edit");
+    assert_eq!(merged_added.position(), (2, 2));
+    assert_eq!(merged_added.text(), Some("one\ntwo\nthree"));
+    assert_eq!(added[0].lines_added(), 3);
+
+    let changed = changes_on(&changes, "line-modified", "changed.txt");
+    assert_eq!(changed.len(), 1);
+    let merged_changed = changed[0].line_edit().expect("line edit");
+    assert_eq!(merged_changed.position(), (2, 2));
+    assert_eq!(merged_changed.text(), Some("new1\nnew2"));
+
+    let split_added = changes_on(&changes, "line-added", "split-added.txt");
+    assert_eq!(split_added.len(), 2);
+    let split_first = split_added[0].line_edit().expect("line edit");
+    assert_eq!(split_first.position(), (2, 2));
+    assert_eq!(split_first.text(), Some("one"));
+    let split_second = split_added[1].line_edit().expect("line edit");
+    assert_eq!(split_second.position(), (3, 4));
+    assert_eq!(split_second.text(), Some("two"));
+
+    let split_changed = changes_on(&changes, "line-modified", "split-changed.txt");
+    assert_eq!(split_changed.len(), 2);
+    let changed_first = split_changed[0].line_edit().expect("line edit");
+    assert_eq!(changed_first.position(), (2, 2));
+    assert_eq!(changed_first.text(), Some("new1"));
+    let changed_second = split_changed[1].line_edit().expect("line edit");
+    assert_eq!(changed_second.position(), (4, 4));
+    assert_eq!(changed_second.text(), Some("new2"));
+
     let document = tree.compare("left", "right");
-
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"added.txt\"\n    details:\n      lines: +3\n      original: 2\n      text: \"one\\ntwo\\nthree\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-modified\n    scope: \"changed.txt\"\n    details:\n      lines: +0\n      original: 2\n      text: \"new1\\nnew2\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"split-added.txt\"\n    details:\n      lines: +1\n      original: 2\n      text: \"one\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"split-added.txt\"\n    details:\n      lines: +1\n      original: 3\n      text: \"two\"\n      updated: 4\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-modified\n    scope: \"split-changed.txt\"\n    details:\n      lines: +0\n      original: 2\n      text: \"new1\"\n      updated: 2\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-modified\n    scope: \"split-changed.txt\"\n    details:\n      lines: +0\n      original: 4\n      text: \"new2\"\n      updated: 4\n"
-    ));
-
     tree.apply("edited", &document).unwrap();
     assert_eq!(
         tree.read("edited/added.txt"),
@@ -176,30 +236,48 @@ fn a_comment_does_not_merge_with_an_adjacent_code_edit() {
     tree.write("right/src/merge.rs", after);
     tree.write("edited/src/merge.rs", before);
 
+    let changes = tree.compare_changes("left", "right");
+
+    let added = changes_on(&changes, "line-added", "src/merge.rs");
+    assert_eq!(added.len(), 1);
+    let added_line = added[0].line_edit().expect("line edit");
+    assert!(added_line.is_comment());
+    assert_eq!(added_line.position(), (1, 1));
+    assert_eq!(added_line.text(), Some("// one\n// two"));
+    assert_eq!(added[0].lines_added(), 2);
+
+    let modified = changes_on(&changes, "line-modified", "src/merge.rs");
+    assert_eq!(modified.len(), 1);
+    let modified_line = modified[0].line_edit().expect("line edit");
+    assert!(modified_line.is_comment());
+    assert_eq!(modified_line.position(), (2, 4));
+    assert_eq!(modified_line.text(), Some("// new comment here"));
+
+    let renamed = changes_on(&changes, "identifier-renamed", "src/merge.rs");
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(renamed[0].scope(), "src/merge.rs:3");
+    let rename = renamed[0].identifier_rename().expect("rename");
+    assert_eq!(rename.original_name, "value");
+    assert_eq!(rename.updated_name, "total");
+    assert!(!renamed[0].line_edit().expect("line edit").is_comment());
+
+    let constant = changes_on(&changes, "constant-changed", "src/merge.rs");
+    assert_eq!(constant.len(), 1);
+    assert_eq!(constant[0].scope(), "src/merge.rs:3");
+    assert_eq!(constant[0].replaced_text(), Some(("1", "2")));
+
+    let removed = changes_on(&changes, "line-removed", "src/merge.rs");
+    assert_eq!(removed.len(), 2);
+    let comment_removed = removed[0].line_edit().expect("line edit");
+    assert!(comment_removed.is_comment());
+    assert_eq!(comment_removed.position(), (4, 6));
+    assert_eq!(comment_removed.text(), Some("// gone"));
+    let code_removed = removed[1].line_edit().expect("line edit");
+    assert!(!code_removed.is_comment());
+    assert_eq!(code_removed.position(), (5, 6));
+    assert_eq!(code_removed.text(), Some("let removed = 1;"));
+
     let document = tree.compare("left", "right");
-
-    assert!(document.contains(
-        "  - type: line-added\n    scope: \"src/merge.rs\"\n    details:\n      isComment: true\n      lines: +2\n      original: 1\n      text: \"// one\\n// two\"\n      updated: 1\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-modified\n    scope: \"src/merge.rs\"\n    details:\n      isComment: true\n      lines: +0\n      original: 2\n      text: \"// new comment here\"\n      updated: 4\n"
-    ));
-    assert!(document.contains(
-        "  - type: identifier-renamed\n    scope: \"src/merge.rs:3\"\n    details:\n      originalName: \"value\"\n      updated: 5\n      updatedName: \"total\"\n"
-    ));
-    assert!(document.contains(
-        "  - type: constant-changed\n    scope: \"src/merge.rs:3\"\n    details:\n      originalValue: \"1\"\n      updated: 5\n      updatedValue: \"2\"\n"
-    ));
-    assert!(!document
-        .contains("originalName: \"value\"\n      updatedName: \"total\"\n      isComment:"));
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/merge.rs\"\n    details:\n      isComment: true\n      lines: -1\n      original: 4\n      text: \"// gone\"\n      updated: 6\n"
-    ));
-    assert!(document.contains(
-        "  - type: line-removed\n    scope: \"src/merge.rs\"\n    details:\n      lines: -1\n      original: 5\n      text: \"let removed = 1;\"\n      updated: 6\n"
-    ));
-    assert!(!document.contains("let removed = 1;\"\n      isComment:"));
-
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/src/merge.rs"), after.as_bytes());
 }
@@ -219,12 +297,23 @@ def added():
     tree.write("right/calc.py", after);
     tree.write("edited/calc.py", before);
 
+    let changes = tree.compare_changes("left", "right");
+
+    let blocks = changes_on(&changes, "named-block-added", "calc.py");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].scope(), "calc.py");
+    let block = blocks[0].named_block().expect("named block");
+    assert_eq!(block.category, "function");
+    assert_eq!(block.name, "added");
+    assert_eq!(blocks[0].lines_added(), 4);
+    let line = blocks[0].line_edit().expect("line edit");
+    assert_eq!(line.position(), (2, 2));
+    assert_eq!(
+        line.text(),
+        Some("def added():\n    return 1\n\n    return 2")
+    );
+
     let document = tree.compare("left", "right");
-
-    assert!(document.contains(
-        "  - type: named-block-added\n    scope: \"calc.py\"\n    details:\n      category: \"function\"\n      lines: +4\n      name: \"added\"\n      original: 2\n      text: \"def added():\\n    return 1\\n\\n    return 2\"\n      updated: 2\n"
-    ), "{document}");
-
     tree.apply("edited", &document).unwrap();
     assert_eq!(tree.read("edited/calc.py"), after.as_bytes());
 }

@@ -2,13 +2,13 @@
 //! change records.
 
 mod changes;
-mod fields;
+pub(crate) mod fields;
 mod preamble;
 mod quote;
 mod write;
 
 pub(crate) use changes::parse_changes;
-pub(crate) use fields::SemdifFields;
+pub use fields::SemdifFields;
 pub(crate) use preamble::{parse_preamble, Header, Preamble, Summary};
 #[cfg(test)]
 pub(crate) use write::write_fields;

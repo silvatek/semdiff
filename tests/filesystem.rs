@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use semdiff::{apply, compare_sources, FileSystem, MemoryFileSystem, NodeKind};
+use semdiff::{
+    apply, compare_changes, compare_sources, ChangeList, FileSystem, MemoryFileSystem, NodeKind,
+};
 
 /// One in-memory tree for a comparison and the directory it is applied to.
 pub struct Tree {
@@ -53,6 +55,11 @@ impl Tree {
 
     pub fn compare(&self, left: &str, right: &str) -> String {
         compare_sources(&self.fs, left, right).expect("comparison")
+    }
+
+    /// The change list recorded by comparing `left` with `right`.
+    pub fn compare_changes(&self, left: &str, right: &str) -> ChangeList {
+        compare_changes(&self.fs, left, right).expect("comparison")
     }
 
     /// Replays `document` onto the tree at `source`.

@@ -91,7 +91,7 @@ impl Change for FileRenamed {
 /// the bytes still at `from`. Apply renames the file only when those bytes
 /// have that hash. The content comparison then edits the file at `to`.
 /// `--ignore-hash` renames it anyway.
-pub(crate) struct FileMoved {
+pub struct FileMoved {
     pub(crate) change_type: &'static ChangeType,
     pub(crate) scope: Scope,
     pub(crate) from: String,
