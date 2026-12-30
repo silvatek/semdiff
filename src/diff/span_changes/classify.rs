@@ -3210,4 +3210,201 @@ mod tests {
         write_fields(&mut details, change);
         details
     }
+
+    #[test]
+    fn expressions_widen_through_calls_strings_and_names() {
+        let line = 4;
+        let updated_line_number = 9;
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "item",
+                "item.foo(bar(12))",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "item".to_string(),
+                "item.foo(bar(12))".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression("src/main.rs", line, updated_line_number, "item", "item(12)",),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "item".to_string(),
+                "item(12)".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "n.tail",
+                "foo(12).tail",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "n".to_string(),
+                "foo(12)".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "item",
+                "item + \"a b\"",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "item".to_string(),
+                "item + \"a b\"".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "foo + \"ab\";",
+                "foo - \"ab\";",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "foo + \"ab\"".to_string(),
+                "foo - \"ab\"".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/calc.py",
+                line,
+                updated_line_number,
+                "item",
+                "item + \"\"\"a b\"\"\"",
+            ),
+            (
+                "src/calc.py:4".to_string(),
+                updated_line_number,
+                "item".to_string(),
+                "item + \"\"\"a b\"\"\"".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression("src/main.rs", line, updated_line_number, " + bar", " - bar",),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                " + bar".to_string(),
+                " - bar".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "item",
+                "item.foo.bar",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "item".to_string(),
+                "item.foo.bar".to_string(),
+                0,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "1xa + b",
+                "1xa - b",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "xa + b".to_string(),
+                "xa - b".to_string(),
+                1,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "call(foo + bar.baz)",
+                "call(foo - bar.baz)",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "foo + bar".to_string(),
+                "foo - bar".to_string(),
+                5,
+                1,
+            )
+        );
+        assert_eq!(
+            listed_expression(
+                "src/main.rs",
+                line,
+                updated_line_number,
+                "keep(foo(bar))",
+                "keep(foo(bar).x)",
+            ),
+            (
+                "src/main.rs:4".to_string(),
+                updated_line_number,
+                "foo(bar)".to_string(),
+                "foo(bar).x".to_string(),
+                5,
+                1,
+            )
+        );
+    }
+
+    #[test]
+    fn an_unclosed_call_or_a_non_call_argument_stays_modified() {
+        for (original_line, updated_line) in
+            [("wrap(n)", "wrap(foo(bar)"), ("n.tail", "foo(1a).tail")]
+        {
+            let found = classify_spans(
+                original_line,
+                updated_line,
+                &Scope::line("src/main.rs", 4),
+                9,
+            );
+            assert_eq!(found.len(), 1, "{original_line}");
+            assert_eq!(found[0].kind(), "line-modified", "{original_line}");
+        }
+    }
 }
